@@ -141,6 +141,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     }
 }
 
+pub const VERSION: str = "0.3.0"
+
 priv const USAGE: str = "noz, in a window of its own
 
   noz-app [pictures or folders]
@@ -188,6 +190,10 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
         match t {
             "-h" | "--help" => {
                 let _ = try std.sys.Stdio.write_out(USAGE)
+                return 0
+            }
+            "-V" | "--version" => {
+                let _ = try std.sys.Stdio.write_out("noz $VERSION\n")
                 return 0
             }
             "--keys" => { keys = v; i += 1 }

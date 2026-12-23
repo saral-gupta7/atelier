@@ -2,7 +2,7 @@
 Type=Application
 Name=noz
 Comment=Look at pictures, and change them
-Exec=noz-app %F
+Exec=noz %F
 Icon=noz
 Categories=Graphics;Viewer;
 MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;

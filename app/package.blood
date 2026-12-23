@@ -9,5 +9,5 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
     ]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["objc_msgSend", "objc_getClass", "sel_registerName"] }
 }
