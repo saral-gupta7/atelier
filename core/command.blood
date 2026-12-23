@@ -505,6 +505,8 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "redo" | "red" => s.redo(1)
         "reset" => if arg == "all" { s.strip_all() } else { s.strip_these() }
         "editing" => s.toggle_edit()
+        "larger" => s.resize_tiles(1)
+        "smaller" => s.resize_tiles(0 - 1)
         "theme" | "colorscheme" | "colo" => if arg.is_empty() { s.ask_theme() } else if theme_at(arg) is .Some(i) { s.theme = i; s.keep_state() } else { s.warn("There is no theme called “$arg”") }
         "set" => match arg {
             "scrollbind" | "scb" => {

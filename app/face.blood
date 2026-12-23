@@ -43,11 +43,13 @@ pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Le
 pub struct Zone { pub at: nz.Box4, pub hit: Hit, pub layer: u64 = 0 }
 
 /// The buttons that are about more than one picture.
-pub const GOES: [nz.Tool; 4] = [
+pub const GOES: [nz.Tool; 6] = [
     nz.Tool { icon: "folder", key: "⌘O", name: "Open a folder", does: "folder" }
     nz.Tool { icon: "find", key: "⌘K", name: "Find a picture", does: "find" }
     nz.Tool { icon: "sheet", key: "Tab", name: "All pictures", does: "sheet" }
     nz.Tool { icon: "info", key: "i", name: "About this picture", does: "info" }
+    nz.Tool { icon: "less", key: "-", name: "Smaller", does: "smaller" }
+    nz.Tool { icon: "more", key: "+", name: "Larger", does: "larger" }
 ]
 
 struct Tex { slot: u64, stamp: u64, id: ui.ImageId, seen: bool }
@@ -181,7 +183,7 @@ fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tas
 pub fn Face.bare(f: Face) -> bool { f.s.hush && !f.s.editing && !(f.s.mode is .Welcome) }
 
 /// The bars stand still, with the pictures between them, instead of floating.
-fn Face.standing(f: Face) -> bool { !f.bare() && f.s.docs.len() > 0 && (f.s.editing || f.s.sheet_whole()) }
+fn Face.standing(f: Face) -> bool { !f.bare() && f.s.docs.len() > 0 && (f.s.editing || f.s.sheet_whole() && !f.s.peek) }
 
 /// Whether the bars can go away when nobody needs them.
 pub fn Face.floats(f: Face) -> bool { f.s.docs.len() > 0 && !f.standing() && !f.bare() && !(f.s.mode is .Welcome) }
@@ -331,14 +333,17 @@ fn Face.bars(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     if f.w >= 560.0 {
         if f.s.editing { right = f.go_row(mut sh, right, [3]) } else if sheet {
             right = f.go_row(mut sh, right, [0, 1, 3]) - 6.0
-            // Tiles, or a list.
-            let all = box(right - 64.0, 4.0, 64.0, 30.0)
-            f.island(all)
-            for k in 0..2u64 {
-                let b = box(all.x + 3.0 + 30.0 * k.to_f64(), all.y + 2.0, 28.0, 26.0)
-                if f.button_icon(mut sh, b, if k == 0 { "sheet" } else { "list" }, f.s.compact == (k == 1), if k == 0 { .Tiles } else { .List }) { f.tip(sh, b.x + 14.0, 39.0, if k == 0 { "Tiles" } else { "A list" }, "c") }
+            if !f.s.peek {
+                if !f.s.compact { right = f.go_row(mut sh, right, [4, 5]) - 6.0 }
+                // Tiles, or a list.
+                let all = box(right - 64.0, 4.0, 64.0, 30.0)
+                f.island(all)
+                for k in 0..2u64 {
+                    let b = box(all.x + 3.0 + 30.0 * k.to_f64(), all.y + 2.0, 28.0, 26.0)
+                    if f.button_icon(mut sh, b, if k == 0 { "sheet" } else { "list" }, f.s.compact == (k == 1), if k == 0 { .Tiles } else { .List }) { f.tip(sh, b.x + 14.0, 39.0, if k == 0 { "Tiles" } else { "A list" }, "c") }
+                }
+                right = all.x
             }
-            right = all.x
         } else { right = f.go_row(mut sh, right, [0, 1, 2, 3]) }
     }
     f.layer = NAME
@@ -346,6 +351,7 @@ fn Face.bars(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     f.layer = BARS
     let many = f.s.open_panes() > 1 && !f.s.alone && !sheet
     if !sheet { f.tools(mut sh); if !many { f.sizes(sh) } }
+    if f.s.peek && sheet { f.sizes(sh) }
     if many && f.s.names {
         for p in f.s.places() {
             if f.s.panes[p.pane].pick { continue }
@@ -369,7 +375,7 @@ fn Face.title(mut f: Face, sh: ui.Window, right: f64) needs { ui.WindowHost } {
     let name = f.s.docs[d].name.clone()
     let of = "${d + 1} / ${f.s.docs.len()}"
     let dot = f.s.docs[d].unsaved()
-    if sheet {
+    if sheet && !f.s.peek {
         name = std.path.file_name(std.path.parent(f.s.docs[d].path) ?? "") ?? "Pictures"
         let n = f.s.shelf().len()
         of = if f.s.picks() > 0 { "${f.s.picks()} chosen" } else if !f.s.sift.is_empty() { "$n with “${f.s.sift}”" } else { "$n" }

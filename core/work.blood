@@ -180,6 +180,16 @@ pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
     }
     if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, 0.0, true, (at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
     // The facts have the picture beside them.
+    if s.peek && s.sheeted() {
+        if s.at_ease { if s.preview() is .Some(at) {
+            // The ones a key away.
+            let i = s.shelf_at()
+            let (w, h) = ((at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64())
+            if i + 1 < s.shelved.len() { if s.want_pic(s.shelved[i + 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
+            if i > 0 { if s.want_pic(s.shelved[i - 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
+        } }
+        return .None
+    }
     // Small ones, those in view before those to come.
     if sheet && !s.compact {
         let ts = s.tiles()

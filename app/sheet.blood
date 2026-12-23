@@ -16,6 +16,10 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         f.words_mid(sh, r.x + r.w * 0.5, top + r.y + r.h * 0.5, r.w - 40.0, if f.s.sift.is_empty() { "No pictures here" } else { "No name has “${f.s.sift}” in it" }, 13.0, SANS, th.muted)
         return
     }
+    if f.s.peek {
+        f.beside(mut sh, 4.0)
+        return
+    }
     if f.s.compact {
         f.rows(mut sh)
         return
@@ -60,7 +64,7 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
             x += 24.0
         }
         let e = f.s.docs[t.doc].edit
-        let size = if f.s.docs[t.doc].known() { "${e.w.to_u64()} × ${e.h.to_u64()}" } else { "" }
+        let size = if t.on && f.s.docs[t.doc].known() { "${e.w.to_u64()} × ${e.h.to_u64()}" } else { "" }
         let n = wide(sh, size, 10.5, MONO)
         let name = f.s.docs[t.doc].name.clone()
         if f.s.docs[t.doc].changed() {

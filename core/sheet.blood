@@ -17,6 +17,7 @@ pub fn Session.open_sheet(mut s: Session) {
     s.stop_editing()
     s.sheet_at = if s.docs.len() > 0 { s.here() } else { 0 }
     s.sheeting = true
+    s.peek = false
     s.mode = .Sheet
     s.sheet_keep()
     s.rev += 1
@@ -24,6 +25,7 @@ pub fn Session.open_sheet(mut s: Session) {
 
 fn Session.close_sheet(mut s: Session) {
     s.sheeting = false
+    s.peek = false
     if s.panes.len() > 0 { s.panes[s.focus].pick = false }
     s.mode = .Normal
     s.rev += 1
@@ -55,8 +57,8 @@ pub fn Session.sheet_room(s: Session) -> Box4 {
 
 priv struct Grid { cols: u64, rows: u64, pad: f64, gap_x: f64, gap_y: f64, line: f64 }
 
-/// How wide a tile wants to be.
-const TILE: f64 = 236.0
+/// How wide a tile may want to be.
+pub const TILES: [f64; 9] = [104.0, 140.0, 180.0, 236.0, 300.0, 380.0, 490.0, 640.0, 860.0]
 /// How tall a line of the list is.
 const LINE_TALL: f64 = 30.0
 
@@ -68,7 +70,8 @@ fn Session.grid(s: Session) -> Grid {
     let gap_y = if s.names { 6.0 } else { 8.0 }
     let line = if s.names { 22.0 } else { 0.0 }
     // Three wide to two high, stretched so that they fill the room.
-    let cols = clampi(((r.w - pad * 2.0 + gap_x) / (TILE + gap_x)).round().to_i64(), 1, 24).to_u64()
+    let want = TILES[std.num.min(s.size, TILES.len() - 1)]
+    let cols = clampi(((r.w - pad * 2.0 + gap_x) / (want + gap_x)).round().to_i64(), 1, 24).to_u64()
     let w = (r.w - pad * 2.0 + gap_x) / cols.to_f64() - gap_x
     // The last line of names stands on the padding.
     let rows = std.f64.max(((r.h - pad * 2.0 + gap_y) / (w * 0.66 + line + gap_y)).round(), 1.0).to_u64()
@@ -78,6 +81,7 @@ fn Session.grid(s: Session) -> Grid {
 /// The tiles in view, or the lines of the list. A tile has its name under it.
 pub fn Session.tiles(s: Session) -> Vec<Tile> {
     let out: Vec<Tile> = []
+    if s.peek { return out }
     let r = s.sheet_room()
     let g = s.grid()
     let wide = r.w - g.pad * 2.0 + g.gap_x
@@ -102,6 +106,23 @@ pub fn Session.tiles(s: Session) -> Vec<Tile> {
     out
 }
 
+/// Makes the tiles larger, or smaller.
+pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
+    if s.compact { return }
+    s.peek = false
+    let cols = s.grid().cols
+    // A step that changes nothing here isn't one.
+    loop {
+        let to = s.size.to_i64() + by
+        if to < 0 || to >= TILES.len().to_i64() { break }
+        s.size = to.to_u64()
+        if s.grid().cols != cols { break }
+    }
+    s.sheet_keep()
+    s.keep_state()
+    s.rev += 1
+}
+
 /// How wide the list is.
 fn Session.list_wide(s: Session) -> f64 {
     let r = s.sheet_room()
@@ -112,6 +133,7 @@ fn Session.list_wide(s: Session) -> f64 {
 pub fn Session.preview(s: Session) -> Option<Box4> {
     if !s.sheeted() || s.shelved.len() == 0 { return .None }
     let r = s.sheet_room()
+    if s.peek { return .Some(r.grow(0.0 - s.room.pad)) }
     let list = s.list_wide()
     if !s.compact || list >= r.w { return .None }
     let g = s.grid()
@@ -206,6 +228,21 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         s.sheet_keep()
         return
     }
+    if s.peek && !k.ctrl {
+        // One at a time, as large as they go.
+        match k.ch {
+            'h' | 'k' | LEFT | UP | PAGE_UP => { s.peek_by(0 - s.n()); return }
+            'l' | 'j' | RIGHT | DOWN | PAGE_DOWN | ' ' => { s.peek_by(s.n()); return }
+            '0' | '-' | TAB | ESC => if s.count == 0 {
+                if k.ch == ESC && s.info { s.info = false } else { s.peek = false }
+                s.clear()
+                s.sheet_keep()
+                return
+            }
+            '+' | '=' | 'c' | '/' | 'v' | 's' | 'a' => { s.clear(); return }
+            _ => ()
+        }
+    }
     if s.counts(k) { return }
     if s.shelf_old { s.stock() }
     let g = s.grid()
@@ -241,6 +278,9 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         PAGE_UP => move_by = 0 - page * cols
         'G' | END => if n > 0 { s.sheet_at = s.shelved[if s.count > 0 { std.num.min(s.count, n) - 1 } else { n - 1 }] }
         HOME => if n > 0 { s.sheet_at = s.shelved[0] }
+        '0' => if n > 0 { s.peek = true }
+        '+' | '=' => s.resize_tiles(1)
+        '-' => s.resize_tiles(0 - 1)
         'e' | 'E' => s.say("Open a picture first, then e")
         'U' => s.strip_these()
         'u' => if n > 0 { s.undo(by) }
@@ -301,6 +341,13 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         _ => ()
     } }
     if move_by != 0 && n > 0 { s.sheet_at = s.shelved[clampi(s.shelf_at().to_i64() + move_by, 0, n.to_i64() - 1).to_u64()] }
+    s.clear()
+    s.sheet_keep()
+}
+
+fn Session.peek_by(mut s: Session, by: i64) {
+    let n = s.shelved.len().to_i64()
+    if n > 0 { s.sheet_at = s.shelved[clampi(s.shelf_at().to_i64() + by, 0, n - 1).to_u64()] }
     s.clear()
     s.sheet_keep()
 }

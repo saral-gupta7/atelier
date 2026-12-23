@@ -123,6 +123,10 @@ pub struct Session {
     pub sheet_top: u64 = 0
     /// A list with the picture beside it, in place of tiles.
     pub compact: bool = false
+    /// How wide a tile wants to be, one of `TILES`.
+    pub size: u64 = 3
+    /// The picture the choice rests on has the whole sheet.
+    pub peek: bool = false
     /// How noz behaves. Lines in the state file change these.
     pub fades: bool = true
     pub moves: bool = true

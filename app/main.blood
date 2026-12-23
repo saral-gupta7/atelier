@@ -529,7 +529,7 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
     let listed = a.f.s.mode is .Help | .Find
     let over = a.f.under(nz.p2(x, y))
     let looks = a.f.s.mode is .Looks && (if over is .Some(h) { h is .Look(_) | .Away } else { false })
-    let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet)
+    let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet) && !a.f.s.peek
     if sheet || listed || looks {
         a.scrolled += dy
         let step = if !fine { 1.0 } else if looks { 60.0 } else if listed || a.f.s.compact { 30.0 } else { 90.0 }
@@ -594,6 +594,10 @@ fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool) n
         return
     }
     if a.f.s.docs.len() == 0 { return }
+    if a.f.s.mode is .Sheet && a.f.s.peek {
+        if how2 is .Down && clicks == 2 { a.key(nz.ENTER) }
+        return
+    }
     if a.f.s.mode is .Sheet {
         let r = a.f.s.sheet_room()
         let at = nz.p2(x, y - a.f.top())
