@@ -180,6 +180,90 @@ fn Session.row_key(s: Session) -> Option<u32> {
     if s.opt_at < all.len() && (all[s.opt_at].kind is .Act) { .Some(all[s.opt_at].key) } else { .None }
 }
 
+// ---------------------------------------------------------------- settings
+
+pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
+
+pub const SETTINGS: [Setting; 13] = [
+    Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
+    Setting { name: "Animations", note: "Things glide and fade" }
+    Setting { name: "Bars fade away", note: "They come back when the pointer moves" }
+    Setting { name: "Nothing but the picture", note: "No bars at all" }
+    Setting { name: "Tile size", note: "In all pictures", head: "All pictures" }
+    Setting { name: "Names under tiles", note: "" }
+    Setting { name: "A list instead of tiles", note: "With the picture beside it" }
+    Setting { name: "Splits fit their pictures", note: "Each as wide or tall as what is in it", head: "Pictures" }
+    Setting { name: "Filters", note: "Where they are laid out" }
+    Setting { name: "Scrolling zooms", note: "Without it, two fingers move the picture" }
+    Setting { name: "Single letter keys", note: "Without them: arrows, ⌘ keys and buttons", head: "Habits" }
+    Setting { name: "Ask before closing", note: "When edits aren’t saved" }
+    Setting { name: "Look for folders", note: "In Pictures, Desktop, Downloads, Documents" }
+]
+
+/// What setting `i` is at: on, off, or a word.
+pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
+    match i {
+        0 => (.None, THEMES[s.theme].name.clone())
+        1 => (.Some(s.moves), "")
+        2 => (.Some(s.fades), "")
+        3 => (.Some(s.hush), "")
+        4 => (.None, "${s.size + 1} of ${TILES.len()}")
+        5 => (.Some(s.names), "")
+        6 => (.Some(s.compact), "")
+        7 => (.Some(s.adapt), "")
+        8 => (.None, if s.looks_tall { "In a column" } else { "In a row" })
+        9 => (.Some(s.wheel_zooms), "")
+        10 => (.Some(s.letters), "")
+        11 => (.Some(s.asks_first), "")
+        _ => (.Some(s.may_look == 1), "")
+    }
+}
+
+/// Turns setting `i` over, or moves it on by `by`.
+pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
+    s.set_at = std.num.min(i, SETTINGS.len() - 1)
+    match i {
+        0 => {
+            let n = THEMES.len().to_i64()
+            s.theme = ((s.theme.to_i64() + by + n) % n).to_u64()
+        }
+        1 => s.moves = !s.moves
+        2 => s.fades = !s.fades
+        3 => s.hush = !s.hush
+        4 => s.size = clampi(s.size.to_i64() + by, 0, TILES.len().to_i64() - 1).to_u64()
+        5 => s.names = !s.names
+        6 => { s.compact = !s.compact; s.sheet_top = 0 }
+        7 => s.adapt = !s.adapt
+        8 => s.looks_tall = !s.looks_tall
+        9 => s.wheel_zooms = !s.wheel_zooms
+        10 => s.letters = !s.letters
+        11 => s.asks_first = !s.asks_first
+        _ => s.may_look = if s.may_look == 1 { 2 } else { 1 }
+    }
+    s.sheet_keep()
+    s.keep_state()
+    s.rev += 1
+}
+
+pub fn Session.ask_settings(mut s: Session) {
+    s.stop_editing()
+    s.mode = .Settings
+    s.rev += 1
+}
+
+fn Session.in_settings(mut s: Session, k: Key) needs { std.sys.Fs } {
+    let n = SETTINGS.len()
+    match k.ch {
+        'j' | DOWN | TAB => s.set_at = (s.set_at + 1) % n
+        'k' | UP | BACK_TAB => s.set_at = (s.set_at + n - 1) % n
+        'l' | RIGHT | ENTER | ' ' => s.set_by(s.set_at, 1)
+        'h' | LEFT => s.set_by(s.set_at, 0 - 1)
+        ESC | 'q' | ',' => s.mode = s.base()
+        _ => ()
+    }
+    s.clear()
+}
+
 // ---------------------------------------------------------------- leaving
 
 pub fn Session.leaving_words(s: Session) -> str {

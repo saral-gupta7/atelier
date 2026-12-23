@@ -25,6 +25,7 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
         .Welcome => s.in_welcome(k)
         .Sheet => s.in_sheet(k)
         .Help => s.in_help(k)
+        .Settings => s.in_settings(k)
         .Leaving => s.in_leaving(k)
     }
 }
@@ -1071,7 +1072,7 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) needs
         if how is .Down { s.quiet() }
         return
     }
-    if s.mode is .Welcome | .Leaving { return }
+    if s.mode is .Welcome | .Settings | .Leaving { return }
     if how is .Down && pane != s.focus { s.look_at(pane) }
     if pane != s.focus && !(how is .Drag | .Up) { return }
     if !s.ready() { return }

@@ -160,7 +160,7 @@ test "without single letters, only the other keys do something" {
     }
 }
 
-test "themes, folders and copying by ⌘" {
+test "themes, settings, folders and copying by ⌘" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let a = window()?
         let was = a.f.s.theme
@@ -170,6 +170,10 @@ test "themes, folders and copying by ⌘" {
         assert a.f.s.theme != was
         a.take(Msg.Key(nz.key(nz.ESC)))
         assert a.f.s.theme == was
+        cmd(mut a, ',', false)
+        assert a.f.s.mode is .Settings
+        cmd(mut a, ',', false)
+        assert a.f.s.mode is .Normal
         cmd(mut a, 'n', false)
         assert a.f.s.mode is .Find && a.f.s.list is .Folders
         cmd(mut a, 'n', false)

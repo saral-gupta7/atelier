@@ -82,7 +82,7 @@ impl ui.App<Msg> for App {
         let th = nz.THEMES[a.f.s.theme]
         let ground = v.style(ui.Style { bg: .Some(colour(th.ground, 1.0)), clip_children: true, snap_children: true })
         let still = !a.f.s.moves || a.f.still
-        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Search | .Save | .Rename | .Leaving || a.f.s.info
+        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Search | .Save | .Rename | .Settings | .Leaving || a.f.s.info
         let come = if over { 1.0 } else { 0.0 }
         let out = if a.f.out() { 1.0 } else { 0.0 }
         let name = if a.f.out() || a.f.named && !a.f.bare() { 1.0 } else { 0.0 }
@@ -442,7 +442,7 @@ fn App.pinch(mut a: App, by: f64) needs { std.sys.Fs } {
         }
         return
     }
-    if a.f.s.mode is .Find | .Help | .Leaving | .Sure { return }
+    if a.f.s.mode is .Settings | .Find | .Help | .Leaving | .Sure { return }
     if a.pane_at(a.f.at.x, a.f.at.y) is .Some((p, px, py)) {
         a.f.s.look_at(p)
         a.f.s.zoom_at(by, px, py)
@@ -519,14 +519,16 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     // The rest puts away what is open first.
     let was = a.f.s.mode
     let list = a.f.s.list
-    if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Leaving | .Words { a.key(nz.ESC) }
+    if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(nz.ESC) }
     // A second press of what opened something closes it.
+    if was is .Settings && ch == ',' { return }
     if was is .Find && (ch == 'k' && (list is .Pictures) || ch == 'n' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions) || ch == 't' && (list is .Themes)) { return }
     match ch {
         'k' => if a.f.s.docs.len() > 0 { a.f.s.run("find") } else { a.f.s.ask_folder() }
         'n' => if shift { a.f.s.asks.push(.Pick) } else { a.f.s.ask_folder() }
         'p' => if shift { a.f.s.ask_action() }
         't' => a.f.s.ask_theme()
+        ',' => a.f.s.ask_settings()
         '/' => a.key('?')
         'w' => a.f.s.run("q")
         _ => ()
@@ -555,7 +557,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
 }
 
 fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks } {
-    let listed = a.f.s.mode is .Help | .Find
+    let listed = a.f.s.mode is .Help | .Find | .Settings
     let over = a.f.under(nz.p2(x, y))
     let looks = a.f.s.mode is .Looks && (if over is .Some(h) { h is .Look(_) | .Away } else { false })
     let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet) && !a.f.s.peek
@@ -678,7 +680,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
         .Go(i) => {
             let does = GOES[i].does
-            if does == "sheet" && a.f.s.sheet_whole() { a.key(nz.TAB) } else { a.f.s.run(does) }
+            if does == "sheet" && a.f.s.sheet_whole() { a.key(nz.TAB) } else if does == "settings" { a.f.s.ask_settings() } else { a.f.s.run(does) }
         }
         .Tool(i) => {
             let edit = a.f.s.editing
@@ -713,12 +715,17 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         }
         .Less(i) => a.step_row(i, 0 - 1)
         .More(i) => a.step_row(i, 1)
+        .Set(i) => {
+            a.f.s.set_at = i
+            let (state, _) = a.f.s.setting(i)
+            if state is .Some(_) { a.f.s.set_by(i, 1) }
+        }
         .Away => ()
     }
 }
 
 fn App.step_row(mut a: App, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
-    a.f.s.row_by(i, by * (if a.f.s.mode is .Crop { 10 } else { 1 }))
+    if a.f.s.mode is .Settings { a.f.s.set_by(i, by) } else { a.f.s.row_by(i, by * (if a.f.s.mode is .Crop { 10 } else { 1 })) }
 }
 
 /// Rests the choice in the open tool on its row of kind `k`.

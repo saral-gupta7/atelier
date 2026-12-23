@@ -32,6 +32,7 @@ pub fn Session.hints(s: Session) -> Vec<Hint> {
         .Adjust => [hint("j k", "row"), hint("h l", "by 1"), hint("H L", "by 10"), hint("x", "reset")]
         .Looks => [hint("h j k l", "try"), hint("Space", "add"), hint("Enter", "keep"), hint("V", if s.looks_tall { "as a row" } else { "as a column" })]
         .Sure => [hint("y", "yes"), hint("n", "no")]
+        .Settings => [hint("j k", "choose"), hint("Enter", "change"), hint("Esc", "close")]
         .Help => [hint("j k", "scroll"), hint("Esc", "close")]
         .Find => match s.list {
             .Pictures => [hint("Enter", "open"), hint("^V ^S", "in a split")]

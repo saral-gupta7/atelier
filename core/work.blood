@@ -531,7 +531,7 @@ fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) n
         if lost {
             s.panes[p].zoom = 0.0
             if p == s.focus { s.stop_editing() }
-            if p == s.focus && !(s.mode is .Sheet | .Find | .Help | .Leaving) && !s.sheeted() {
+            if p == s.focus && !(s.mode is .Sheet | .Find | .Help | .Settings | .Leaving) && !s.sheeted() {
                 s.mode = .Normal
                 s.draft = .None
                 s.held = false

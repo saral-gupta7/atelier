@@ -323,7 +323,7 @@ test "a large picture is shown small, and saved whole" {
 /// Presses keys and points at random, which must never bring anything down.
 fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
-    let verbs: [str; 23] = ["editing", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
+    let verbs: [str; 24] = ["editing", "settings", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
     let k = seed * 7919 + 17
     let s = Session { store: "/state", tilde: "/m" }
     s.resize(Room { w: 720.0, h: 640.0, fine: 1.0 })
@@ -573,6 +573,26 @@ test "splits are for looking: editing takes one picture, and gives the others ba
         s.press(Key { ch: 'w', ctrl: true })
         s.type("a")
         assert !s.adapt && s.places()[0].at.w == s.places()[1].at.w
+    }
+}
+
+test "settings change with the keys, and stay changed" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        s.run("settings")
+        assert s.mode is .Settings
+        s.type("j~")
+        assert !s.moves
+        s.type("j jjj~")
+        assert !s.fades && !s.names
+        s.type("^")
+        assert s.mode is .Normal
+        let t = Session {}
+        t.read_state("/state")
+        assert !t.moves && !t.fades && !t.names && t.letters && t.asks_first
+        for i in 0..SETTINGS.len() { t.set_by(i, 1) }
+        assert !t.letters && !t.adapt && t.wheel_zooms && !t.looks_tall
     }
 }
 
