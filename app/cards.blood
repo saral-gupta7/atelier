@@ -511,7 +511,7 @@ fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
             f.words_mid(sh, cx, mid - 182.0, f.w - 40.0, "They change as you go. ⇧⌘T brings this back.", 13.5, SANS, th.muted)
             let each = 124.0
             let tall = 88.0
-            for i in 0..nz.THEMES.len() {
+            for i in 0..nz.FIRST_THEMES {
                 let t = nz.THEMES[i]
                 let b = box(cx - each * 2.5 + (i % 5).to_f64() * each + 7.0, mid - 142.0 + (i / 5).to_f64() * (tall + 22.0), each - 14.0, tall - 22.0)
                 let on = i == f.s.theme

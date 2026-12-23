@@ -21,7 +21,7 @@ A small, quick picture viewer and editor for macOS and Linux. Written entirely i
 | `+` `-` `0`, `z1` | zoom, fit, actual size |
 | `c` | crop, with corners and sides to pull |
 | `v` | choose an area; `Enter` opens it beside the picture |
-| `a`, `e` | fifteen sliders, fourteen filters |
+| `a`, `e` | fifteen sliders, forty-four filters |
 | `i` `A` `s` `p` | words, arrow, frame, pen |
 | `⌘D` `⇧⌘D`, or `^W v` `^W s` | split; `H J K L` moves between panes |
 | `w` | save, keeping the original, so `u` still brings it back |

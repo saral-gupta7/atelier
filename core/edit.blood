@@ -4,11 +4,12 @@ namespace nz
 
 /// A way of changing every colour in a picture.
 @derive(Copy, Eq)
-pub enum Look { Grey, Invert, Sepia, Noir, Fade, Vivid, Dusk, Forest, Blueprint, Solar, Poster, Ink, Heat, Candy }
+pub enum Look { Grey, Invert, Sepia, Noir, Fade, Vivid, Dusk, Forest, Blueprint, Solar, Poster, Ink, Heat, Candy, Cinema, Bleach, Cross, Chrome, Pocket, Infrared, Aero, Edge, Instant, Film, Velvet, Haze, Platinum, Swap, Amber, Arctic, Autumn, Copper, Cyanotype, Lagoon, Peach, Grape, Mint, Rust, Midnight, Rose, Golden, Phosphor, Vapor, Cocoa }
 
+/// `key` picks it straight away; most have none.
 pub struct LookInfo { pub look: Look, pub key: u32, pub name: str, pub note: str }
 
-pub const LOOKS: [LookInfo; 14] = [
+pub const LOOKS: [LookInfo; 44] = [
     LookInfo { look: .Grey, key: 'g', name: "greyscale", note: "no colour" }
     LookInfo { look: .Invert, key: 'i', name: "invert", note: "a negative" }
     LookInfo { look: .Sepia, key: 's', name: "sepia", note: "old paper" }
@@ -23,6 +24,36 @@ pub const LOOKS: [LookInfo; 14] = [
     LookInfo { look: .Ink, key: 'k', name: "ink", note: "only black and white" }
     LookInfo { look: .Heat, key: 't', name: "heat", note: "dark cold, light hot" }
     LookInfo { look: .Candy, key: 'c', name: "candy", note: "pink into mint" }
+    LookInfo { look: .Cinema, key: 0, name: "cinema", note: "teal and orange" }
+    LookInfo { look: .Bleach, key: 0, name: "bleach", note: "silver left in" }
+    LookInfo { look: .Cross, key: 0, name: "cross", note: "the wrong chemicals" }
+    LookInfo { look: .Chrome, key: 0, name: "chrome", note: "cold and shining" }
+    LookInfo { look: .Pocket, key: 0, name: "pocket", note: "four greens" }
+    LookInfo { look: .Infrared, key: 0, name: "infrared", note: "leaves turn white" }
+    LookInfo { look: .Aero, key: 0, name: "aerochrome", note: "leaves turn pink" }
+    LookInfo { look: .Edge, key: 0, name: "threshold", note: "hard two tones" }
+    LookInfo { look: .Instant, key: 0, name: "instant", note: "a square of film" }
+    LookInfo { look: .Film, key: 0, name: "film", note: "soft shoulders" }
+    LookInfo { look: .Velvet, key: 0, name: "velvet", note: "deep and dark" }
+    LookInfo { look: .Haze, key: 0, name: "haze", note: "morning mist" }
+    LookInfo { look: .Platinum, key: 0, name: "platinum", note: "fine warm greys" }
+    LookInfo { look: .Swap, key: 0, name: "swap", note: "red for blue" }
+    LookInfo { look: .Amber, key: 0, name: "amber", note: "lamp light" }
+    LookInfo { look: .Arctic, key: 0, name: "arctic", note: "ice and slate" }
+    LookInfo { look: .Autumn, key: 0, name: "autumn", note: "rust and gold" }
+    LookInfo { look: .Copper, key: 0, name: "copper", note: "a warm metal" }
+    LookInfo { look: .Cyanotype, key: 0, name: "cyanotype", note: "a sun print" }
+    LookInfo { look: .Lagoon, key: 0, name: "lagoon", note: "deep teal" }
+    LookInfo { look: .Peach, key: 0, name: "peach", note: "soft and pink" }
+    LookInfo { look: .Grape, key: 0, name: "grape", note: "wine dark" }
+    LookInfo { look: .Mint, key: 0, name: "mint", note: "cool and clean" }
+    LookInfo { look: .Rust, key: 0, name: "rust", note: "iron left out" }
+    LookInfo { look: .Midnight, key: 0, name: "midnight", note: "after the lights" }
+    LookInfo { look: .Rose, key: 0, name: "rose", note: "a rose filter" }
+    LookInfo { look: .Golden, key: 0, name: "golden", note: "the last hour" }
+    LookInfo { look: .Phosphor, key: 0, name: "phosphor", note: "an old screen" }
+    LookInfo { look: .Vapor, key: 0, name: "vaporwave", note: "neon and sea" }
+    LookInfo { look: .Cocoa, key: 0, name: "cocoa", note: "milk and dark" }
 ]
 
 pub fn look_info(l: Look) -> LookInfo {

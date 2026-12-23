@@ -60,6 +60,61 @@ priv fn wear(p: Rgb, l: Look) -> Rgb {
             ramp((y - 0.4) / 0.6, Rgb { r: 0.86, g: 0.17, b: 0.32 }, Rgb { r: 0.99, g: 0.62, b: 0.13 }, Rgb { r: 1.0, g: 0.99, b: 0.80 })
         }
         .Candy => ramp(y, Rgb { r: 0.22, g: 0.07, b: 0.36 }, Rgb { r: 0.97, g: 0.43, b: 0.68 }, Rgb { r: 0.80, g: 1.0, b: 0.91 })
+        .Amber => ramp(y, Rgb { r: 0.106, g: 0.051, b: 0.008 }, Rgb { r: 0.710, g: 0.396, b: 0.114 }, Rgb { r: 1.000, g: 0.914, b: 0.722 })
+        .Arctic => ramp(y, Rgb { r: 0.039, g: 0.102, b: 0.165 }, Rgb { r: 0.357, g: 0.576, b: 0.722 }, Rgb { r: 0.957, g: 0.984, b: 1.000 })
+        .Autumn => ramp(y, Rgb { r: 0.110, g: 0.043, b: 0.039 }, Rgb { r: 0.690, g: 0.290, b: 0.133 }, Rgb { r: 0.984, g: 0.875, b: 0.616 })
+        .Copper => ramp(y, Rgb { r: 0.086, g: 0.039, b: 0.031 }, Rgb { r: 0.612, g: 0.318, b: 0.212 }, Rgb { r: 1.000, g: 0.890, b: 0.812 })
+        .Cyanotype => ramp(y, Rgb { r: 0.024, g: 0.129, b: 0.247 }, Rgb { r: 0.235, g: 0.482, b: 0.651 }, Rgb { r: 0.953, g: 0.965, b: 0.925 })
+        .Lagoon => ramp(y, Rgb { r: 0.012, g: 0.098, b: 0.122 }, Rgb { r: 0.071, g: 0.478, b: 0.525 }, Rgb { r: 0.847, g: 1.000, b: 0.941 })
+        .Peach => ramp(y, Rgb { r: 0.169, g: 0.071, b: 0.125 }, Rgb { r: 0.867, g: 0.478, b: 0.424 }, Rgb { r: 1.000, g: 0.941, b: 0.875 })
+        .Grape => ramp(y, Rgb { r: 0.078, g: 0.039, b: 0.141 }, Rgb { r: 0.443, g: 0.263, b: 0.643 }, Rgb { r: 0.961, g: 0.863, b: 1.000 })
+        .Mint => ramp(y, Rgb { r: 0.043, g: 0.141, b: 0.125 }, Rgb { r: 0.310, g: 0.682, b: 0.561 }, Rgb { r: 0.957, g: 1.000, b: 0.965 })
+        .Rust => ramp(y, Rgb { r: 0.071, g: 0.051, b: 0.051 }, Rgb { r: 0.541, g: 0.231, b: 0.141 }, Rgb { r: 0.914, g: 0.788, b: 0.639 })
+        .Midnight => ramp(y, Rgb { r: 0.008, g: 0.012, b: 0.047 }, Rgb { r: 0.122, g: 0.196, b: 0.388 }, Rgb { r: 0.769, g: 0.835, b: 1.000 })
+        .Rose => ramp(y, Rgb { r: 0.149, g: 0.047, b: 0.094 }, Rgb { r: 0.769, g: 0.353, b: 0.502 }, Rgb { r: 1.000, g: 0.910, b: 0.925 })
+        .Golden => ramp(y, Rgb { r: 0.141, g: 0.071, b: 0.024 }, Rgb { r: 0.816, g: 0.541, b: 0.180 }, Rgb { r: 1.000, g: 0.965, b: 0.812 })
+        .Phosphor => ramp(y, Rgb { r: 0.004, g: 0.039, b: 0.012 }, Rgb { r: 0.086, g: 0.612, b: 0.239 }, Rgb { r: 0.784, g: 1.000, b: 0.788 })
+        .Vapor => ramp(y, Rgb { r: 0.106, g: 0.043, b: 0.278 }, Rgb { r: 0.878, g: 0.286, b: 0.608 }, Rgb { r: 0.616, g: 0.984, b: 0.953 })
+        .Cocoa => ramp(y, Rgb { r: 0.082, g: 0.047, b: 0.031 }, Rgb { r: 0.478, g: 0.322, b: 0.220 }, Rgb { r: 0.965, g: 0.918, b: 0.847 })
+        // Shadows go to teal and light to orange, and skin stays skin.
+        .Cinema => {
+            let u = curve(y)
+            Rgb { r: unit(curve(p.r) * 0.94 + (u - 0.45) * 0.16), g: unit(curve(p.g) * 0.97 + 0.005), b: unit(curve(p.b) * 0.90 + (0.52 - u) * 0.17) }
+        }
+        .Bleach => {
+            let q = blend(p, Rgb { r: y, g: y, b: y }, 0.62)
+            Rgb { r: curve(q.r * 1.04), g: curve(q.g * 1.04), b: curve(q.b * 1.02) }
+        }
+        .Cross => Rgb { r: curve(unit(p.r * 1.06)), g: curve(unit(p.g * 1.02 + 0.02)), b: unit(p.b * 0.62 + 0.21) }
+        .Chrome => {
+            let q = blend(p, Rgb { r: y, g: y, b: y }, 0.45)
+            Rgb { r: curve(q.r * 1.02), g: curve(q.g * 1.05), b: curve(unit(q.b * 1.08 + 0.02)) }
+        }
+        .Pocket => if y < 0.25 { Rgb { r: 0.059, g: 0.220, b: 0.059 } } else if y < 0.5 { Rgb { r: 0.188, g: 0.384, b: 0.188 } } else if y < 0.75 { Rgb { r: 0.545, g: 0.675, b: 0.059 } } else { Rgb { r: 0.608, g: 0.737, b: 0.059 } }
+        .Infrared => {
+            let v = curve(unit(p.g * 1.25 + p.r * 0.35 - p.b * 0.62))
+            Rgb { r: v, g: v, b: v }
+        }
+        .Aero => {
+            let leaf = unit((p.g - std.f32.max(p.r * 0.92, p.b)) * 4.5)
+            blend(Rgb { r: p.r, g: p.g * 0.94, b: unit(p.b * 1.06) }, Rgb { r: unit(y * 1.35 + 0.2), g: y * 0.42, b: unit(y * 0.82 + 0.1) }, leaf)
+        }
+        .Edge => if y > 0.5 { Rgb { r: 0.96, g: 0.94, b: 0.88 } } else { Rgb { r: 0.10, g: 0.10, b: 0.13 } }
+        .Instant => {
+            let q = blend(p, Rgb { r: y, g: y, b: y }, 0.18)
+            Rgb { r: unit(q.r * 0.90 + 0.10), g: unit(q.g * 0.88 + 0.085), b: unit(q.b * 0.74 + 0.13) }
+        }
+        .Film => Rgb { r: mix(p.r, curve(p.r), 0.45) * 0.93 + 0.045, g: mix(p.g, curve(p.g), 0.45) * 0.93 + 0.035, b: mix(p.b, curve(p.b), 0.35) * 0.88 + 0.055 }
+        .Velvet => {
+            let k = unit(y * 1.5 + 0.12)
+            Rgb { r: unit((y + (p.r - y) * 1.35) * k), g: unit((y + (p.g - y) * 1.3) * k), b: unit((y + (p.b - y) * 1.35) * k) }
+        }
+        .Haze => Rgb { r: p.r * 0.62 + 0.33, g: p.g * 0.62 + 0.34, b: p.b * 0.60 + 0.37 }
+        .Platinum => {
+            let v = mix(y, curve(y), 0.3)
+            Rgb { r: unit(v * 0.97 + 0.03), g: unit(v * 0.955 + 0.025), b: unit(v * 0.92 + 0.02) }
+        }
+        .Swap => Rgb { r: p.b, g: p.g, b: p.r }
     }
 }
 

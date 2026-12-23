@@ -363,3 +363,35 @@ test "no run of keys brings it down" {
         }
     }
 }
+
+fn linear(x: u32) -> f64 {
+    let v = x.to_f64() / 255.0
+    if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).pow(2.4) }
+}
+
+fn light(c: u32) -> f64 {
+    linear((c >> 16) & 255) * 0.2126 + linear((c >> 8) & 255) * 0.7152 + linear(c & 255) * 0.0722
+}
+fn apart(a: u32, b: u32) -> f64 {
+    let (x, y) = (light(a), light(b))
+    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
+}
+
+test "every theme can be read, and every name is its own" {
+    for i in 0..THEMES.len() {
+        let t = THEMES[i]
+        assert apart(t.text, t.ground) >= 4.5 && apart(t.text, t.panel) >= 4.5
+        assert apart(t.strong, t.panel) >= 7.0
+        assert apart(t.muted, t.ground) >= 3.0
+        for k in 0..i { assert THEMES[k].id != t.id && THEMES[k].name != t.name }
+    }
+}
+
+test "every filter does something, and none leaves the scale" {
+    for i in 0..LOOKS.len() {
+        let (a, b, c) = (wear(Rgb { r: 0.0, g: 0.0, b: 0.0 }, LOOKS[i].look), wear(Rgb { r: 0.8, g: 0.45, b: 0.2 }, LOOKS[i].look), wear(Rgb { r: 1.0, g: 1.0, b: 1.0 }, LOOKS[i].look))
+        for p in [a, b, c] { assert p.r >= -0.02 && p.r <= 1.05 && p.g >= -0.02 && p.g <= 1.05 && p.b >= -0.02 && p.b <= 1.05 }
+        assert (b.r - 0.8).abs() + (b.g - 0.45).abs() + (b.b - 0.2).abs() > 0.02
+        for k in 0..i { assert LOOKS[k].name != LOOKS[i].name }
+    }
+}

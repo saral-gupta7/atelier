@@ -114,7 +114,7 @@ pub fn Session.greet(mut s: Session) {
 pub fn Session.begin(mut s: Session) needs { std.sys.Fs } { if s.welcomed { s.ask_folder() } else { s.greet() } }
 
 fn Session.in_welcome(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
-    let n = THEMES.len()
+    let n = FIRST_THEMES
     if k.ch == ESC || k.ch == 'q' {
         s.end_welcome()
         return
