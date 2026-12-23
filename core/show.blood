@@ -125,28 +125,34 @@ pub fn slab(mut out: image.Image, r: Box4, corner: f64, tint: u32) {
     ink(mut out, m, tint, 1.0, Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() })
 }
 
-/// The mark: a sun going down, with its light on the water. `at` is the square it is drawn in.
+/// The mark: a small fan of pictures, the front one with a sun. `at` is the square it is drawn in.
 pub fn emblem(w: u64, h: u64, at: Box4, th: Theme) -> image.Image {
     let out = blank(w, h)
-    let k = at.w / 100.0
-    let sun: Vec<P2> = []
-    for i in 0..=90u64 {
-        let t = i.to_f64() / 90.0 * std.f64.PI
-        sun.push(p2(at.x + (50.0 - 27.0 * t.cos()) * k, at.y + (43.0 - 27.0 * t.sin()) * k))
-    }
-    // The lower corners, a little round.
-    for i in 0..=8u64 {
-        let t = i.to_f64() / 16.0 * std.f64.PI
-        sun.push(p2(at.x + (74.7 + 2.3 * t.cos()) * k, at.y + (43.0 + 2.3 * t.sin()) * k))
-    }
-    for i in 0..=8u64 {
-        let t = i.to_f64() / 16.0 * std.f64.PI
-        sun.push(p2(at.x + (25.3 - 2.3 * t.sin()) * k, at.y + (43.0 + 2.3 * t.cos()) * k))
-    }
-    shape(mut out, sun, th.warm, Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() })
-    let wide: [f64; 3] = [74.0, 50.0, 25.0]
-    for i in 0..3u64 {
-        slab(mut out, Box4 { x: at.x + (50.0 - wide[i] * 0.5) * k, y: at.y + (52.0 + 14.0 * i.to_f64()) * k, w: wide[i] * k, h: 8.6 * k }, 4.3 * k, th.strong)
+    let k = at.w / 600.0
+    let (cx, cy) = (at.x + at.w * 0.5, at.y + at.h * 0.5 + 10.0 * k)
+    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    // A little of the ground is left around each, so that they come apart in any colours.
+    shape(mut out, picture_card(cx, cy, k, 0.0 - 17.0, 0.0), between(th.ground, th.accent, 0.42), all)
+    shape(mut out, picture_card(cx, cy, k, 17.0, 0.0), between(th.ground, th.accent, 0.7), all)
+    shape(mut out, picture_card(cx, cy, k, 0.0, 14.0), th.ground, all)
+    shape(mut out, picture_card(cx, cy, k, 0.0, 0.0), th.strong, all)
+    spot(mut out, cx, cy - 46.0 * k, 54.0 * k, th.accent, all)
+    out
+}
+
+/// One picture of the mark, turned around a point below it.
+fn picture_card(cx: f64, cy: f64, k: f64, turn: f64, more: f64) -> Vec<P2> {
+    let a = turn / 180.0 * std.f64.PI
+    let r = 62.0 + more
+    let out: Vec<P2> = []
+    let mid: [P2; 4] = [p2(73.0, 103.0), p2(0.0 - 73.0, 103.0), p2(0.0 - 73.0, 0.0 - 123.0), p2(73.0, 0.0 - 123.0)]
+    for q in 0..4u64 {
+        for i in 0..=12u64 {
+            let t = (q.to_f64() + i.to_f64() / 12.0) * std.f64.PI * 0.5
+            let x = mid[q].x + r * t.cos()
+            let y = mid[q].y + r * t.sin() - 438.0
+            out.push(p2(cx + (x * a.cos() - y * a.sin()) * k, cy + (x * a.sin() + y * a.cos() + 438.0) * k))
+        }
     }
     out
 }

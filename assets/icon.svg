@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6c47"/><stop offset="1" stop-color="#f4431c"/></linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dy="13" stdDeviation="17" flood-color="#7a1500" flood-opacity=".34"/></filter>
+  </defs>
   <g>
-    <rect width="1024" height="1024" rx="231" fill="#151716"/>
-    <rect x="3" y="3" width="1018" height="1018" rx="228" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="6"/>
-    <g transform="translate(512 508) scale(7.400) translate(-50 -52.300)"><path d="M23 43A27 27 0 0 1 77 43A2.300 2.300 0 0 1 74.700 45.300H25.300A2.300 2.300 0 0 1 23 43Z" fill="#ffb27a"/><rect x="13" y="52" width="74" height="8.600" rx="4.300" fill="#eceeea"/><rect x="25" y="66" width="50" height="8.600" rx="4.300" fill="#eceeea"/><rect x="37.5" y="80" width="25" height="8.600" rx="4.300" fill="#eceeea"/></g>
+    <rect width="1024" height="1024" rx="231" fill="url(#tile)"/>
+    <g transform="translate(512 515) scale(1.32)"><g filter="url(#soft)"><rect x="-135" y="-185" width="270" height="350" rx="62" fill="#ffb8a4" transform="rotate(-17 0 438)"/></g><g filter="url(#soft)"><rect x="-135" y="-185" width="270" height="350" rx="62" fill="#ffd6ca" transform="rotate(17 0 438)"/></g><g filter="url(#soft)"><rect x="-135" y="-185" width="270" height="350" rx="62" fill="#fff" transform="rotate(0 0 438)"/></g><circle cy="-46" r="54" fill="#ff5a33"/></g>
   </g>
 </svg>

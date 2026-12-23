@@ -1,6 +1,6 @@
 """Draws the noz pictures into assets/: the app icon as svg, png and icns, and the bare mark as svg.
 
-A sun going down, with its light on the water. Needs a Mac with Google Chrome, which draws the svg.
+A small fan of pictures, the front one with a sun. Needs a Mac with Google Chrome, which draws the svg.
 The mark is the same one `core/show.blood` draws on the start screen.
 """
 import subprocess, tempfile
@@ -8,32 +8,36 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "assets"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-SUN, LIGHT, GROUND = "#ffb27a", "#eceeea", "#151716"
-
-# On a square 100 wide: the sun's flat side, then each bar's top and width.
-BARS = [(52, 74), (66, 50), (80, 25)]
+SUN, LEFT, RIGHT = "#ff5a33", "#ffb8a4", "#ffd6ca"
 
 
-def marks() -> str:
-    bars = "".join(f'<rect x="{50 - w / 2:g}" y="{y}" width="{w}" height="8.600" rx="4.300" fill="{LIGHT}"/>' for y, w in BARS)
-    return f'<path d="M23 43A27 27 0 0 1 77 43A2.300 2.300 0 0 1 74.700 45.300H25.300A2.300 2.300 0 0 1 23 43Z" fill="{SUN}"/>{bars}'
+def card(turn: int, tint: str) -> str:
+    """One picture. They all turn around a point below them, like cards in a hand."""
+    return f'<rect x="-135" y="-185" width="270" height="350" rx="62" fill="{tint}" transform="rotate({turn} 0 438)"/>'
+
+
+def fan(front: str = "#fff", soft: str = "") -> str:
+    return f'<g{soft}>{card(-17, LEFT)}</g><g{soft}>{card(17, RIGHT)}</g><g{soft}>{card(0, front)}</g><circle cy="-46" r="54" fill="{SUN}"/>'
 
 
 def icon(mac: bool) -> str:
     """The icon. A Mac wants room around the tile."""
     place = ' transform="translate(100 100) scale(.8047)"' if mac else ""
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6c47"/><stop offset="1" stop-color="#f4431c"/></linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dy="13" stdDeviation="17" flood-color="#7a1500" flood-opacity=".34"/></filter>
+  </defs>
   <g{place}>
-    <rect width="1024" height="1024" rx="231" fill="{GROUND}"/>
-    <rect x="3" y="3" width="1018" height="1018" rx="228" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="6"/>
-    <g transform="translate(512 508) scale(7.400) translate(-50 -52.300)">{marks()}</g>
+    <rect width="1024" height="1024" rx="231" fill="url(#tile)"/>
+    <g transform="translate(512 515) scale(1.32)">{fan(soft=' filter="url(#soft)"')}</g>
   </g>
 </svg>
 """
 
 
 def mark() -> str:
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 12 80 80">{marks()}</svg>
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="-300 -300 600 600">{card(-17, LEFT)}{card(17, "#ff8d70")}<rect x="-135" y="-185" width="270" height="350" rx="62" fill="{SUN}"/><circle cy="-46" r="54" fill="#fff"/></svg>
 """
 
 
