@@ -120,7 +120,7 @@ pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
         if s.grid().cols != cols { break }
     }
     s.sheet_keep()
-    s.keep_state()
+    s.unkept = true
     s.rev += 1
 }
 
@@ -462,6 +462,7 @@ fn Session.ask_rename(mut s: Session) {
     s.items.clear()
     s.item = .None
     s.line = Line { text: name, at: end }
+    s.rev += 1
 }
 
 fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks } {

@@ -120,6 +120,7 @@ fn Session.ask(mut s: Session, m: Mode, text: str) needs { std.sys.Fs } {
     s.items.clear()
     s.item = .None
     s.typed_more()
+    s.rev += 1
 }
 
 /// Opens the line for a copy's name, with one ready.
@@ -130,6 +131,7 @@ fn Session.ask_name(mut s: Session) needs { std.sys.Fs } {
     s.item = .None
     let end = name.len() - kind_of(name).len() - 1
     s.line = Line { text: name, at: end }
+    s.rev += 1
 }
 
 /// Works out what to offer after the line changed.

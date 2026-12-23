@@ -12,6 +12,12 @@ pub const SIDE: f64 = 272.0
 pub const STRIP: f64 = 106.0
 /// How long the window may take to make pictures for one frame.
 const PATIENCE: u64 = 5_000_000
+/// The same for tiles that have nothing to show yet: they matter more.
+const HURRY: u64 = 12_000_000
+/// While the tiles change their size, the copies there are do. Better ones come this long after.
+const SETTLE_NS: u64 = 130_000_000
+/// How much of the copies that aren't on screen is kept, in bytes, so that coming back to them is instant.
+const SPARE: u64 = 48_000_000
 /// How long a picture takes to appear.
 const FADE_NS: u64 = 140_000_000
 /// How long a split takes to come, go, or make room.
@@ -62,7 +68,7 @@ pub const GOES: [nz.Tool; 5] = [
     nz.Tool { icon: "settings", key: "⌘,", name: "Settings", does: "settings" }
 ]
 
-struct Tex { slot: u64, stamp: u64, id: ui.ImageId, seen: bool, w: u64 = 0, h: u64 = 0, born: u64 = 0 }
+struct Tex { slot: u64, stamp: u64, id: ui.ImageId, seen: bool, w: u64 = 0, h: u64 = 0, born: u64 = 0, tile: bool = false, last: u64 = 0 }
 
 /// Where a pane's picture was.
 @derive(Copy)
@@ -112,6 +118,9 @@ pub struct Face {
     list_of: str = ""
     /// How long making pictures for this frame has taken, and whether some had to wait for the next.
     spent: u64 = 0
+    /// How wide tiles are, and since when.
+    tile_wide: u64 = 0
+    tile_since: u64 = 0
     pub more: bool = false
     /// The bar at the bottom has said what there is to say.
     said_low: bool = false
@@ -232,8 +241,8 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, s
     for i in 0..f.tex.len() { if f.tex[i].slot == slot { had = .Some(i) } }
     if f.s.tile_look(d, at.w * f.scale) is .Some((w, h, mark)) {
         let old = if had is .Some(i) { f.tex[i].stamp != mark } else { true }
-        if old {
-            if f.spent < PATIENCE || f.still {
+        if old && had is .Some(_) && !f.still && f.now < f.tile_since + SETTLE_NS { f.more = true } else if old {
+            if f.still || f.spent < (if had is .Some(_) { PATIENCE } else { HURRY }) {
                 let t0 = std.perf.now_ns()
                 let img = f.s.tile_pic(d, at.w * f.scale, w, h)
                 if had is .Some(i) {
@@ -243,7 +252,7 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, s
                     f.tex[i].h = h
                 } else {
                     let id = sh.upload_image(img.pixels, w, h)
-                    f.tex.push(Tex { slot, stamp: mark, id, seen: true, w, h, born: f.now })
+                    f.tex.push(Tex { slot, stamp: mark, id, seen: true, w, h, born: f.now, tile: true })
                     had = .Some(f.tex.len() - 1)
                 }
                 f.spent += std.perf.now_ns() - t0
@@ -347,7 +356,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     f.had_panes = panes
     let i: u64 = 0
     while i < f.tex.len() {
-        if f.tex[i].seen { i += 1; continue }
+        if f.tex[i].seen || f.tex[i].tile { i += 1; continue }
         let slot = f.tex[i].slot
         // The picture of a split that has just closed stays until it has faded.
         let pane = if slot >= 10 && slot < 40 { slot - 10 } else { 99 }
@@ -358,12 +367,46 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         if !kept { sh.release_image(f.tex[i].id) }
         let _ = f.tex.try_remove(i)
     }
+    f.shed(mut sh)
     // Everything is where it goes.
     if !f.moving() {
         for g in f.ghosts { sh.release_image(g.id) }
         f.ghosts.clear()
         f.from.clear()
     }
+}
+
+/// Lets go of the tiles that were on screen the longest ago, once the ones kept take too much room.
+fn Face.shed(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    loop {
+        let held: u64 = 0
+        let old: Option<u64> = .None
+        for i in 0..f.tex.len() {
+            if !f.tex[i].tile { continue }
+            if f.tex[i].seen { f.tex[i].last = f.now; continue }
+            held += f.tex[i].w * f.tex[i].h * 4
+            if old is .Some(k) { if f.tex[i].last < f.tex[k].last { old = .Some(i) } } else { old = .Some(i) }
+        }
+        let .Some(k) = old else { return }
+        if held <= SPARE { return }
+        sh.release_image(f.tex[k].id)
+        let _ = f.tex.try_remove(k)
+    }
+}
+
+/// Makes a tile that is just out of sight ready. False when there is no time for more.
+fn Face.ready(mut f: Face, mut sh: ui.Window, d: u64, wide: f64) -> bool needs { ui.WindowHost, std.tasks.Tasks } {
+    let slot = std.hash.xxh64(f.s.docs[d].path, 5)
+    for i in 0..f.tex.len() { if f.tex[i].slot == slot { f.tex[i].last = f.now; return true } }
+    if f.s.tile_look(d, wide * f.scale) is .Some((w, h, mark)) {
+        if f.spent > 0 { f.more = true; return false }
+        let t0 = std.perf.now_ns()
+        let img = f.s.tile_pic(d, wide * f.scale, w, h)
+        let id = sh.upload_image(img.pixels, w, h)
+        f.tex.push(Tex { slot, stamp: mark, id, seen: false, w, h, born: 0, tile: true, last: f.now })
+        f.spent += std.perf.now_ns() - t0
+    }
+    true
 }
 
 /// Whether something is still on its way.

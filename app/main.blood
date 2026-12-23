@@ -409,6 +409,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             focused = true
         }
     }
+    a.f.s.settle()
 }
 
 priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else { false } }
@@ -498,7 +499,11 @@ fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks } {
                 }
             }
         }
-        .Cmd { ch, shift } => a.chord(ch, shift)
+        .Cmd { ch, shift } => {
+            a.chord(ch, shift)
+            // Whatever it did is to be seen at once, not with the next move of the pointer.
+            a.f.s.rev += 1
+        }
         .Away => {
             a.f.at = nz.p2(0.0 - 1.0, 0.0 - 1.0)
             a.stirred = 0

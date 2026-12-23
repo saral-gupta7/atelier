@@ -29,6 +29,10 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
     }
 }
 
+/// Writes the settings if they changed. Writing takes as long as the disk likes, so what is done many times
+/// in a row, such as making the tiles larger, only says that there is something to write.
+pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.unkept { s.unkept = false; s.keep_state() } }
+
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\nlabels ${s.names}\n"

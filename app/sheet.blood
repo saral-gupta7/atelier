@@ -27,6 +27,10 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     let u = f.scale
     // The chosen one comes last, for it stands in front of the others.
     let all = f.s.tiles()
+    if all.len() > 0 && all[0].at.w.to_u64() != f.tile_wide {
+        f.tile_wide = all[0].at.w.to_u64()
+        f.tile_since = f.now
+    }
     for turn in 0..2u64 {
         for t in all {
             if t.on != (turn == 1) { continue }
@@ -45,6 +49,24 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             }
             if f.s.names == 2 || f.s.names == 1 && (t.on || f.hover(at)) { f.label(sh, at, f.s.docs[t.doc].name, t.on) }
         }
+    }
+    if !f.still && !f.more && all.len() > 0 { f.ahead_tiles(mut sh, all[0].doc, all[all.len() - 1].doc, all[0].at) }
+}
+
+/// Once all that is on screen is there, the ones after and before it are made, one to a frame. Then neither
+/// scrolling nor smaller tiles bring up an empty place.
+fn Face.ahead_tiles(mut f: Face, mut sh: ui.Window, first: u64, last: u64, at: nz.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
+    let shelf = f.s.shelf()
+    let (a, b) = (0u64, 0u64)
+    for i in 0..shelf.len() {
+        if shelf[i] == first { a = i }
+        if shelf[i] == last { b = i }
+    }
+    let each = std.f64.max(at.w * at.h * f.scale * f.scale * 4.0, 1.0)
+    let n = std.num.min((SPARE.to_f64() * 0.7 / each).to_u64(), 28)
+    for k in 1..n + 1 {
+        if b + k < shelf.len() && !f.ready(mut sh, shelf[b + k], at.w) { return }
+        if k * 3 <= n && a >= k && !f.ready(mut sh, shelf[a - k], at.w) { return }
     }
 }
 

@@ -238,7 +238,7 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         _ => s.may_look = if s.may_look == 1 { 2 } else { 1 }
     }
     s.sheet_keep()
-    s.keep_state()
+    s.unkept = true
     s.rev += 1
 }
 

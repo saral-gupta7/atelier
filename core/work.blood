@@ -472,6 +472,7 @@ fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
 
 /// Looks whether anything changed on the disk: files that came, went, or were written by somebody else.
 pub fn Session.tend(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.settle()
     for i in 0..s.watched.len() {
         let now = stamp_of(s.watched[i].path)
         if now != s.watched[i].modified {

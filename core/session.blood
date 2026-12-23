@@ -183,6 +183,8 @@ pub struct Session {
     looked: bool = false
     /// The pictures whose small copies are on the screen, or about to be.
     in_view: Vec<u64> = []
+    /// Whether the settings changed and are still to be written.
+    unkept: bool = false
     /// 0 not asked yet, 1 yes, 2 no.
     pub may_look: u64 = 0
     pub welcomed: bool = false

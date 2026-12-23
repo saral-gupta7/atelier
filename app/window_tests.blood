@@ -251,6 +251,24 @@ test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zo
     }
 }
 
+test "whatever ⌘ opens is drawn at once" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/p")?
+        std.sys.Fs.write("/p/a.png", shown(400, 200))?
+        let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        a.f.fit()
+        a.f.s.open(["/p/a.png"])
+        a.f.s.work_now()
+        for c in [116u32, 110, 107, 112, 44, 105, 46] {
+            for _ in 0..2u64 {
+                let was = a.f.s.rev
+                cmd(mut a, c, c == 112)
+                assert a.f.s.rev != was
+            }
+        }
+    }
+}
+
 test "a click tries a filter on, and only a second one or Keep it keeps it" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         std.sys.Fs.make_dir_all("/p")?

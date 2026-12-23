@@ -522,7 +522,8 @@ test "tiles grow and shrink, and 0 shows one at a time" {
         assert fewer < cols
         s.type("--")
         assert s.grid().cols > cols
-        // It is remembered.
+        // It is remembered, once there is time to write.
+        s.settle()
         let t = Session {}
         t.read_state("/state")
         assert t.size == s.size
@@ -587,6 +588,7 @@ test "settings change with the keys, and stay changed" {
         assert s.names == 2
         s.type("^")
         assert s.mode is .Normal
+        s.settle()
         let t = Session {}
         t.read_state("/state")
         assert !t.moves && t.names == 2 && t.letters && t.asks_first
