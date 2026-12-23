@@ -47,16 +47,19 @@ pub fn grip_at(b: Box4, g: Grip) -> P2 {
 fn grip_under(b: Box4, all: [Grip], at: P2, slack: f64) -> Option<Grip> {
     let best: Option<Grip> = .None
     let least = slack
-    for g in all {
-        let t = grip_part(g)
-        let q = grip_at(b, g)
-        // A side can be taken anywhere along it.
-        let far = if t.x == 0.5 && (at.x > b.x && at.x < b.x + b.w) { (at.y - q.y).abs() + 0.01 } else if t.y == 0.5 && (at.y > b.y && at.y < b.y + b.h) { (at.x - q.x).abs() + 0.01 } else { at.gap(q) }
-        if t.x != 0.5 && t.y != 0.5 { far = far * 0.7 }
-        if far < least {
-            least = far
-            best = .Some(g)
+    for corners in [true, false] {
+        for g in all {
+            let t = grip_part(g)
+            if (t.x != 0.5 && t.y != 0.5) != corners { continue }
+            let q = grip_at(b, g)
+            // A side can be taken anywhere along it.
+            let far = if t.x == 0.5 && at.x > b.x && at.x < b.x + b.w { (at.y - q.y).abs() } else if t.y == 0.5 && at.y > b.y && at.y < b.y + b.h { (at.x - q.x).abs() } else { at.gap(q) }
+            if far < least {
+                least = far
+                best = .Some(g)
+            }
         }
+        if best is .Some(_) { return best }
     }
     if best is .None { if b.holds(at) { return .Some(.Whole) } }
     best

@@ -792,3 +792,13 @@ test "folders that come and go aren't remembered" {
         assert t.recent.len() == 1
     }
 }
+
+test "a corner is taken before the sides that meet there" {
+    let b = Box4 { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }
+    assert grip_under(b, GRIPS, p2(399.0, 294.0), 11.0) == .Some(Grip.SouthEast)
+    assert grip_under(b, GRIPS, p2(6.0, 1.0), 11.0) == .Some(Grip.NorthWest)
+    assert grip_under(b, GRIPS, p2(399.0, 200.0), 11.0) == .Some(Grip.East)
+    assert grip_under(b, GRIPS, p2(100.0, 303.0), 11.0) == .Some(Grip.South)
+    assert grip_under(b, GRIPS, p2(200.0, 150.0), 11.0) == .Some(Grip.Whole)
+    assert grip_under(b, GRIPS, p2(500.0, 150.0), 11.0) == .None
+}
