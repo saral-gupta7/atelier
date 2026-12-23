@@ -262,9 +262,13 @@ pub fn quiet_art(mut p: image.Image, ground: u32) {
     for y in 0..h {
         let v = y.to_f64() / h.to_f64()
         let t = 0.16 + 0.70 * eased((v - 0.42) / 0.58)
+        let dy = (v - 0.55) / 0.34
         for x in 0..w {
             let k = (y * w + x) * 4
-            for q in 0..3u64 { p.pixels[k + q] = (p.pixels[k + q].to_f64() * (1.0 - t) + c[q] * t).to_u8() }
+            // The words stand in the middle, so the picture steps back a little further there.
+            let dx = (x.to_f64() / w.to_f64() - 0.5) / 0.36
+            let u = t + (1.0 - t) * 0.42 * eased(clampf(1.0 - dx * dx - dy * dy, 0.0, 1.0))
+            for q in 0..3u64 { p.pixels[k + q] = (p.pixels[k + q].to_f64() * (1.0 - u) + c[q] * u).to_u8() }
         }
     }
 }

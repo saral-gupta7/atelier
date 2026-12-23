@@ -791,7 +791,7 @@ fn Face.start(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     let hello = f.hello.clone()
     f.words_mid(sh, cx, y + 100.0, f.w - 40.0, hello, 32.0, SHOW, th.strong)
     if listed { return }
-    f.words_mid(sh, cx, y + 142.0, f.w - 40.0, "Open a folder, and its pictures come with it.", 13.5, SANS, th.muted)
+    f.words_mid(sh, cx, y + 142.0, f.w - 40.0, "Open a folder, and its pictures come with it.", 13.5, SANS, th.strong)
     let n = wide(sh, "Open a folder", 12.5, BOLD) + 30.0
     let _ = f.button(sh, cx + n * 0.5, y + 188.0, "Open a folder", true, .Folder)
 }
@@ -813,7 +813,7 @@ fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         0 => {
             f.pic(mut sh, 8, box(cx - 80.0, mid - 218.0, 160.0, 160.0), 0.0, f.s.theme, .Mark)
             f.words_mid(sh, cx, mid + 2.0, f.w, "noz", 76.0, SHOW, th.strong)
-            f.words_mid(sh, cx, mid + 62.0, f.w - 40.0, "Your pictures, close to hand.", 15.0, SANS, th.text)
+            f.words_mid(sh, cx, mid + 62.0, f.w - 40.0, "Your pictures, close to hand.", 15.0, SANS, th.strong)
             f.ahead(sh, mid + 122.0, "Begin")
         }
         1 => {
