@@ -18,10 +18,11 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | Looking | |
 |---|---|
 | `h` `l`, `gg` `G` | previous and next, first and last |
-| `+` `-` `0`, `⌘` and scroll | zoom |
+| `+` `-` `0`, pinch, `⌘` and scroll | zoom |
 | `r` `f`, `t`, `a` | turn, flip; filters; light and colour |
 | `y` or `⌘C` | copy the picture as it looks |
 | `U`, `gU` | take everything off this one, off all of them |
+| `gw` | put it on the desktop |
 | `i` | what the file is, with its colours |
 | `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
 | `⌘.` | nothing but the picture |

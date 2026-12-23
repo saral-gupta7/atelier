@@ -282,6 +282,7 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'f' => s.ask_folder()
             'q' => s.hush = !s.hush
             'U' => s.strip_all()
+            'w' => s.wallpaper()
             _ => ()
         }
         .Z => match k.ch {
@@ -444,6 +445,33 @@ pub fn Session.yank(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 fn Session.hand_over(mut s: Session, i: u64, e: Edit) needs { std.sys.Fs, std.tasks.Tasks } {
     let out = s.finished(i, e)
     if move out is .Some(p) { s.asks.push(.CopyPicture(move p)) } else { s.warn("The picture can’t be read any more") }
+}
+
+/// Puts the picture, as it looks now, behind everything on the screen.
+pub fn Session.wallpaper(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs.len() == 0 { return }
+    let i = s.sheet_or_here()
+    let path = s.docs[i].path.clone()
+    let k = kind_of(path)
+    // A file that looks as it is shown can stay where it is.
+    if !s.docs[i].changed() && (k == "png" || k == "jpg" || k == "jpeg") && path.starts_with("/") {
+        s.asks.push(.Wallpaper(path))
+        return
+    }
+    if s.store.is_empty() { s.warn("There is nowhere to keep a wallpaper"); return }
+    s.fetch_all(i)
+    let e = s.docs[i].edit.clone()
+    let got = s.finished(i, e)
+    let .Some(p) = move got else { s.warn("The picture can’t be read any more"); return }
+    // Its own name each time: the system doesn't look twice at a file it knows.
+    let to = "${s.store}/wallpapers/${std.hash.xxh64("$path ${s.docs[i].rev} ${s.docs[i].modified}", 3)}.png"
+    let store = s.store.clone()
+    let ok = try {
+        std.sys.Fs.make_dir_all("$store/wallpapers")?
+        std.sys.Fs.write_atomic(to, image.png_encode(p)?)?
+        true
+    } catch { _ => false }
+    if ok { s.asks.push(.Wallpaper(to)) } else { s.warn("The wallpaper couldn’t be written") }
 }
 
 fn Session.untape(mut s: Session, r: u32) {

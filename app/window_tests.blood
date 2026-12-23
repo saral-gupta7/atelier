@@ -203,5 +203,14 @@ test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zo
         assert a.f.s.zoom_of(0) == near
         a.take(Msg.Wheel { dx: 0.0, dy: 30.0, x: 300.0, y: 300.0, zoom: true, fine: true })
         assert a.f.s.zoom_of(0) < near
+        // A pinch does the same, and in the sheet it makes the tiles larger.
+        a.f.at = nz.p2(300.0, 300.0)
+        let now = a.f.s.zoom_of(0)
+        a.pinch(1.5)
+        assert (a.f.s.zoom_of(0) / now - 1.5).abs() < 0.001
+        a.take(Msg.Key(nz.key(nz.TAB)))
+        let size = a.f.s.size
+        a.pinch(1.6)
+        assert a.f.s.size > size
     }
 }

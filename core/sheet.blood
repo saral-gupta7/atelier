@@ -221,6 +221,7 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         match k.ch {
             'g' => if s.shelved.len() > 0 { s.sheet_at = s.shelved[0] }
             'U' => s.strip_all()
+            'w' => s.wallpaper()
             'f' => s.ask_folder()
             'q' => s.hush = !s.hush
             _ => ()

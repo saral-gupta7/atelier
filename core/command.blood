@@ -3,7 +3,7 @@ namespace nz
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 50] = [
+pub const VERBS: [Verb; 51] = [
     Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
     Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
@@ -47,6 +47,7 @@ pub const VERBS: [Verb; 50] = [
     Verb { name: "redo", args: "", note: "One step on" }
     Verb { name: "reset", args: "[all]", note: "Take everything off this picture, or all of them" }
     Verb { name: "editing", args: "", note: "Start to edit, or stop" }
+    Verb { name: "wallpaper", args: "", note: "Put this picture on the desktop" }
     Verb { name: "fit", args: "", note: "Splits that fit their pictures, or even ones" }
     Verb { name: "theme", args: "[name]", note: "Change the colours" }
     Verb { name: "set", args: "scrollbind", note: "Move every pane together" }
@@ -60,7 +61,7 @@ pub const VERBS: [Verb; 50] = [
 /// to edit first.
 pub struct Action { pub name: str, pub keys: str, does: str }
 
-pub const ACTIONS: [Action; 42] = [
+pub const ACTIONS: [Action; 43] = [
     Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
     Action { name: "Find a picture", keys: "⌘K", does: ":find" }
     Action { name: "All pictures", keys: "Tab", does: ":sheet" }
@@ -87,6 +88,7 @@ pub const ACTIONS: [Action; 42] = [
     Action { name: "Pick up a mark", keys: "e m", does: "!m" }
     Action { name: "Copy the picture as it looks", keys: "y", does: ":copy" }
     Action { name: "Copy its path", keys: "Y", does: ":path" }
+    Action { name: "Put it on the desktop", keys: "gw", does: ":wallpaper" }
     Action { name: "Rename the file", keys: ":rename", does: ":rename" }
     Action { name: "Move it to the bin", keys: ":trash", does: ":trash" }
     Action { name: "Show it in its folder", keys: "⇧⌘R", does: ":reveal" }
@@ -521,6 +523,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "redo" | "red" => s.redo(1)
         "reset" => if arg == "all" { s.strip_all() } else { s.strip_these() }
         "editing" => s.toggle_edit()
+        "wallpaper" => s.wallpaper()
         "fit" => s.set_adapt(!s.adapt)
         "larger" => s.resize_tiles(1)
         "smaller" => s.resize_tiles(0 - 1)

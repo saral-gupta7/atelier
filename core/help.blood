@@ -4,7 +4,7 @@ namespace nz
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 66] = [
+pub const HELP: [Hint; 68] = [
     Hint { keys: "", does: "Look" }
     Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
     Hint { keys: "gg  G  7G", does: "First, last, seventh" }
@@ -21,6 +21,7 @@ pub const HELP: [Hint; 66] = [
     Hint { keys: "u  ^R  .", does: "Undo, redo, do it again" }
     Hint { keys: "U  gU", does: "Take everything off this one; off all of them" }
     Hint { keys: "y  Y", does: "Copy the picture as it looks; copy its path" }
+    Hint { keys: "gw", does: "Put it on the desktop as it looks" }
     Hint { keys: "", does: "Edit: e starts and stops" }
     Hint { keys: "j k  h l", does: "The tools, then a tool’s rows" }
     Hint { keys: "Enter", does: "Open the tool" }
@@ -53,12 +54,13 @@ pub const HELP: [Hint; 66] = [
     Hint { keys: "⌘S  ⇧⌘S", does: "Save, or save a copy under a name, while editing" }
     Hint { keys: "⌘Z  ⇧⌘Z", does: "Undo, redo" }
     Hint { keys: "⇧⌘U", does: "Take everything off every picture" }
+    Hint { keys: "⇧⌘B", does: "Put it on the desktop" }
     Hint { keys: "⌘T", does: "Themes, tried on as you go" }
     Hint { keys: "⌘.", does: "Nothing but the picture" }
     Hint { keys: "⇧⌘P", does: "Everything there is to do" }
     Hint { keys: "⇧⌘R", does: "Show the file in its folder" }
     Hint { keys: "", does: "With the pointer" }
-    Hint { keys: "wheel  ⌘ scroll", does: "Zoom where the pointer is" }
+    Hint { keys: "pinch  ⌘ scroll", does: "Zoom where the pointer is" }
     Hint { keys: "two fingers", does: "Move the picture" }
     Hint { keys: "double click", does: "Actual size, and back" }
     Hint { keys: "", does: "As in Vim" }

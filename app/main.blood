@@ -26,6 +26,7 @@ pub struct App {
     stirred: u64 = 0
     turned: u64 = 0
     last_doc: u64 = 0
+    pinches: f64 = 0.0
     /// The pointer went down on the bar of a slider, not on its name.
     slides: bool = false
 }
@@ -321,6 +322,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             if a.f.s.quit { break }
         }
         a.mac.meet()
+        a.pinch(a.mac.pinched())
         let vp = sc.vp()
         let k = scale_of(sh, false)
         if vp.w.to_f64() != a.f.w || vp.h.to_f64() != a.f.h || k != a.f.scale {
@@ -428,6 +430,25 @@ fn App.rest(mut a: App) needs { Cocoa } {
     a.mac.show_buttons(near && awake || !a.f.bare() && (a.f.out() || a.f.named) || a.f.s.docs.len() == 0 || a.f.s.mode is .Welcome)
 }
 
+/// Two fingers that go apart make the picture larger where the pointer is, or the tiles.
+fn App.pinch(mut a: App, by: f64) needs { std.sys.Fs } {
+    if by == 1.0 { return }
+    if a.f.s.sheeted() {
+        if !(a.f.s.mode is .Sheet) { return }
+        a.pinches += by.ln()
+        while a.pinches.abs() > 0.22 {
+            a.f.s.resize_tiles(if a.pinches > 0.0 { 1 } else { 0 - 1 })
+            a.pinches -= if a.pinches > 0.0 { 0.22 } else { 0.0 - 0.22 }
+        }
+        return
+    }
+    if a.f.s.mode is .Find | .Help | .Leaving | .Sure { return }
+    if a.pane_at(a.f.at.x, a.f.at.y) is .Some((p, px, py)) {
+        a.f.s.look_at(p)
+        a.f.s.zoom_at(by, px, py)
+    }
+}
+
 /// The shape the pointer has where it is.
 fn App.points(a: App) -> ui.PointerCursor {
     if a.f.held is .Some(.Slide(_)) { return .ResizeEW }
@@ -519,6 +540,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
         's' => a.f.s.run(if shift { "saveas" } else { "w" })
         'z' => a.f.s.run(if shift { "redo" } else { "undo" })
         'u' => if shift { a.f.s.run("reset all") } else { a.f.s.run("reset") }
+        'b' => if shift { a.f.s.run("wallpaper") }
         'd' => a.f.s.split_open(shift)
         'i' => a.f.s.run("info")
         'r' => if shift { a.f.s.run("reveal") }
@@ -537,6 +559,10 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
     let over = a.f.under(nz.p2(x, y))
     let looks = a.f.s.mode is .Looks && (if over is .Some(h) { h is .Look(_) | .Away } else { false })
     let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet) && !a.f.s.peek
+    if sheet && zoom {
+        a.pinch(2.0f64.pow(0.0 - dy * (if fine { 0.008 } else { 0.32 })))
+        return
+    }
     if sheet || listed || looks {
         a.scrolled += dy
         let step = if !fine { 1.0 } else if looks { 60.0 } else if listed || a.f.s.compact { 30.0 } else { 90.0 }
@@ -701,6 +727,20 @@ fn App.rest_on(mut a: App, k: nz.RowKind) {
     for i in 0..all.len() { if all[i].kind == k { a.f.s.opt_at = i } }
 }
 
+/// Puts a picture behind everything on the screen.
+fn hang(path: str) -> bool needs { std.sys.Host, Cocoa } {
+    if on_mac() { return mac_wallpaper(path) }
+    let url = "file://${path.replace("%", "%25").replace(" ", "%20").replace("#", "%23")}"
+    let desk = std.sys.Env.var_non_empty("XDG_CURRENT_DESKTOP") ?? ""
+    if desk.contains("KDE") { return nz.ran(["plasma-apply-wallpaperimage", path.clone()]) }
+    if desk.contains("XFCE") || desk.contains("LXQt") { return nz.ran(["feh", "--bg-fill", path.clone()]) }
+    // GNOME keeps one for the day and one for the night.
+    let a = nz.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", url.clone()])
+    let _ = nz.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", url.clone()])
+    if a { return true }
+    nz.ran(["feh", "--bg-fill", path.clone()])
+}
+
 /// Does what the session asked of the world outside.
 fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost, Cocoa } {
     while a.f.s.asks.try_pop() is .Some(q) {
@@ -727,6 +767,7 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
                 a.f.s.binned(gone)
                 if gone.len() < all.len() { a.f.s.warn("Not everything could be moved to the bin") }
             }
+            .Wallpaper(p) => if hang(p) { a.f.s.say("On your desktop now") } else { a.f.s.warn("The desktop picture couldn’t be changed") }
             .Reveal(p) => {
                 let ok = try {
                     ui.desktop.reveal_file(p)?

@@ -18,7 +18,7 @@ priv enum Wait { None, G, Z, Window, Record, Play, Capital, Mark }
 pub enum Op { Turn(i64), Flip(bool), Lean(i64), Dial(u64, i64), Wear(Look) }
 
 /// Something only the outside can do.
-pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str) }
+pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str), Wallpaper(str) }
 
 pub struct Pane {
     pub doc: u64 = 0

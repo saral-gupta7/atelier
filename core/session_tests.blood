@@ -323,7 +323,7 @@ test "a large picture is shown small, and saved whole" {
 /// Presses keys and points at random, which must never bring anything down.
 fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
-    let verbs: [str; 22] = ["editing", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
+    let verbs: [str; 23] = ["editing", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
     let k = seed * 7919 + 17
     let s = Session { store: "/state", tilde: "/m" }
     s.resize(Room { w: 720.0, h: 640.0, fine: 1.0 })
@@ -492,6 +492,20 @@ test "copying gives the picture as it looks, wherever it is copied from" {
         s.press(key(TAB))
         s.type("ly")
         if copied(mut s) is .Some(i) { assert i.w == 40 && i.h == 20 && i.pixels[1] == 120 } else { assert false }
+    }
+}
+
+test "a wallpaper is the picture as it looks" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        s.type("gw")
+        if s.asks.try_pop() is .Some(a) { if a is .Wallpaper(p) { assert p == "/pics/p1.png" } else { assert false } } else { assert false }
+        s.type("rgw")
+        if s.asks.try_pop() is .Some(a) { if a is .Wallpaper(p) {
+            let i = image.decode(std.sys.Fs.read(p)?, CAPS)?
+            assert p.starts_with("/state/wallpapers/") && i.w == 20 && i.h == 40
+        } else { assert false } } else { assert false }
     }
 }
 

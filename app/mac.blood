@@ -1,5 +1,5 @@
-/// The few things a Mac does that the window kit has no word for: the three round buttons.
-/// Elsewhere all of it does nothing.
+/// The few things a Mac does that the window kit has no word for: pinching, the three round
+/// buttons, and the picture behind everything. Elsewhere all of it does nothing.
 namespace nozapp
 
 /// Objects and names of methods travel as plain numbers; 0 is nothing, and asking nothing is harmless.
@@ -7,15 +7,19 @@ pub extern service Cocoa {
     fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
     fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
     fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
+    fn ask_real(o: u64, m: u64) -> f64 = "objc_msgSend";
     fn ask_at(o: u64, m: u64, i: u64) -> u64 = "objc_msgSend";
+    fn ask_two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
+    fn ask_four(o: u64, m: u64, a: u64, b: u64, c: u64, d: u64) -> u64 = "objc_msgSend";
+    fn ask_text(o: u64, m: u64, t: std.ffi.CStr) -> u64 = "objc_msgSend";
 }
 
 /// What is held on to between frames.
-pub struct Mac { window: u64 = 0, buttons: bool = true }
+pub struct Mac { window: u64 = 0, pinch: u64 = 0, last: f64 = 0.0, buttons: bool = true }
 
 pub fn on_mac() -> bool { std.os.target_os() == 1 }
 
-/// Finds the window.
+/// Finds the window, and has it listen for a pinch.
 pub fn Mac.meet(mut m: Mac) needs { Cocoa } {
     if std.os.target_os() == 1 {
         if m.window != 0 { return }
@@ -23,7 +27,24 @@ pub fn Mac.meet(mut m: Mac) needs { Cocoa } {
         let all = Cocoa.ask(app, Cocoa.name(c"windows"))
         if Cocoa.ask(all, Cocoa.name(c"count")) == 0 { return }
         m.window = Cocoa.ask_at(all, Cocoa.name(c"objectAtIndex:"), 0)
+        let raw = Cocoa.ask(Cocoa.kind(c"NSMagnificationGestureRecognizer"), Cocoa.name(c"alloc"))
+        m.pinch = Cocoa.ask_two(raw, Cocoa.name(c"initWithTarget:action:"), 0, 0)
+        let _ = Cocoa.ask_at(Cocoa.ask(m.window, Cocoa.name(c"contentView")), Cocoa.name(c"addGestureRecognizer:"), m.pinch)
     }
+}
+
+/// How much larger two fingers have made things since the last time; 1 when they haven't.
+pub fn Mac.pinched(mut m: Mac) -> f64 needs { Cocoa } {
+    if std.os.target_os() == 1 {
+        if m.pinch == 0 { return 1.0 }
+        let state = Cocoa.ask(m.pinch, Cocoa.name(c"state"))
+        if state != 1 && state != 2 { m.last = 0.0; return 1.0 }
+        let now = Cocoa.ask_real(m.pinch, Cocoa.name(c"magnification"))
+        let by = (1.0 + now) / std.f64.max(1.0 + m.last, 0.05)
+        m.last = now
+        return if by > 0.05 && by < 20.0 { by } else { 1.0 }
+    }
+    1.0
 }
 
 /// Shows or hides the three round buttons.
@@ -35,3 +56,25 @@ pub fn Mac.show_buttons(mut m: Mac, on: bool) needs { Cocoa } {
     }
 }
 
+/// Puts a file behind everything, on every screen. False when the system won't have it.
+fn mac_wallpaper(path: str) -> bool needs { Cocoa } {
+    if std.os.target_os() == 1 {
+        return provide { std.mem.Arena } {
+            let t = (try std.ffi.CStr.from_str(path)).ok()
+            let .Some(c) = t else { return false }
+            let words = Cocoa.ask_text(Cocoa.kind(c"NSString"), Cocoa.name(c"stringWithUTF8String:"), c)
+            let url = Cocoa.ask_at(Cocoa.kind(c"NSURL"), Cocoa.name(c"fileURLWithPath:"), words)
+            let space = Cocoa.ask(Cocoa.kind(c"NSWorkspace"), Cocoa.name(c"sharedWorkspace"))
+            let screens = Cocoa.ask(Cocoa.kind(c"NSScreen"), Cocoa.name(c"screens"))
+            let n = Cocoa.ask(screens, Cocoa.name(c"count"))
+            let how = Cocoa.ask(Cocoa.kind(c"NSDictionary"), Cocoa.name(c"dictionary"))
+            let ok = n > 0
+            for i in 0..n {
+                let one = Cocoa.ask_at(screens, Cocoa.name(c"objectAtIndex:"), i)
+                if (Cocoa.ask_four(space, Cocoa.name(c"setDesktopImageURL:forScreen:options:error:"), url, one, how, 0) & 255) == 0 { ok = false }
+            }
+            ok
+        }
+    }
+    false
+}
