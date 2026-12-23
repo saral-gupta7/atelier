@@ -4,15 +4,32 @@
 @property --v { syntax: "<percentage>"; inherits: true; initial-value: 58% }
 @property --h { syntax: "<percentage>"; inherits: true; initial-value: 46% }
 @property --set { syntax: "<number>"; inherits: true; initial-value: 0 }
-:root { --ground: #0f0f11; --raised: #1a1a1e; --line: #ffffff14; --text: #aaa79f; --strong: #efece5; --coral: #ff7a59; --air: clamp(110px, 13vw, 190px); --ease: cubic-bezier(.22, 1, .36, 1); --spring: linear(0, .32 8%, .82 18%, 1.06 28%, 1.09 34%, 1.02 48%, .99 60%, 1) }
+:root { --ground: #0f0f11; --raised: #1a1c2b; --line: #ffffff1a; --text: #b1b2bd; --strong: #efece5; --coral: #ff7a59; --air: clamp(110px, 13vw, 190px); --ease: cubic-bezier(.22, 1, .36, 1); --spring: linear(0, .32 8%, .82 18%, 1.06 28%, 1.09 34%, 1.02 48%, .99 60%, 1) }
 * { box-sizing: border-box; margin: 0 }
 [hidden] { display: none !important }
-html { background: var(--ground); color-scheme: dark; scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scrollbar-gutter: stable }
+html { background: #1a1638; color-scheme: dark; scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scrollbar-gutter: stable }
 .watching { overflow: hidden }
-/* Night at the top, graded by hand the way the printers did it, and the first light at the bottom. */
-body { position: relative; font: 400 15.5px/1.6 Geist, system-ui, sans-serif; color: var(--text); overflow-x: clip; background: linear-gradient(#14254a, #121d38 130px, #101523 380px, #0f0f1100 860px) no-repeat, linear-gradient(#0f0f1100, #131222 70%, #17152b) bottom / 100% 2000px no-repeat, var(--ground) }
+/* One sky: night at the top, graded the way the printers wiped their blocks, and nearly morning at the bottom. */
+body { position: relative; isolation: isolate; font: 400 15.5px/1.6 Geist, system-ui, sans-serif; color: var(--text); overflow-x: clip; background: linear-gradient(#1b2f66, #14234f 150px, #14234f00 760px) no-repeat, linear-gradient(#101b40, #0e1736 34%, #10163a 66%, #1a1638) }
+/* Mist, in the long bands that divide one scene from the next in these prints. */
+.mist { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none }
+.mist svg, .sky svg { position: absolute; height: auto; overflow: visible }
+.mist use { fill: url(#fade) }
+.mist .b use, .mist .d use, .mist .f use { fill: url(#fade-back) }
+.mist .a { top: 70px; right: -12vw; width: max(92vw, 900px); --far: -90px }
+.mist .b { top: 700px; left: -16vw; width: max(70vw, 800px); --far: 120px }
+.mist .d { top: 45.5%; left: -26vw; width: max(90vw, 900px); --far: 130px }
+.mist .e { top: 62.5%; right: -14vw; width: max(66vw, 800px); --far: -140px }
+.mist .f { top: 77%; left: -20vw; width: max(74vw, 800px); --far: 110px }
+@supports (animation-timeline: scroll()) {
+  .mist svg { animation: drift linear both; animation-timeline: scroll(root) }
+  @keyframes drift { from { transform: translateX(calc(var(--far) * -1)) } to { transform: translateX(var(--far)) } }
+}
+.sky use { fill: url(#warm) }
+.sky .g { top: 30%; left: -9%; width: max(56vw, 480px) }
+.sky .h { top: 38%; right: -12%; width: max(52vw, 460px) }
 /* The tooth of the paper. */
-body::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .11; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8 .55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.400 0 0 0 -.3'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23f)'/%3E%3C/svg%3E") }
+body::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .055; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8 .55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.400 0 0 0 -.3'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23f)'/%3E%3C/svg%3E") }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 40px) }
 h1, h2, h3 { font-size: inherit; font-weight: 500; color: var(--strong) }
 p, dd { text-wrap: pretty }
@@ -29,10 +46,10 @@ nav a:hover { color: #fff }
 .name { margin-right: auto; display: flex }
 .eye { overflow: visible; display: block }
 .lid { transition: transform .7s var(--spring) }
-.eye .blink { transform-origin: 50px 51px }
+.eye .blink { transform-origin: 50px 48px }
 .name:hover .lid { transform: translateY(26px) }
 .js .name .lid { animation: rise .9s .25s var(--spring) backwards }
-@keyframes rise { from { transform: translateY(56px) } }
+@keyframes rise { from { transform: translateY(82px) } }
 
 /* ---- the first look: both ways in, and one picture in both */
 .hero { display: grid; grid-template-columns: minmax(0, 396px) minmax(0, 1fr); gap: 60px; align-items: center; min-height: min(calc(100svh - 90px), 760px); padding: 48px 0 32px }
@@ -70,8 +87,7 @@ h1 { font-size: 30px; letter-spacing: -.024em; line-height: 1.22; text-wrap: bal
 .line { position: absolute; top: 0; bottom: 0; left: var(--cut); width: 2px; margin-left: -1px; background: var(--coral); opacity: 0; pointer-events: none }
 .peek .line { opacity: 1 }
 .peek input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y }
-.grip { position: absolute; top: 50%; left: var(--cut); width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: var(--ground); border: 2px solid var(--coral); display: grid; place-items: center; pointer-events: none; transition: transform .45s var(--spring) }
-.grip .eye { transform: translateY(-1px) }
+.grip { position: absolute; top: 50%; left: var(--cut); width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: #14234f; border: 2px solid var(--coral); display: grid; place-items: center; pointer-events: none; transition: transform .45s var(--spring) }
 .film:hover .grip { transform: scale(1.08) }
 .film:active .grip { transform: scale(.92) }
 .film:has(input:focus-visible) .grip { outline: 2px solid var(--strong); outline-offset: 3px }
@@ -88,7 +104,7 @@ h1 { font-size: 30px; letter-spacing: -.024em; line-height: 1.22; text-wrap: bal
 .t-save { grid-area: 2 / 9 / 3 / 13 }
 .t-splits { grid-area: 3 / 1 / 4 / 9 }
 .t-marks { grid-area: 3 / 9 / 4 / 13 }
-.pic { grid-column: 1 / -1; position: relative; height: 290px; margin-bottom: 14px; border-radius: 12px; overflow: hidden; background: #ffffff0a; transition: transform .7s var(--ease) }
+.pic { grid-column: 1 / -1; position: relative; height: 290px; margin-bottom: 14px; border-radius: 12px; overflow: hidden; background: #ffffff0f; transition: transform .7s var(--ease) }
 .t-look .pic { height: auto; min-height: 420px }
 .t-area .pic, .t-save .pic { height: 250px }
 .t-splits .pic, .t-marks .pic { height: 440px }
@@ -144,7 +160,7 @@ h1 { font-size: 30px; letter-spacing: -.024em; line-height: 1.22; text-wrap: bal
 
 /* ---- watching a film */
 .viewer { width: min(1160px, calc(100vw - 40px), calc((100dvh - 150px) * 1.538)); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; background: none; color: var(--text); overflow: visible }
-.viewer::backdrop { background: #0b0b0e }
+.viewer::backdrop { background: #0a1029 }
 .viewer .film { transition: --cut .95s cubic-bezier(.65, 0, .2, 1) }
 .viewer .film.cut { transition: none }
 .turning .line { animation: pass .95s linear }
@@ -258,6 +274,9 @@ summary::-webkit-details-marker { display: none }
   .say { grid-column: 1 / -1; min-height: 78px }
   .scene { height: max(100svh, 780px) }
   .word { --w: 88vw }
+  .mist .a { display: none }
+  .sky .g { top: 48% }
+  .sky .h { top: 53% }
   .low .wrap { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 12px }
   .low details { justify-self: center; text-align: center }
   .low details p { right: 50%; transform: translateX(50%) }

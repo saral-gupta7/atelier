@@ -121,23 +121,55 @@ pub fn slab(mut out: image.Image, r: Box4, corner: f64, tint: u32) {
     ink(mut out, m, tint, 1.0, Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() })
 }
 
-/// The mark: an eye looking over a ledge.
+/// The mark: an eye coming up over the water, like the sun.
 pub fn emblem(w: u64, h: u64, at: Box4, th: Theme) -> image.Image {
     let out = blank(w, h)
     let k = at.w / 100.0
-    let ledge = at.y + 72.0 * k
-    let above = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: ledge }
     let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
-    spot(mut out, at.x + 50.0 * k, at.y + 60.0 * k, 38.0 * k, th.accent, above)
-    spot(mut out, at.x + 58.0 * k, at.y + 49.0 * k, 15.0 * k, th.ground, above)
-    spot(mut out, at.x + 63.5 * k, at.y + 43.5 * k, 4.6 * k, th.strong, above)
-    let es: Vec<Edge> = []
-    let b = Box4 { x: at.x, y: ledge + 5.0 * k, w: at.w, h: 8.0 * k }
-    round_edges(b, 4.0 * k, mut es)
-    let m = Mask.over(b, w, h)
-    m.fill(es)
-    ink(mut out, m, th.accent, 1.0, all)
+    // The sun, down to a little above the water.
+    let steps: u64 = 90
+    let sun: Vec<P2> = []
+    for i in 0..=steps {
+        let t = i.to_f64() / steps.to_f64() * std.f64.PI
+        sun.push(on(at, 50.0 - 39.0 * t.cos(), 51.0 - 39.0 * t.sin()))
+    }
+    for i in 0..=steps {
+        let t = i.to_f64() / steps.to_f64() * std.f64.PI
+        let x = 50.0 + 39.0 * t.cos()
+        sun.push(on(at, x, std.f64.min(51.0 + 39.0 * t.sin(), swell(x) - 10.5)))
+    }
+    shape(mut out, sun, th.accent, all)
+    spot(mut out, at.x + 54.5 * k, at.y + 43.5 * k, 16.0 * k, th.ground, all)
+    spot(mut out, at.x + 60.5 * k, at.y + 37.5 * k, 5.0 * k, th.strong, all)
+    // The swell, as thick all along as it is at its ends.
+    let sea: Vec<P2> = []
+    for side in 0..2u64 {
+        for i in 0..=steps {
+            let u = i.to_f64() / steps.to_f64()
+            let x = 5.0 + 90.0 * (if side == 0 { u } else { 1.0 - u })
+            let lean = swell(x + 0.5) - swell(x - 0.5)
+            let n = 4.75 / (1.0 + lean * lean).sqrt() * (if side == 0 { 1.0 } else { 0.0 - 1.0 })
+            sea.push(on(at, x + lean * n, swell(x) - n))
+        }
+    }
+    shape(mut out, sea, th.accent, all)
+    for x in [5.0f64, 95.0] { spot(mut out, at.x + x * k, at.y + swell(x) * k, 4.75 * k, th.accent, all) }
     out
+}
+
+/// A place in the mark, which is 100 wide.
+fn on(at: Box4, x: f64, y: f64) -> P2 { p2(at.x + x * at.w / 100.0, at.y + y * at.w / 100.0) }
+
+/// How high the water in the mark stands.
+fn swell(x: f64) -> f64 { 80.0 - 8.0 * ((x - 5.0) / 90.0 * std.f64.PI * 2.0).sin() }
+
+/// Fills the shape that `round` goes around.
+fn shape(mut out: image.Image, round: Vec<P2>, tint: u32, clip: Box4) {
+    let es: Vec<Edge> = []
+    for i in 0..round.len() { es.push(Edge { a: round[i], b: round[(i + 1) % round.len()] }) }
+    let m = Mask.over(clip, out.w.to_u64(), out.h.to_u64())
+    m.fill(es)
+    ink(mut out, m, tint, 1.0, clip)
 }
 
 fn spot(mut out: image.Image, x: f64, y: f64, r: f64, tint: u32, clip: Box4) {
