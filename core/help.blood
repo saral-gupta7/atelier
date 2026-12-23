@@ -4,7 +4,7 @@ namespace nz
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 64] = [
+pub const HELP: [Hint; 65] = [
     Hint { keys: "", does: "Look" }
     Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
     Hint { keys: "gg  G  7G", does: "First, last, seventh" }
@@ -45,13 +45,14 @@ pub const HELP: [Hint; 64] = [
     Hint { keys: "^W z  ^W o", does: "Only this one for now; close the others" }
     Hint { keys: "⌘W", does: "Close this one" }
     Hint { keys: "", does: "With ⌘" }
-    Hint { keys: "⌘O  ⇧⌘O", does: "Another folder; the system’s own window" }
+    Hint { keys: "⌘N  ⇧⌘N", does: "Another folder; the system’s own window" }
     Hint { keys: "⌘K", does: "Find a picture" }
     Hint { keys: "⌘E", does: "Edit" }
     Hint { keys: "⌘C", does: "Copy as it looks" }
     Hint { keys: "⌘S  ⇧⌘S", does: "Save, or save a copy under a name, while editing" }
     Hint { keys: "⌘Z  ⇧⌘Z", does: "Undo, redo" }
     Hint { keys: "⇧⌘U", does: "Take everything off every picture" }
+    Hint { keys: "⌘T", does: "Themes, tried on as you go" }
     Hint { keys: "⌘.", does: "Nothing but the picture" }
     Hint { keys: "⇧⌘P", does: "Everything there is to do" }
     Hint { keys: "⇧⌘R", does: "Show the file in its folder" }

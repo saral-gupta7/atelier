@@ -44,7 +44,7 @@ pub struct Zone { pub at: nz.Box4, pub hit: Hit, pub layer: u64 = 0 }
 
 /// The buttons that are about more than one picture.
 pub const GOES: [nz.Tool; 6] = [
-    nz.Tool { icon: "folder", key: "⌘O", name: "Open a folder", does: "folder" }
+    nz.Tool { icon: "folder", key: "⌘N", name: "Open a folder", does: "folder" }
     nz.Tool { icon: "find", key: "⌘K", name: "Find a picture", does: "find" }
     nz.Tool { icon: "sheet", key: "Tab", name: "All pictures", does: "sheet" }
     nz.Tool { icon: "info", key: "i", name: "About this picture", does: "info" }
@@ -215,6 +215,7 @@ pub fn Face.fit(mut f: Face) {
     let w = if f.carded() { f.w - SIDE - EDGE } else { f.w }
     let foot = if f.strip() { 122.0 } else if f.s.editing { FOOT } else { 0.0 }
     f.s.resize(nz.Room { w, h: std.f64.max(f.h - f.top() - foot, 40.0), fine: f.scale, pad: EDGE, gap: 6.0 })
+    if f.s.mode is .Find && (f.s.list is .Folders | .Themes) { f.s.list_cols = std.num.max(((std.f64.min(f.w - 40.0, 800.0) - 24.0) / 190.0).to_u64(), 1) }
 }
 
 // ---------------------------------------------------------------- laying it out

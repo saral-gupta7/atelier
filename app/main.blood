@@ -500,11 +500,12 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     let list = a.f.s.list
     if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Leaving | .Words { a.key(nz.ESC) }
     // A second press of what opened something closes it.
-    if was is .Find && (ch == 'k' && (list is .Pictures) || ch == 'o' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions)) { return }
+    if was is .Find && (ch == 'k' && (list is .Pictures) || ch == 'n' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions) || ch == 't' && (list is .Themes)) { return }
     match ch {
         'k' => if a.f.s.docs.len() > 0 { a.f.s.run("find") } else { a.f.s.ask_folder() }
-        'o' => if shift { a.f.s.asks.push(.Pick) } else { a.f.s.ask_folder() }
+        'n' => if shift { a.f.s.asks.push(.Pick) } else { a.f.s.ask_folder() }
         'p' => if shift { a.f.s.ask_action() }
+        't' => a.f.s.ask_theme()
         '/' => a.key('?')
         'w' => a.f.s.run("q")
         _ => ()

@@ -40,7 +40,7 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | `0` | one at a time, filling the window |
 | `c`, `/` | a list with the picture beside it; only some names |
 
-`⌘O` opens a folder and `⌘K` finds a picture. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme paper`.
+`⌘N` opens a folder, `⌘K` finds a picture and `⌘T` has the themes. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme paper`.
 
 ## Build
 

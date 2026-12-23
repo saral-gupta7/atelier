@@ -60,11 +60,11 @@ pub const VERBS: [Verb; 49] = [
 pub struct Action { pub name: str, pub keys: str, does: str }
 
 pub const ACTIONS: [Action; 41] = [
-    Action { name: "Open a folder", keys: "⌘O", does: ":folder" }
+    Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
     Action { name: "Find a picture", keys: "⌘K", does: ":find" }
     Action { name: "All pictures", keys: "Tab", does: ":sheet" }
     Action { name: "Edit this picture", keys: "e", does: ":editing" }
-    Action { name: "Theme", keys: ":theme", does: ":theme" }
+    Action { name: "Theme", keys: "⌘T", does: ":theme" }
     Action { name: "Save", keys: "w", does: ":w" }
     Action { name: "Save a copy", keys: "W", does: ":saveas" }
     Action { name: "Undo", keys: "u", does: ":undo" }
@@ -98,7 +98,7 @@ pub const ACTIONS: [Action; 41] = [
     Action { name: "Fit the window", keys: "0", does: "0" }
     Action { name: "Before and after", keys: "\\", does: "\\" }
     Action { name: "Nothing but the picture", keys: "⌘.", does: ":hush" }
-    Action { name: "Choose files in the system’s window", keys: "⇧⌘O", does: ":browse" }
+    Action { name: "Choose files in the system’s window", keys: "⇧⌘N", does: ":browse" }
     Action { name: "The first steps, again", keys: ":welcome", does: ":welcome" }
     Action { name: "Every key", keys: "?", does: ":help" }
 ]
@@ -197,6 +197,7 @@ pub fn Session.ask_theme(mut s: Session) needs { std.sys.Fs } {
     s.list = .Themes
     s.ask(.Find, "")
     s.item = .Some(s.theme)
+    s.list_cols = 4
 }
 
 /// What the finder says before anything is typed.
@@ -286,6 +287,19 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
         let i = s.item ?? 0
         s.line = Line.of("${s.short(s.items[i].value)}/")
         s.typed_more()
+        return
+    }
+    // Folders and themes stand in rows, and the arrows go every way through them.
+    if listed && s.list_cols > 1 && n > 0 && !k.ctrl && (k.ch == UP || k.ch == DOWN || k.ch == LEFT || k.ch == RIGHT) {
+        let c = s.list_cols
+        let i = s.item ?? 0
+        s.item = .Some(match k.ch {
+            LEFT => if i > 0 { i - 1 } else { 0 }
+            RIGHT => std.num.min(i + 1, n - 1)
+            UP => if i >= c { i - c } else { i }
+            _ => std.num.min(i + c, n - 1)
+        })
+        if s.list is .Themes { s.theme = s.items[s.item ?? 0].doc }
         return
     }
     if down || up || listed && (k.ch == UP || k.ch == DOWN) {

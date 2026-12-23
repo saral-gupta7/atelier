@@ -307,6 +307,14 @@ fn Face.name(mut f: Face, sh: ui.Window, x: f64, y: f64, most: f64, i: u64, size
     n
 }
 
+/// The list to choose from: pictures, folders, themes, or everything there is to do.
+fn Face.finder(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    match f.s.list {
+        .Folders | .Themes => f.gallery(mut sh)
+        _ => f.column(mut sh)
+    }
+}
+
 /// The slim line everything is typed into. Says how tall it is.
 fn Face.field(mut f: Face, mut sh: ui.Window, at: nz.Box4, icon: str, none: str, right: str) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
@@ -321,11 +329,10 @@ fn Face.field(mut f: Face, mut sh: ui.Window, at: nz.Box4, icon: str, none: str,
     f.typing(sh, x, y, at.x + at.w - x - n - 26.0, 13.5, none)
 }
 
-/// The list to choose from: pictures, folders, themes, or everything there is to do.
-fn Face.finder(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+/// Pictures, or things to do, one under the other.
+fn Face.column(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
     let pictures = f.s.list is .Pictures
-    let words = !(f.s.list is .Actions)
     let side = pictures && f.w >= 820.0
     let w = std.f64.min(if side { 700.0 } else { 480.0 }, f.w - 40.0)
     let each = 31.0
@@ -351,9 +358,9 @@ fn Face.finder(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
         let on = f.row(b, i)
         let mid = b.y + b.h * 0.5
         let note = f.s.items[i].note.clone()
-        let nw = if note.is_empty() { 0.0 } else if words { std.f64.min(wide(sh, note, 11.0, SANS), if pictures { 110.0 } else { 240.0 }) } else { key_wide(sh, note) }
+        let nw = if note.is_empty() { 0.0 } else if pictures { std.f64.min(wide(sh, note, 11.0, SANS), 110.0) } else { key_wide(sh, note) }
         let _ = f.name(sh, b.x + 11.0, mid, b.w - nw - 34.0, i, 12.5, on)
-        if nw > 0.0 { if words { let _ = f.words(sh, b.x + b.w - 11.0 - nw, mid, nw + 2.0, note, 11.0, SANS, th.muted) } else { let _ = f.key(sh, b.x + b.w - 9.0 - nw, mid, note, th.panel) } }
+        if nw > 0.0 { if pictures { let _ = f.words(sh, b.x + b.w - 11.0 - nw, mid, nw + 2.0, note, 11.0, SANS, th.muted) } else { let _ = f.key(sh, b.x + b.w - 9.0 - nw, mid, note, th.panel) } }
     }
     if side && n > 0 {
         let d = f.s.items[pick].doc_at()
@@ -364,6 +371,104 @@ fn Face.finder(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
             f.pic(mut sh, 7, box(hole.x + (hole.w - tw) * 0.5, hole.y + (hole.h - tall) * 0.5, tw, tall), 8.0, std.hash.xxh64("$d ${f.s.docs[d].thumb_rev} ${f.s.docs[d].thumb_w}", 0), .Thumb(d))
         }
     }
+}
+
+/// Folders by their first picture, or themes by their colours, in rows.
+fn Face.gallery(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = nz.THEMES[f.s.theme]
+    let folders = f.s.list is .Folders
+    let empty = f.s.docs.len() == 0
+    let cols = std.num.max(f.s.list_cols, 1)
+    let cell = 176.0
+    let step = 190.0
+    let w = cols.to_f64() * step - (step - cell) + 36.0
+    let face = if folders { 112.0 } else { 74.0 }
+    let each = if folders { face + 46.0 } else { face + 32.0 }
+    let n = f.s.items.len()
+    let top = if empty { std.f64.max(f.h * 0.27, 190.0) } else { std.f64.max((f.h * 0.1).round(), 44.0) }
+    let most = std.num.max(((f.h - top - 100.0) / each).to_u64(), 1)
+    let need = std.num.max((n + cols - 1) / cols, 1)
+    let rows = std.num.min(need, std.num.min(most, if folders { 3 } else { 5 }))
+    let h = 42.0 + 16.0 + rows.to_f64() * each + 34.0
+    let at = box((f.w - w) * 0.5, top, w, h)
+    if !empty { f.shade(if folders { 0.35 } else { 0.0 }) }
+    f.zone(box(0.0, 0.0, f.w, f.h), .Out)
+    f.board(at)
+    f.zone(at, .Away)
+    f.field(mut sh, box(at.x + 4.0, at.y + 1.0, w - 8.0, 41.0), if folders { "folder" } else { "looks" }, f.s.find_hint(), if folders && f.s.scans > 0 { "looking…" } else { "$n" })
+    f.hair(at.x + 1.0, at.y + 42.0, w - 2.0)
+    let pick = f.s.item ?? 0
+    let row = pick / cols
+    let first = nz.clampi(row.to_i64() - (rows / 2).to_i64(), 0, std.num.max(need.to_i64() - rows.to_i64(), 0)).to_u64()
+    if n == 0 {
+        let why = if folders && f.s.line.text.is_empty() { if f.s.scans > 0 { "Looking for your pictures…" } else { "Type a path, such as ~/Pictures/" } } else { "Nothing by that name" }
+        f.words_mid(sh, at.x + w * 0.5, at.y + 58.0 + each * 0.5, w - 40.0, why, 13.0, SANS, th.muted)
+    }
+    for r in 0..rows {
+        for c in 0..cols {
+            let i = (first + r) * cols + c
+            if i >= n { break }
+            let b = box(at.x + 18.0 + c.to_f64() * step, at.y + 58.0 + r.to_f64() * each, cell, face)
+            let on = i == pick
+            let whole = box(b.x, b.y, b.w, each - 8.0)
+            let over = f.hover(whole)
+            if folders { f.folder_tile(mut sh, i, b, on, over) } else { f.theme_tile(sh, i, b, on, over) }
+            if on { f.slide_fill("choice", b.grow(3.0), Fill { tint: th.accent, alpha: 0.0, corner: 12.0, edge: .Some(th.accent), edge_w: 1.5 }) }
+            f.zone(whole, .Row(i))
+        }
+    }
+    let y = at.y + h - 18.0
+    let x = at.x + 18.0
+    for q in f.s.hints() {
+        x += f.key(sh, x, y, q.keys, th.panel) + 6.0
+        x += f.words(sh, x, y, 200.0, q.does, 11.0, SANS, th.muted) + 14.0
+    }
+    if folders {
+        let t = "Browse…"
+        let tw = wide(sh, t, 11.5, MEDIUM)
+        let kw = key_wide(sh, "⇧⌘N")
+        let b = box(at.x + w - tw - kw - 32.0, y - 12.0, tw + kw + 22.0, 24.0)
+        if f.hover(b) { f.fill(b, Fill { tint: nz.between(th.panel, th.text, 0.08), corner: 7.0 }) }
+        let _ = f.words(sh, b.x + 8.0, y, 100.0, t, 11.5, MEDIUM, th.text)
+        let _ = f.key(sh, b.x + 14.0 + tw, y, "⇧⌘N", th.panel)
+        f.zone(b, .Browse)
+    }
+}
+
+fn Face.folder_tile(mut f: Face, mut sh: ui.Window, i: u64, b: nz.Box4, on: bool, over: bool) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = nz.THEMES[f.s.theme]
+    let path = f.s.items[i].value.clone()
+    if f.s.cover_at(path) is .Some(k) {
+        // A piece of the next one shows behind it: there are more inside.
+        f.fill(box(b.x + 8.0, b.y - 4.0, b.w - 16.0, 12.0), Fill { tint: nz.between(th.panel, th.text, if over { 0.2 } else { 0.13 }), corner: 6.0 })
+        f.pic(mut sh, std.hash.xxh64(path, 9), b, 9.0, 1, .Cover(k))
+    } else {
+        f.fill(b, Fill { tint: nz.between(th.panel, th.text, if over { 0.09 } else { 0.06 }), corner: 9.0 })
+        f.icon(mut sh, "folder", box(b.x + b.w * 0.5 - 13.0, b.y + b.h * 0.5 - 13.0, 26.0, 26.0), th.muted)
+    }
+    let count = f.s.cover_count(path)
+    let right = b.x + b.w
+    if count > 0 {
+        let t = "$count"
+        let n = wide(sh, t, 10.5, MONO)
+        right -= n
+        let _ = f.words(sh, right, b.y + b.h + 14.0, n + 2.0, t, 10.5, MONO, th.muted)
+        right -= 8.0
+    }
+    let _ = f.name(sh, b.x + 1.0, b.y + b.h + 14.0, right - b.x, i, 12.0, on)
+    let note = f.s.items[i].note.clone()
+    let q = note.find("  ·  ") ?? note.len()
+    let _ = f.words(sh, b.x + 1.0, b.y + b.h + 30.0, b.w, note[..q].clone(), 10.5, SANS, nz.between(th.panel, th.muted, 0.8))
+}
+
+/// A theme as a tiny window in its own colours.
+fn Face.theme_tile(mut f: Face, sh: ui.Window, i: u64, b: nz.Box4, on: bool, over: bool) needs { ui.WindowHost } {
+    let th = nz.THEMES[f.s.theme]
+    let t = nz.THEMES[f.s.items[i].doc_at()]
+    f.little(t, b, if over { 0.4 } else { 0.18 })
+    let _ = f.name(sh, b.x + 1.0, b.y + b.h + 13.0, b.w - 34.0, i, 11.5, on)
+    let n = f.s.items[i].note.clone()
+    let _ = f.words(sh, b.x + b.w - wide(sh, n, 10.5, SANS), b.y + b.h + 13.0, 40.0, n, 10.5, SANS, nz.between(th.panel, th.muted, 0.75))
 }
 
 fn Face.little(mut f: Face, t: nz.Theme, b: nz.Box4, edge: f64) {
@@ -540,8 +645,8 @@ fn Face.start(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     f.words_mid(sh, cx, y + 100.0, f.w - 40.0, hello, 32.0, SHOW, th.strong)
     if listed { return }
     f.words_mid(sh, cx, y + 142.0, f.w - 40.0, "Open a folder, and its pictures come with it.", 13.5, SANS, th.muted)
-    let n = wide(sh, "Open a folder", 12.5, BOLD) + wide(sh, "⌘O", 10.5, MONO) + 39.0
-    let _ = f.button(sh, cx + n * 0.5, y + 188.0, "Open a folder", "⌘O", true, .Folder)
+    let n = wide(sh, "Open a folder", 12.5, BOLD) + wide(sh, "⌘N", 10.5, MONO) + 39.0
+    let _ = f.button(sh, cx + n * 0.5, y + 188.0, "Open a folder", "⌘N", true, .Folder)
 }
 
 fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
@@ -558,7 +663,7 @@ fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         }
         1 => {
             f.words_mid(sh, cx, mid - 220.0, f.w - 40.0, "Choose your colours", 34.0, SHOW, th.strong)
-            f.words_mid(sh, cx, mid - 182.0, f.w - 40.0, "These are a few of ${nz.THEMES.len()}. :theme has them all.", 13.5, SANS, th.muted)
+            f.words_mid(sh, cx, mid - 182.0, f.w - 40.0, "These are a few of ${nz.THEMES.len()}. ⌘T has them all.", 13.5, SANS, th.muted)
             let each = 124.0
             let tall = 88.0
             for i in 0..nz.FIRST_THEMES {

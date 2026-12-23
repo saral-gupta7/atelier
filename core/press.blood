@@ -1200,6 +1200,7 @@ fn Session.pull_words(mut s: Session, g: Grab, raw: P2) {
 fn Session.quiet(mut s: Session) {
     if s.mode is .Command || s.mode is .Find && s.list is .Themes { s.theme = s.kept_theme }
     s.mode = s.base()
+    s.list_cols = 1
     s.items.clear()
     s.item = .None
     s.line = Line {}

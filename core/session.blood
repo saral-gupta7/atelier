@@ -127,6 +127,8 @@ pub struct Session {
     pub size: u64 = 3
     /// The picture the choice rests on has the whole sheet.
     pub peek: bool = false
+    /// How many columns the open list has.
+    pub list_cols: u64 = 1
     /// How noz behaves. Lines in the state file change these.
     pub fades: bool = true
     pub moves: bool = true

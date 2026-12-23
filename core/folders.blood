@@ -63,6 +63,7 @@ pub fn Session.ask_folder(mut s: Session) needs { std.sys.Fs } {
     }
     s.list = .Folders
     s.ask(.Find, "")
+    s.list_cols = 4
 }
 
 /// Folders by name: the last ones first, then the ones found. A path lists what is in it.

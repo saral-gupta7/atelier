@@ -54,7 +54,7 @@ test "splits, folders, crops and saves by the keys a window has" {
         // Esc leaves a way back in.
         a.take(Msg.Key(nz.key(nz.ESC)))
         assert a.f.s.mode is .Normal
-        cmd(mut a, 'o', false)
+        cmd(mut a, 'n', false)
         assert a.f.s.mode is .Find
         words(mut a, "/p/one")
         a.take(Msg.Key(nz.key(nz.ENTER)))
@@ -160,11 +160,21 @@ test "without single letters, only the other keys do something" {
     }
 }
 
-test "folders and copying by ⌘" {
+test "themes, folders and copying by ⌘" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let a = window()?
-        cmd(mut a, 'o', false)
+        let was = a.f.s.theme
+        cmd(mut a, 't', false)
+        assert a.f.s.mode is .Find && a.f.s.list is .Themes
+        a.take(Msg.Key(nz.key(nz.RIGHT)))
+        assert a.f.s.theme != was
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        assert a.f.s.theme == was
+        cmd(mut a, 'n', false)
         assert a.f.s.mode is .Find && a.f.s.list is .Folders
+        cmd(mut a, 'n', false)
+        assert a.f.s.mode is .Normal
+        // ⌘O does nothing any more.
         cmd(mut a, 'o', false)
         assert a.f.s.mode is .Normal
         words(mut a, "r")
