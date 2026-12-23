@@ -1,234 +1,299 @@
 "use strict"
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)]
-const { t: THEMES, c: CUES } = window.NOZ
+const { t: THEMES, c: CUES, crop: CROP } = window.NOZ
 const still = matchMedia("(prefers-reduced-motion:reduce)").matches
 const root = document.documentElement
 if (still) root.classList.add("still")
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t
-const ease = t => t * t * (3 - 2 * t), part = (p, a, b) => clamp((p - a) / (b - a))
-let ink = { strong: "#f4f5ee", warm: "#ffd08a", ground: "#0c0e14" }
+const part = (p, a, b) => clamp((p - a) / (b - a))
+const smooth = t => t * t * (3 - 2 * t), glide = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, out = t => 1 - (1 - t) ** 4
+const chance = i => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x) }
+let mx = 0, my = 0, px = 0, py = 0 // the pointer, from -1 to 1, and a slower one that follows it
+addEventListener("pointermove", e => { if (e.pointerType === "mouse") { mx = e.clientX / innerWidth * 2 - 1; my = e.clientY / innerHeight * 2 - 1 } }, { passive: true })
 
-// The mark on a square 100 wide: the sun, then three bars of its light.
-const R = 27, BASE = 45.3, BARS = [[52, 74], [66, 50], [80, 25]], THICK = 8.6
-const TOP = BASE - R - 2.3, LOW = 88.6
+/* The shot. A scatter of prints gathers into a folder, one of them fills the screen,
+   is cropped, filtered, and ends beside two others. Everything is a function of `q`. */
+const shot = $(".shot"), hold = $(".hold", shot), lead = $(".lead"), wave = $(".wave"), box = $(".box"), names = $(".names"), label = $(".label"), cap = $(".cap")
+const looks = $$(".look"), panes = $$(".pane"), BANDS = $$("span", names)
+const WAVE = -1, WIDE = 2400 / 1642
+const prints = $$(".print").map((el, i) => ({ i, el, ar: el.width / el.height })), big = { i: WAVE, el: wave, ar: WIDE }
+const all = [...prints, big]
+// Which print, where from the middle, how big, how near.
+const LAND = [[0, -.405, -.29, .175, 1], [WAVE, .405, .0, .2, 1.25], [1, -.235, -.385, .125, .8], [8, .245, -.375, .13, .9], [3, -.435, .045, .15, .85], [4, -.315, .365, .165, 1.15], [9, .4, -.33, .15, .8], [2, .275, .37, .135, 1.05], [20, -.155, .46, .12, .75], [10, .42, .335, .16, .95], [5, -.49, .36, .12, .7], [14, .1, -.475, .1, .6], [6, .1, .475, .14, .7], [7, -.075, -.47, .1, .55], [16, .53, .17, .1, .5], [12, -.535, -.12, .1, .5]]
+const PORT = [[0, -.3, -.33, .2, 1], [8, .1, -.36, .165, 1.1], [WAVE, .4, -.245, .2, 1.2], [3, .44, -.42, .17, .8], [14, -.13, -.235, .1, .6], [1, -.5, -.2, .14, .7], [2, -.37, .37, .17, 1.1], [4, .04, .4, .19, 1], [20, .42, .35, .16, .9], [9, .3, .49, .17, .8], [10, -.14, .5, .15, .7]]
+let W = 0, H = 0, cover = 1, seat, q = 0, born = still ? 9 : 0, ready = still, live = true
 
-function size(c) {
-  const k = Math.min(devicePixelRatio || 1, 2), r = c.getBoundingClientRect(), w = Math.round(r.width * k), h = Math.round(r.height * k)
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
-  const x = c.getContext("2d")
-  x.setTransform(k, 0, 0, k, 0, 0)
-  x.clearRect(0, 0, r.width, r.height)
-  return [x, r.width, r.height]
+function lay() {
+  W = hold.clientWidth; H = hold.clientHeight
+  const tall = W < H * .8, unit = Math.sqrt(W * H), GAP = tall ? 8 : 12
+  // The folder: rows of one height, wider than the screen, with the Wave in the middle of the middle one.
+  let rh = H * (tall ? .17 : .27), rows
+  for (; ; rh *= 1.06) {
+    const n = tall ? 7 : 5, rest = [...prints], need = W * 1.12
+    rows = Array.from({ length: n }, () => ({ l: [], w: 0 }))
+    const mid = rows[n >> 1], half = (need - rh * WIDE) / 2
+    for (const side of [-1, 1]) { let w = 0; while (w < half && rest.length) { const p = rest.shift(); side < 0 ? mid.l.unshift(p) : mid.l.push(p); w += p.ar * rh + GAP } if (side < 0) mid.l.push(big) }
+    for (const r of rows) if (r !== mid) while (r.w < need && rest.length) { const p = rest.pop(); r.l.push(p); r.w += p.ar * rh + GAP }
+    if (rows.every(r => r === mid || r.w >= need)) { rows.spare = rest; break }
+    if (rh > H) break
+  }
+  rows.forEach((r, k) => {
+    const y = H / 2 + (k - (rows.length >> 1)) * (rh + GAP); let x = 0
+    for (const p of r.l) { p.w = p.ar * rh; p.h = rh; p.wx = x + p.w / 2; p.wy = y; p.way = k === rows.length >> 1 ? 0 : k % 2 ? 1 : -1; x += p.w + GAP }
+    const mid = r.l.includes(big) ? big.wx : (x - GAP) / 2
+    for (const p of r.l) p.wx += W / 2 - mid
+  })
+  ;(rows.spare || []).forEach((p, k) => { p.w = p.ar * rh; p.h = rh; p.wx = W / 2 + (k % 2 ? 1 : -1) * W * 1.2; p.wy = H / 2; p.way = 0 })
+  const at = new Map((tall ? PORT : LAND).map(c => [c[0], c]))
+  let far = 0
+  for (const p of all) {
+    const c = at.get(p.i)
+    if (c) { p.cx = W / 2 + c[1] * W; p.cy = H / 2 + c[2] * H * (tall && H < 740 ? 1.2 : 1); p.cw = c[3] * unit * (tall ? (H < 740 ? .9 : 1.08) : 1.12 * clamp(W / 1360, .8, 1)) * Math.sqrt(p.ar); p.z = c[4] }
+    else { const a = far++ * 2.4; p.cx = W / 2 + Math.cos(a) * W * .85; p.cy = H / 2 + Math.sin(a) * H * .85; p.cw = .12 * unit; p.z = .7 }
+    p.wait = chance(p.i + 3)
+    if (p !== big) { p.el.style.width = p.w + "px"; p.el.style.height = p.h + "px"; p.el.style.zIndex = Math.round(p.z * 10) }
+  }
+  cover = Math.max(W, H * WIDE) * 1.02
+  wave.style.width = cover + "px"; wave.style.height = cover / WIDE + "px"
+  // Where the picture sits once it is out of the folder, whole, cropped, and beside the others.
+  const mw = W * (tall ? .9 : .8), mh = H * (tall ? .5 : .64), cy = H * (tall ? .45 : .475)
+  const [l, t, cw, ch] = CROP, car = cw / ch * WIDE
+  const w1 = Math.min(mw, mh * WIDE), v = Math.min(mw, mh * car)
+  seat = { l, t, cw, ch, cy, w1, v, vh: v / car, w2: v / cw }
+  const g = tall ? 8 : 12, a = 651 / 1000
+  if (tall) {
+    const w = W * .9, h = w / car, hw = (w - g) / 2, hh = Math.min(hw / a, H * .74 - h), top = H * .46 - (h + g + hh) / 2
+    seat.p = [[(W - w) / 2, top, w, h], [(W - w) / 2, top + h + g, hw, hh], [(W - w) / 2 + hw + g, top + h + g, hw, hh]]
+  } else {
+    const h = Math.min(H * .66, (W * .9 - 2 * g) / (car + 2 * a)), w = h * car, all = w + 2 * h * a + 2 * g, x = (W - all) / 2, top = H * .475 - h / 2
+    seat.p = [[x, top, w, h], [x + w + g, top, h * a, h], [x + w + 2 * g + h * a, top, h * a, h]]
+  }
+  panes.forEach((p, i) => { const r = seat.p[i + 1]; p.style.width = r[2] + "px"; p.style.height = r[3] + "px" })
+  names.style.cssText = `left:${(W - v) / 2}px;top:${cy + seat.vh / 2 + 14}px;width:${v}px`
 }
 
-/* The rise: the mark is cut out of a picture, and closes up into the whole of it. */
-const PICS = [["red-fuji", .62, .42, "#d98a6e"], ["great-wave", .4, .4, "#e2c9a0"], ["storm-below", .55, .42, "#c5503a"], ["full-moon", .36, .3, "#7fb3b8"], ["among-reeds", .8, .3, "#5f93b8"], ["plum-garden", .5, .16, "#d6524c"]]
-  .map(([n, fx, fy, glow]) => ({ n, fx, fy, glow, img: null }))
-const load = p => { if (!p.img) { p.img = new Image(); p.img.src = `/art/${p.n}.webp` } return p.img.complete && p.img.naturalWidth }
-const WAVE = PICS[1]
-load(PICS[0]); load(WAVE)
+const CAPS = [[.72, "Tab", "See the whole folder at once"], [1.55, "+", "Go right up to one"], [2.35], [3.2, "c", "Crop by the corners"], [4.38, "t", "Try on a filter"], [5.55, "⌘D", "Put pictures side by side"]]
+let capped = -1
+const show = (el, on) => { const v = on ? "visible" : "hidden"; if (el.seen !== v) el.style.visibility = el.seen = v }
 
-const hold = $(".hold"), rise = $(".rise"), sun = $(".sun"), lead = $(".lead"), stage = $(".stage"), frame = $(".frame"), glow = $(".glow"), next = $(".next")
-let pic = 0, up = still ? 1 : 0, way = 1, since = 0, pour = still ? 1 : 0, first = true
-let mx = 0, my = 0, stir = 0, seen = true
-
-const seat = { x: 104 / 1200, y: 55 / 780, w: 991.5 / 1200, h: 678 / 780 } // where the Great Wave is in the first frame
-
-function strip(x, l, t, w, h, top, low) { x.beginPath(); x.roundRect(l, t, Math.max(0, w), Math.max(0, h), [top, top, low, low]) }
-
-function drawRise(now, dt) {
-  const [x, W, H] = size(sun)
-  const far = rise.offsetHeight - innerHeight
-  const p = still ? 0 : clamp(scrollY / (far * .92))
-  const go = ease(part(p, .06, .62))
-  // The sun goes down and comes up again with another picture.
-  if (!still) {
-    if (p > .02 && pic !== 1 && way === 1 && up > .99) { way = -1 }
-    since += dt
-    if (p < .02 && way === 1 && up === 1 && since > 5.2) way = -1
-    up = clamp(up + way * dt * (p > .02 ? 4 : way > 0 ? .85 : 1.3))
-    if (up === 0 && way < 0) { pic = p > .02 ? 1 : (pic + 1) % PICS.length; load(PICS[(pic + 1) % PICS.length]); if (load(PICS[pic]) || p < .02) way = 1; since = 0; glow.style.setProperty("--glow", PICS[pic].glow) }
-    if (up > .98 && load(PICS[pic])) pour = clamp(pour + dt * (since > .9 || !first || p > .02 ? 1.4 : 0))
-    if (pour === 1) first = false
-  } else pour = load(PICS[pic]) ? 1 : 0
-  const u = ease(up), P = PICS[pic], im = P.img
-  const s = next.offsetWidth / 74 , ox = W / 2 - 50 * s, oy = next.offsetTop - TOP * s * .9
-  const f = frame.getBoundingClientRect(), hb = hold.getBoundingClientRect()
-  const end = { x: f.left - hb.left + seat.x * f.width, y: f.top - hb.top + seat.y * f.height, w: seat.w * f.width, h: seat.h * f.height }
-  // Where the picture lies: behind the mark at first, then in its place in the window.
-  const box = { x: ox + 13 * s, y: oy + TOP * s, w: 74 * s, h: (LOW - TOP) * s }
-  let at = box
-  if (im && im.naturalWidth) {
-    const k = Math.max(box.w / im.naturalWidth, box.h / im.naturalHeight) * 1.04, w = im.naturalWidth * k, h = im.naturalHeight * k
-    at = { x: box.x - (w - box.w) * P.fx, y: box.y - (h - box.h) * P.fy, w, h }
-    if (P === WAVE) at = { x: mix(at.x, end.x, go), y: mix(at.y, end.y, go), w: mix(at.w, end.w, go), h: mix(at.h, end.h, go) }
+function draw(now) {
+  const Z = Math.pow(cover / big.w, glide(part(q, 1.32, 2.2)))
+  const wall = q < 2.2, rock = still ? 0 : 1 - part(q, .1, .7)
+  for (const p of all) {
+    // From one pile in the middle to the scatter, then into rows.
+    const b = still ? 1 : out(part(born, .05 + p.wait * .22, 1.05 + p.wait * .5)), t = glide(part(q, .08 + p.wait * .22, .72 + p.wait * .22))
+    const bob = Math.sin(now / 1900 + p.i * 2.1) * 5 * p.z * rock
+    let x = mix(W / 2 + (p.wait - .5) * 60, p.cx, b) - px * 26 * p.z * rock, y = mix(H / 2 + (chance(p.i + 40) - .5) * 40, p.cy, b) - py * 18 * p.z * rock + bob - q * H * .3 * p.z * (1 - t)
+    let w = p.cw * mix(.72, 1, b), turn = (p.wait - .5) * 34 * (1 - b)
+    x = mix(x, p.wx + p.way * (q - 1.1) * W * .06, t); y = mix(y, p.wy, t); w = mix(w, p.w, t)
+    if (Z > 1) { x = W / 2 + (x - W / 2) * Z; y = H / 2 + (y - H / 2) * Z; w *= Z }
+    p.x = x; p.y = y; p.now = w
+    if (p === big) continue
+    const h = w / p.ar, on = wall && ready && x + w / 2 > -40 && x - w / 2 < W + 40 && y + h / 2 > -40 && y - h / 2 < H + 40
+    show(p.el, on)
+    if (on) p.el.style.transform = `translate3d(${x - w / 2}px,${y - h / 2}px,0) rotate(${turn}deg) scale(${w / p.w})`
   }
-  const fade = 1 - part(p, .74, .8)
-  x.globalAlpha = fade
-  const fills = (cut, tint) => {
-    x.save(); cut(); x.clip()
-    if (pour < 1) { x.fillStyle = tint; x.fillRect(0, 0, W, H) }
-    if (im && im.naturalWidth && pour > 0) { x.globalAlpha = fade * pour; x.drawImage(im, at.x, at.y, at.w, at.h); x.globalAlpha = fade }
-    x.restore()
+  // The Wave.
+  const s = seat, back = glide(part(q, 2.78, 3.32)), cut = glide(part(q, 3.4, 3.92)), done = smooth(part(q, 3.96, 4.36)), split = glide(part(q, 5.55, 6.15))
+  let { x, y, now: w } = big
+  if (back) { x = mix(x, W / 2, back); y = mix(y, s.cy, back); w = Math.exp(mix(Math.log(w), Math.log(s.w1), back)) }
+  if (done) { x = mix(x, W / 2 + (.5 - s.l - s.cw / 2) * s.w2, done); w = mix(w, s.w2, done); y = mix(y, s.cy + (.5 - s.t - s.ch / 2) * s.w2 / WIDE, done) }
+  if (split) { const [a, b, c, d] = s.p[0], k = c / s.cw; x = mix(x, a + c / 2 + (.5 - s.l - s.cw / 2) * k, split); y = mix(y, b + d / 2 + (.5 - s.t - s.ch / 2) * k / WIDE, split); w = mix(w, k, split) }
+  const h = w / WIDE, k = w / cover, L = x - w / 2, T = y - h / 2
+  const c = [s.t * cut, (1 - s.l - s.cw) * cut, (1 - s.t - s.ch) * cut, s.l * cut]
+  show(wave, ready)
+  wave.style.transform = `translate3d(${L}px,${T}px,0) scale(${k})`
+  wave.style.zIndex = q > .3 ? 20 : 12
+  const round = mix(q < 1.32 ? 6 : 6 * (1 - part(q, 1.32, 2)), 10, back) / k
+  wave.style.clipPath = done ? `inset(${c.map(v => v * 100 + "%").join(" ")} round ${round}px)` : `inset(0 round ${round}px)`
+  const boxed = q > 3.2 && done < 1
+  show(box, boxed)
+  if (boxed) {
+    box.style.width = w * (1 - c[1] - c[3]) + "px"; box.style.height = h * (1 - c[0] - c[2]) + "px"
+    box.style.transform = `translate3d(${L + c[3] * w}px,${T + c[0] * h}px,0)`; box.style.opacity = part(q, 3.2, 3.36) * (done ? 1 - part(done, .1, .7) : 1)
+    box.style.setProperty("--veil", done ? 0 : .74 * part(q, 3.36, 3.6))
   }
-  const cuts = [0, .4, .6, .8, 1], calm = 1 - go
-  // The sun, above its horizon.
-  const horizon = oy + BASE * s, drop = (1 - u) * (R + 3) * s
-  x.save()
-  x.beginPath(); x.rect(0, 0, W, mix(horizon, end.y + cuts[1] * end.h + .6, go)); x.clip()
-  fills(() => strip(x, mix(ox + (50 - R) * s, end.x, go), mix(oy + TOP * s + drop, end.y, go), mix(2 * R * s, end.w, go), mix((BASE - TOP) * s, cuts[1] * end.h + .6, go), mix(R * s, 0, go), mix(2.3 * s, 0, go)), ink.warm)
-  x.restore()
-  // Its light on the water, which moves a little, and more when it is touched.
-  const cx = ox + 50 * s
-  BARS.forEach(([y, w], i) => {
-    const near = Math.exp(-(((my - (oy + (y + 4) * s)) / (16 * s)) ** 2)) * stir
-    const sway = (Math.sin(now / 900 + i * 1.3) * .5 * s + Math.sin(now / 130 + i) * near * 3.2 * s + clamp((mx - cx) / (40 * s), -1, 1) * near * 3 * s) * calm * (still ? 0 : 1)
-    const wide = w * s * (1 - .62 * (1 - u) * (1 - i * .12)) * (1 + (still ? 0 : Math.sin(now / 1100 + i * 2) * .018 + near * .05 * Math.sin(now / 170 + i)))
-    const big = mix(wide, end.w, go), tall = mix(THICK * s, (cuts[i + 2] - cuts[i + 1]) * end.h + .6, go)
-    const left = mix(cx + sway - wide / 2, end.x, go), top = mix(oy + y * s, end.y + cuts[i + 1] * end.h, go)
-    const c = mix(THICK * s / 2, 0, go)
-    fills(() => strip(x, left, top, big, tall, c, c), ink.strong)
+  // Each filter slides in from the right and stops a fifth further along than the last.
+  let some = 0
+  looks.forEach((el, i) => {
+    const go = glide(part(q, 4.42 + i * .13, 4.95 + i * .13)) * (1 - glide(part(q, 5.42 + (3 - i) * .05, 5.72 + (3 - i) * .05))), from = mix(1, (i + 1) / 5, go)
+    show(el, go > 0); if (go > 0) el.style.clipPath = `inset(0 0 0 ${from * 100}%)`
+    BANDS[i + 1].style.opacity = part(go, .7, 1); some = Math.max(some, go)
+  })
+  BANDS[0].style.opacity = part(some, .3, .8); names.style.opacity = some > 0 ? 1 : 0
+  panes.forEach((el, i) => {
+    const go = out(part(q, 5.68 + i * .12, 6.25 + i * .12)), r = s.p[i + 1]; show(el, go > 0)
+    if (go > 0) { el.style.transform = `translate3d(${r[0] + (1 - go) * W * .5}px,${r[1]}px,0)`; el.style.opacity = part(go, 0, .4); el.firstChild.style.transform = `scale(${1.18 - go * .18})` }
   })
   if (still) return
-  lead.style.opacity = 1 - part(p, .03, .2); lead.style.transform = `translateY(${-part(p, 0, .3) * 60}px)`
-  lead.style.pointerEvents = p > .12 ? "none" : ""; lead.inert = p > .2; next.style.visibility = p > .05 ? "hidden" : ""
-  glow.style.opacity = .9 * (1 - part(p, .1, .5))
-  stage.style.opacity = part(p, .56, .74); stage.classList.toggle("on", p > .56); stage.inert = p < .7
-  if (p >= .8 !== film.on) film.show(p >= .8)
+  // Words.
+  const say = part(q, .1, .42)
+  lead.style.opacity = 1 - say; lead.style.transform = `translate3d(0,${-q * H * .22}px,0) scale(${1 - say * .05})`; lead.inert = say > .8; lead.style.visibility = say === 1 ? "hidden" : ""
+  label.classList.toggle("on", q > 2.12 && q < 2.84)
+  let n = -1; while (n + 1 < CAPS.length && q >= CAPS[n + 1][0]) n++
+  if (n !== capped) {
+    capped = n; const c = CAPS[n]
+    cap.classList.toggle("on", !!(c && c[1]))
+    if (c && c[1]) { $("kbd", cap).textContent = c[1]; $("span", cap).textContent = c[2]; cap.classList.remove("hit"); void cap.offsetWidth; cap.classList.add("hit") }
+  }
+  if (q > .5 && looks[0].dataset.src) $$("[data-src]", hold).forEach(i => { i.src = i.dataset.src; delete i.dataset.src })
 }
-next.addEventListener("click", () => { if (still) { pic = (pic + 1) % PICS.length; load(PICS[pic]) ? 0 : PICS[pic].img.onload = () => drawRise(0, 0); drawRise(0, 0) } else if (way > 0) { first = false; pour = 1; way = -1 } })
-hold.addEventListener("pointermove", e => { stir = clamp(stir + Math.hypot(e.movementX, e.movementY) / 160); const r = hold.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top })
 
-/* The films: one player, and a key for each. */
+/* The films. */
+const frames = $(".frames"), pause = $(".pause"), nowKey = $(".now")
 const film = {
-  on: false, held: false, name: "crop", term: false, a: 0, cue: -1,
-  v: $$("video", frame), tabs: $$("[role=tab]"), now: $(".now"),
-  file() { return this.name + (this.term ? "-t" : "") },
-  put(from = 0) {
-    const old = this.v[this.a], v = this.v[this.a = 1 - this.a], f = this.file()
-    v.poster = `/film/${f}.webp`; v.src = `/film/${f}.mp4`; v.load(); this.cue = -1
-    v.classList.add("on"); old.classList.remove("on"); setTimeout(() => old.pause(), 350)
-    frame.classList.toggle("term", this.term)
-    if (this.on && !this.held) v.play().catch(() => {})
-  },
-  show(on) { this.on = on; const v = this.v[this.a]; if (!on) return v.pause(); if (!v.src) this.put(); else if (!this.held) v.play().catch(() => {}) },
+  on: false, held: still, name: "looks", cue: -1, tabs: $$("[role=tab]"),
+  v: $("video", frames),
+  play() { const v = this.v, src = `/film/${this.name}.mp4`; if (v.getAttribute("src") !== src) v.src = src; this.cue = -1; if (this.on && !this.held) v.play().catch(() => {}) },
+  show(on) { this.on = on; on ? this.play() : this.v.pause() },
   pick(n) {
-    this.name = n; this.held = still
-    this.tabs.forEach(b => { const me = b.dataset.film === n; b.ariaSelected = me; b.tabIndex = me ? 0 : -1; b.style.setProperty("--done", 0); if (me) { const s = $(".say"); $("h2", s).textContent = $("span", b).textContent; $("p", s).textContent = b.dataset.say; s.classList.remove("swap"); void s.offsetWidth; s.classList.add("swap"); frame.setAttribute("aria-labelledby", b.id); const row = b.parentNode; row.scrollTo({ left: b.offsetLeft - row.clientWidth / 2 + b.offsetWidth / 2, behavior: "smooth" }) } })
-    this.put()
+    this.name = n
+    this.tabs.forEach(b => {
+      const me = b.dataset.film === n; b.ariaSelected = me; b.tabIndex = me ? 0 : -1
+      if (me) { const s = $(".say"), row = b.parentNode; s.textContent = b.dataset.say; s.classList.remove("new"); void s.offsetWidth; s.classList.add("new"); frames.setAttribute("aria-labelledby", b.id); if (row.scrollWidth > row.clientWidth) row.scrollTo({ left: b.offsetLeft - row.clientWidth / 2 + b.offsetWidth / 2, behavior: still ? "auto" : "smooth" }) }
+    })
+    const v = this.v; v.pause(); v.removeAttribute("src"); v.load(); v.poster = `/film/${n}.webp`
+    this.play()
   },
   tick() {
-    const v = this.v[this.a]; if (!v.duration || v.paused) return
-    const t = v.currentTime, c = CUES[this.file()]; let i = -1; while (i + 1 < c.length && c[i + 1][0] <= t) i++
-    if (i !== this.cue) { this.cue = i; if (i >= 0 && t - c[i][0] < .4 && c[i][1] !== "drag" && c[i][1] !== "click") { this.now.textContent = c[i][1]; this.now.classList.remove("hit"); void this.now.offsetWidth; this.now.classList.add("hit"); clearTimeout(this.off); this.off = setTimeout(() => this.now.classList.remove("hit"), 650) } }
-    $(`[data-film=${this.name}]`).style.setProperty("--done", t / v.duration)
+    const v = this.v, off = v.paused; if (pause.off !== off) { pause.off = off; pause.classList.toggle("off", off); pause.ariaLabel = off ? "Play the film" : "Pause the film" }
+    if (off || !v.duration) return
+    const t = v.currentTime, c = CUES[this.name]; let i = -1; while (i + 1 < c.length && c[i + 1][0] <= t) i++
+    if (i === this.cue) return
+    this.cue = i
+    if (i >= 0 && t - c[i][0] < .4 && c[i][1] !== "drag" && c[i][1] !== "click") { nowKey.textContent = c[i][1]; nowKey.classList.remove("hit"); void nowKey.offsetWidth; nowKey.classList.add("hit"); clearTimeout(this.off); this.off = setTimeout(() => nowKey.classList.remove("hit"), 650) }
   }
 }
-film.v[0].classList.add("on")
-film.v.forEach((v, i) => v.addEventListener("ended", () => { if (i !== film.a) return; const k = film.tabs.findIndex(b => b.dataset.film === film.name); film.pick(film.tabs[(k + 1) % film.tabs.length].dataset.film) }))
-film.tabs.forEach((b, i) => { b.addEventListener("click", () => { film.pick(b.dataset.film); if (still) film.play1() }); b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = film.tabs[(i + d + film.tabs.length) % film.tabs.length]; n.focus(); film.pick(n.dataset.film) }) })
-film.play1 = () => { film.on = true; film.held = false; if (!film.v[film.a].src) film.put(); film.v[film.a].play().catch(() => {}) }
-const pause = $(".pause")
-pause.addEventListener("click", () => { const v = film.v[film.a]; if (v.paused) film.play1(); else { film.held = true; v.pause() } pause.ariaLabel = v.paused || film.held ? "Play the film" : "Pause the film" })
-$$(".pick button").forEach(b => b.addEventListener("click", () => {
-  film.term = b.dataset.in === "t"; $$(".pick button").forEach(o => o.ariaPressed = o === b)
-  $$("[role=tab] kbd").forEach(k => k.textContent = film.term ? k.dataset.t : k.dataset.w); film.put()
-}))
+film.v.addEventListener("ended", () => { const k = film.tabs.findIndex(b => b.dataset.film === film.name); film.pick(film.tabs[(k + 1) % film.tabs.length].dataset.film) })
+film.tabs.forEach((b, i) => {
+  b.addEventListener("click", () => film.pick(b.dataset.film))
+  b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = film.tabs[(i + d + film.tabs.length) % film.tabs.length]; n.focus({ preventScroll: true }); film.pick(n.dataset.film) })
+})
+pause.addEventListener("click", () => { const v = film.v; film.held = !v.paused; if (film.held) v.pause(); else { film.on = true; film.play() } })
+new IntersectionObserver(([e]) => film.show(e.isIntersecting), { threshold: .35 }).observe(frames)
+
+/* The long sentence fills in as it passes. */
+const says = $(".says"), words = $$(".w", says)
+let told = -1
+function tell() {
+  const r = says.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return
+  const p = clamp((innerHeight * .86 - r.top) / (r.height * .72 + innerHeight * .3)); if (Math.abs(p - told) < .0005) return
+  told = p
+  words.forEach((w, i) => { const t = clamp(p * (words.length + 5) - i, 0, 5) / 5; if (w.t === t) return; w.t = t; w.style.setProperty("--o", w.src ? t : mix(.2, 1, t)); if (w.src) { const o = out(t); w.style.setProperty("--k", mix(.3, 1, o)); w.style.setProperty("--t", mix(-24, i % 2 ? 4 : -4, o) + "deg") } })
+}
 
 /* A small noz to try. */
 const desk = $(".desk"), shown = $(".mat img"), caps = $(".caps"), what = $(".what")
-const TRY = ["dancing-fox", "red-fuji", "lake-misaka", "night-snow", "hakone", "full-moon"]
+const TRY = [["8", "dancing-fox"], ["red-fuji", "red-fuji"], ["10", "lake-misaka"], ["6", "night-snow"], ["4", "hakone"], ["3", "full-moon"]]
 const LOOKS = [["none", "none"], ["greyscale", "grayscale(1)"], ["sepia", "sepia(.85)"], ["invert", "invert(1)"], ["noir", "grayscale(1) contrast(1.7)"], ["vivid", "saturate(1.9) contrast(1.08)"], ["fade", "contrast(.72) brightness(1.15) saturate(.7)"]]
-let one = { i: 0, look: 0, turn: 0, flip: 1, zoom: 1 }, back = []
-const KEYS = [["h", "previous"], ["l", "next"], ["e", "filter"], ["r", "turn"], ["f", "flip"], ["+", "closer"], ["-", "further"], ["u", "undo"]]
+const KEYS = [["h", "previous"], ["l", "next"], ["t", "filter"], ["r", "turn"], ["f", "flip"], ["+", "closer"], ["-", "further"], ["u", "undo"], ["U", "take it off"]]
+let one = { i: 1, look: 0, turn: 0, flip: 1, zoom: 1 }, past = []
 caps.innerHTML = KEYS.map(([k, d]) => `<button type="button" data-k="${k}"><kbd>${k}</kbd>${d}</button>`).join("")
-function lay(say) {
-  const box = $(".mat"), aside = one.turn % 180 !== 0 ? Math.min(1, (box.clientHeight - 52) / shown.clientWidth || 1, (box.clientWidth - 52) / shown.clientHeight || 1) : 1
+function pose(say) {
+  const m = $(".mat"), aside = one.turn % 180 !== 0 ? Math.min(1, m.clientHeight * .94 / shown.clientWidth || 1, m.clientWidth * .86 / shown.clientHeight || 1) : 1
   shown.style.transform = `scale(${one.zoom * aside}) scaleX(${one.flip}) rotate(${one.turn}deg)`; shown.style.filter = LOOKS[one.look][1]
-  $(".file").textContent = TRY[one.i] + ".jpg"; what.textContent = say || ""
+  $(".file").textContent = TRY[one.i][1] + ".jpg"; what.textContent = say || ""
 }
-function swap() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A print, " + TRY[one.i].replace("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => lay(what.textContent)) }) }
+function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A print, " + TRY[one.i][1].replace("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
 function press(k) {
   const was = { ...one }; let say
-  if (k === "h" || k === "l") { one = { i: (one.i + (k === "l" ? 1 : TRY.length - 1)) % TRY.length, look: 0, turn: 0, flip: 1, zoom: 1 }; back = []; swap(); say = `${one.i + 1} / ${TRY.length}` }
-  else if (k === "e") { one.look = (one.look + 1) % LOOKS.length; say = "Filter: " + LOOKS[one.look][0] }
+  if (k === "h" || k === "l") { one = { i: (one.i + (k === "l" ? 1 : TRY.length - 1)) % TRY.length, look: 0, turn: 0, flip: 1, zoom: 1 }; past = []; change(); say = `${one.i + 1} / ${TRY.length}` }
+  else if (k === "t") { one.look = (one.look + 1) % LOOKS.length; say = "Filter: " + LOOKS[one.look][0] }
   else if (k === "r") { one.turn += 90; say = "Turned right" }
   else if (k === "f") { one.flip *= -1; say = "Flipped" }
   else if (k === "+" || k === "=") { k = "+"; one.zoom = Math.min(4, one.zoom * 1.25); say = Math.round(one.zoom * 100) + "%" }
   else if (k === "-") { one.zoom = Math.max(.4, one.zoom / 1.25); say = Math.round(one.zoom * 100) + "%" }
   else if (k === "0") { one.zoom = 1; say = "All of it" }
-  else if (k === "u") { if (back.length) { one = back.pop(); say = "Undone" } else say = "Nothing to undo" }
+  else if (k === "u") { if (past.length) { one = past.pop(); say = "Undone" } else say = "Nothing to undo" }
+  else if (k === "U") { one = { ...one, look: 0, turn: 0, flip: 1, zoom: 1 }; say = "As it was" }
   else return false
-  if (!"hlu".includes(k)) back.push(was)
-  lay(say)
+  if (!"hlu".includes(k)) past.push(was)
+  pose(say)
   const b = $(`[data-k="${k}"]`, caps); if (b) { b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 140) }
   return true
 }
 caps.addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) press(b.dataset.k) })
 let trying = false
-new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown.src) swap(); trying = e.intersectionRatio > .55; desk.classList.toggle("live", trying) }, { threshold: [0, .56] }).observe(desk)
+new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown.src) change(); trying = e.intersectionRatio > .55 }, { threshold: [0, .56] }).observe(desk)
 addEventListener("keydown", e => { if (!trying || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (press(e.key)) e.preventDefault() })
-lay("1 / 6")
+pose("2 / 6")
 
-/* Themes: the page wears the one you pick, spreading from where you picked it. */
-function wear(i) {
-  const [, , ground, panel, strong, text, muted, accent, warm] = THEMES[i], s = root.style
-  Object.entries({ ground, panel, strong, text, muted, accent, warm }).forEach(([k, v]) => s.setProperty("--" + k, v))
-  ink = { strong, warm, ground }; $("meta[name=theme-color]").content = ground
-  $$("[data-theme]").forEach((b, k) => b.ariaPressed = k === i)
-  if (still) drawRise(0, 0), drawWater(0)
+/* Themes: fifteen strips, and the one you are on opens. Only transforms move. */
+const fan = $(".fan"), strips = $$("button", fan)
+let open = -1
+function spread(i) {
+  open = i; const w = fan.clientWidth, h = Math.min(620, Math.max(300, w * .5)), wide = Math.min(h * 1350 / 960, w * .62), slim = (w - wide) / (strips.length - 1)
+  fan.style.setProperty("--h", h + "px"); fan.style.setProperty("--w", wide + 1 + "px")
+  strips.forEach((b, k) => { b.style.transform = `translateX(${k * slim + (k > i ? wide - slim : 0)}px)`; b.firstChild.style.transform = `translateX(${k === i ? 0 : -(wide - slim) * .3}px)`; b.ariaPressed = k === i })
+  $(".which").textContent = THEMES[i]
 }
-$$("[data-theme]").forEach((b, i) => b.addEventListener("click", e => {
-  if (still || !document.startViewTransition) return wear(i)
-  const r = b.getBoundingClientRect(), x = e.clientX || r.left + r.width / 2, y = e.clientY || r.top + r.height / 2
-  document.startViewTransition(() => wear(i)).ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] }, { duration: 650, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {})
-}))
+strips.forEach((b, i) => { b.addEventListener("focus", () => spread(i)); b.addEventListener("click", () => spread(i)) })
+fan.addEventListener("pointermove", e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".fan button"); if (b && strips.indexOf(b) !== open) spread(strips.indexOf(b)) })
 
-/* The end: the sun goes down behind the word, and the word lies on the water in bars. */
-const foot = $("footer"), water = $(".water"), word = document.createElement("canvas")
-let fx = -1, fy = -1, fs = 0
-foot.addEventListener("pointermove", e => { fs = clamp(fs + Math.hypot(e.movementX, e.movementY) / 200); const r = foot.getBoundingClientRect(); fx = e.clientX - r.left; fy = e.clientY - r.top })
-function drawWater(now) {
-  const [x, W, H] = size(water), r = foot.getBoundingClientRect()
-  const p = still ? 1 : clamp((innerHeight - r.top) / r.height)
-  const line = H * .7, em = Math.min(W * .4, H * .52), k = water.width / W
-  // The word and the sun are drawn once, above the water, and used again below it.
-  word.width = water.width; word.height = Math.ceil(line * k)
-  const c = word.getContext("2d"); c.setTransform(k, 0, 0, k, 0, 0)
-  const rad = em * .56, cy = line + rad - ease(part(p, .35, 1)) * rad * .86 - rad * .16
-  c.fillStyle = ink.warm; c.beginPath(); c.arc(W / 2, cy, rad, 0, 7); c.fill()
-  c.fillStyle = ink.strong; c.font = `400 ${em}px Newsreader, Georgia, serif`; c.textAlign = "center"; c.letterSpacing = `${-em * .03}px`; c.fillText("noz", W / 2, line - 4)
-  x.drawImage(word, 0, 0, W, word.height / k)
-  const n = 9, gap = 5, tall = (H - line) / n
-  for (let i = 0; i < n; i++) {
-    const h = tall - gap - i * .6, y = line + gap + i * tall, t = (y - line) / (H - line)
-    const near = fy < 0 ? 0 : Math.exp(-(((fy - y) / 60) ** 2)) * fs
-    const dx = still ? 0 : Math.sin(now / 800 + i * .9) * (2 + i * 1.6) + Math.sin(now / 120 + i) * near * 16
-    const from = line - (y - line + h) * 1.5
-    x.save(); x.globalAlpha = .62 * (1 - t) ** 1.3 + .05
-    x.beginPath(); x.rect(0, y, W, h); x.clip()
-    x.translate(dx, 0); x.scale(1, -1)
-    x.drawImage(word, 0, Math.max(0, from * k), word.width, h * 1.5 * k, 0, -(y + h), W, h)
-    x.restore()
-  }
+/* The end: the pictures close up into the icon. */
+const foot = $("footer"), fhold = $(".hold", foot), deck = $(".deck"), end = $(".end")
+const DECK = [0, 10, 3, 14, 6, 2, 4, 9, 8, 20, 12, 1, 7, 26, 16] // the last three are the ones that stay
+const NEST = [[-17, "#ffb8a4"], [17, "#ffd6ca"], [0, "#fff"]]
+let e = 0, wet = false, wide = 0, deal = 0, cards, tile
+{
+  tile = document.createElement("i"); tile.className = "tile"; deck.append(tile)
+  cards = DECK.map((_, k) => { const el = document.createElement("i"), n = k - DECK.length + 3; let flat; if (n >= 0) { flat = document.createElement("span"); flat.className = "flat"; flat.style.background = NEST[n][1]; if (n === 2) flat.innerHTML = '<b class="sun"></b>'; el.append(flat) } deck.append(el); return { el, flat, n } })
+  new IntersectionObserver(([x], o) => { if (x.isIntersecting) { cards.forEach((c, k) => c.el.style.backgroundImage = `url(/art/${DECK[k]}.webp)`); o.disconnect() } }, { rootMargin: "100%" }).observe(foot)
 }
+function close(now) {
+  const W = fhold.clientWidth, H = fhold.clientHeight, tall = W < 641, T = Math.min(H * .36, W * .5, 400), cx = W / 2, cy = H * (tall ? .24 : .3)
+  const p = still ? 1 : clamp(e - Math.sin(Math.PI * clamp(deal)) * .62)
+  const u = T / 1024 * 1.32, cw = 270 * u, ch = 350 * u, arm = 448 * u, oy = cy + 3 * u + 438 * u // the point the cards turn around
+  const fan = glide(part(p, .1, .5)), shut = glide(part(p, .5, .82)), flat = smooth(part(p, .74, .92)), base = out(part(p, .68, .96))
+  tile.style.cssText = `width:${T}px;height:${T}px;border-radius:${T * .2256}px;transform:translate(${cx - T / 2}px,${cy - T / 2}px) scale(${mix(.3, 1, base)});opacity:${part(base, 0, .3)}`
+  const N = cards.length, grow = mix(tall ? 1.05 : 1.5, 1, shut)
+  cards.forEach(({ el, flat: f, n }, k) => {
+    const a0 = k / N * 6.283 + .5, sx = cx + Math.cos(a0) * W * (.3 + .16 * chance(k)), sy = H * .5 + Math.sin(a0) * H * (.34 + .1 * chance(k + 9)) + Math.sin(now / 1700 + k) * 5 * (1 - fan) * (still ? 0 : 1)
+    const spread = (k / (N - 1) - .5) * (tall ? 74 : 96), last = n >= 0 ? NEST[n][0] * (1 + wide * .55) : (k % 2 ? 9 : -9)
+    const ang = mix(mix((chance(k + 5) - .5) * 24, spread, fan), last, shut), rad = ang * Math.PI / 180
+    const reach = mix(arm * (tall ? 1.7 : 2.4), arm + (n === 2 ? wide * 14 * u : 0), shut), piv = mix(cy + arm * (tall ? 1.7 : 2.3), oy, shut)
+    const x = mix(sx - px * 14 * (1 - fan), cx + Math.sin(rad) * reach, fan), y = mix(sy - py * 10 * (1 - fan), piv - Math.cos(rad) * reach, fan)
+    const s = mix(mix(.75, 1.25, chance(k + 2)) * (tall ? 1 : 1.5), grow, fan)
+    el.style.cssText = `background-image:${el.style.backgroundImage};width:${cw}px;height:${ch}px;border-radius:${mix(8 / s, 62 * u, shut)}px;transform:translate(${x - cw / 2}px,${y - ch / 2}px) rotate(${ang}deg) scale(${s});opacity:${n < 0 ? 1 - part(shut, .8, 1) : 1}`
+    if (f) { f.style.opacity = flat; if (n === 2) f.firstChild.style.scale = out(part(p, .84, 1)) }
+  })
+  const t = still ? 1 : out(part(e, .6, .86)); end.style.opacity = t; end.style.transform = `translateY(${(1 - t) * 50}px)`; end.inert = t < .5
+}
+deck.addEventListener("click", () => { if (!still && e > .9 && !deal) deal = .001 })
+let over = false
+const near = ev => { const T = tile.getBoundingClientRect(); over = ev.clientX > T.left && ev.clientX < T.right && ev.clientY > T.top && ev.clientY < T.bottom }
+foot.addEventListener("pointermove", near, { passive: true })
 
 /* Small things. */
-const say = $("[role=status]")
-$$(".copy").forEach(b => b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add("ok"); say.textContent = "Copied"; setTimeout(() => { b.classList.remove("ok"); say.textContent = "" }, 1600) } catch { const s = getSelection(), r = document.createRange(); r.selectNodeContents($("code", b)); s.removeAllRanges(); s.addRange(r) } }))
-const os = o => $$("[data-app]").forEach(a => { $(".mac", a).hidden = o === "linux"; $(".linux", a).hidden = o !== "linux" })
-$$("[data-os]").forEach(b => b.addEventListener("click", () => { const a = b.closest("[data-app]"); os(b.dataset.os); $(b.dataset.os === "linux" ? ".copy" : ".get", a).focus() }))
-if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) os("linux")
+const os = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? "linux" : "mac"
+root.dataset.os = os
+const arrive = new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) { x.target.classList.add("in"); arrive.unobserve(x.target) } }), { rootMargin: "0px 0px -12% 0px" })
+$$(".films h2, .show, .desk, .themes h2, .fan, .keys h2, .cols, .ask h2, .ask > div").forEach(x => { x.classList.add("rise"); arrive.observe(x) })
 
-let last = 0, wet = false
-new IntersectionObserver(([e]) => seen = e.isIntersecting).observe(rise)
-new IntersectionObserver(([e]) => { wet = e.isIntersecting; if (still && wet) drawWater(0) }).observe(foot)
-glow.style.setProperty("--glow", PICS[0].glow)
-if (still) { const all = () => { drawRise(0, 0); drawWater(0) }; PICS[0].img.addEventListener("load", all); addEventListener("resize", all); document.fonts.ready.then(all); film.held = true; setInterval(() => film.tick(), 100) }
-else requestAnimationFrame(function loop(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now
-  stir *= .965; fs *= .97
-  if (seen) { drawRise(now, dt); film.tick() } else if (film.on) film.show(false)
-  if (wet) drawWater(now)
-  requestAnimationFrame(loop)
-})
+const measure = () => { lay(); spread(open < 0 ? 0 : open); told = -1; if (still) { draw(0); close(0) } }
+measure(); addEventListener("resize", measure)
+new IntersectionObserver(([x]) => live = x.isIntersecting).observe(shot)
+new IntersectionObserver(([x]) => wet = x.isIntersecting).observe(foot)
+if (still) setInterval(() => film.tick(), 120)
+else {
+  // The pile bursts once the prints in the scatter are ready, or after a moment.
+  const first = [...(W < H * .8 ? PORT : LAND)].map(c => c[0] === WAVE ? $("img", wave) : prints[c[0]].el)
+  Promise.race([Promise.all(first.map(i => i.decode().catch(() => {}))), new Promise(r => setTimeout(r, 1500))]).then(() => ready = true)
+  let last = performance.now(), start = true
+  requestAnimationFrame(function loop(now) {
+    const dt = Math.min(.05, (now - last) / 1000), k = 1 - Math.exp(-dt * 10); last = now
+    px += (mx - px) * k * .35; py += (my - py) * k * .35
+    if (live) {
+      const to = scrollY / ((shot.offsetHeight - H) / 6.6); q = start ? to : Math.abs(to - q) < .0004 ? to : q + (to - q) * k; start = false
+      if (ready) born = q > .3 ? 9 : born + dt
+      draw(now)
+    }
+    film.tick(); tell()
+    if (wet) {
+      const r = foot.getBoundingClientRect(), to = clamp((innerHeight * .45 - r.top) / (r.height - innerHeight * .55)); e += (to - e) * k; if (Math.abs(to - e) < .0004) e = to
+      wide += ((over && e > .95 ? 1 : 0) - wide) * k * .8; if (deal) { deal += dt / 1.9; if (deal >= 1) deal = 0 }
+      close(now)
+    }
+    requestAnimationFrame(loop)
+  })
+}
