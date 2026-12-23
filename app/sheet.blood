@@ -25,26 +25,26 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         return
     }
     let u = f.scale
-    for t in f.s.tiles() {
-        let at = box((t.at.x * u).round() / u, ((t.at.y + top) * u).round() / u, (t.at.w * u).round() / u, (t.at.h * u).round() / u)
-        let here = f.s.docs[t.doc].thumb is .Some(_)
-        if t.on { f.slide_fill("tile", at.grow(3.0), Fill { tint: th.accent, alpha: 0.0, corner: 11.0, edge: .Some(th.accent), edge_w: 1.5, edge_alpha: 0.9 }) }
-        if here {
-            let stamp = std.hash.xxh64("${f.s.docs[t.doc].thumb_rev} ${f.s.docs[t.doc].thumb_w}", 1)
-            f.pic(mut sh, std.hash.xxh64(f.s.docs[t.doc].path, 5), at, 8.0, stamp, .Tile(t.doc))
-        } else { f.fill(at, Fill { tint: nz.between(th.ground, th.text, 0.05), corner: 8.0 }) }
-        let picked = f.s.docs[t.doc].picked
-        if picked {
-            f.fill(at, Fill { tint: th.accent, alpha: 0.16, corner: 8.0 })
-            f.badge(mut sh, at.x + at.w - 17.0, at.y + 17.0)
+    // The chosen one comes last, for it stands in front of the others.
+    let all = f.s.tiles()
+    for turn in 0..2u64 {
+        for t in all {
+            if t.on != (turn == 1) { continue }
+            let at = box((t.at.x * u).round() / u, ((t.at.y + top) * u).round() / u, (t.at.w * u).round() / u, (t.at.h * u).round() / u)
+            let swell = if t.on { 4.0 } else { 0.0 }
+            let mine = std.hash.xxh64(f.s.docs[t.doc].path, 5)
+            if t.on { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.ground, corner: 9.0, lift: 0.75 }), layer: f.layer, swell, whose: mine + 1 }) }
+            if !f.tile(mut sh, t.doc, at, if t.on { 10.0 } else { 7.0 }, swell) {
+                f.fill(at, Fill { tint: nz.between(th.ground, th.text, 0.05), corner: 7.0 })
+                // One that can't be read says so, instead of staying empty.
+                if !f.s.docs[t.doc].why.is_empty() { f.icon(mut sh, "info", box(at.x + at.w * 0.5 - 9.0, at.y + at.h * 0.5 - 9.0, 18.0, 18.0), nz.between(th.ground, th.text, 0.4)) }
+            }
+            if f.s.docs[t.doc].picked {
+                f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.accent, alpha: 0.22, corner: 9.0 }), layer: f.layer, swell, whose: mine + 2 })
+                f.badge(mut sh, at.x + at.w - 17.0, at.y + 17.0)
+            }
+            if f.s.names == 2 || f.s.names == 1 && (t.on || f.hover(at)) { f.label(sh, at, f.s.docs[t.doc].name, t.on) }
         }
-        if !f.s.names { continue }
-        let name = f.s.docs[t.doc].name.clone()
-        let lead = if f.s.docs[t.doc].changed() { 10.0 } else { 0.0 }
-        let (text, n) = cut(sh, name, at.w - 8.0 - lead, 11.5, MEDIUM)
-        let x = at.x + (at.w - n - lead) * 0.5
-        if lead > 0.0 { f.fill(box(x, at.y + at.h + 12.0, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 }) }
-        let _ = f.words(sh, x + lead, at.y + at.h + 14.5, at.w, text, 11.5, MEDIUM, if t.on || picked { th.strong } else { th.muted })
     }
 }
 
@@ -83,7 +83,7 @@ fn Face.beside(mut f: Face, mut sh: ui.Window, corner: f64) needs { ui.WindowHos
     if f.s.preview() is .Some(p) {
         let at = box(p.x, p.y + f.top(), p.w, p.h)
         let d = f.s.sheet_at
-        if !(f.s.docs[d].pic is .Some(_)) {
+        if !(f.s.docs[d].best() is .Some(_)) {
             if !f.s.docs[d].why.is_empty() { f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w, f.s.docs[d].why.clone(), 13.0, SANS, th.muted) }
             return
         }
@@ -97,8 +97,8 @@ fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64) 
     if w < 1.0 || h < 1.0 { return }
     let u = f.scale
     let on = box(((at.x + (at.w - w) * 0.5) * u).round() / u, ((at.y + (at.h - h) * 0.5) * u).round() / u, w, h)
-    let mark = std.hash.xxh64("$d ${f.s.docs[d].rev} ${if f.s.docs[d].pic is .Some(q) { q.levels[0].w } else { 0 }}", 0)
-    f.pic(mut sh, 6, on, corner, mark, .Whole(d))
+    let mark = std.hash.xxh64("$d ${f.s.docs[d].rev} ${f.s.docs[d].sharp().to_bits()}", 0)
+    f.pic(mut sh, if f.s.mode is .Find { 7 } else { 6 }, on, corner, mark, .Whole(d))
 }
 
 /// The facts about a picture, with the picture beside them.
@@ -115,7 +115,7 @@ fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     let hues = if f.hues.len() > 0 { 52.0 } else { 0.0 }
     let h = std.f64.min(std.f64.max(62.0 + n * row + hues + 14.0, 260.0), f.h - 60.0)
     let at = box((f.w - w) * 0.5, (f.h - h) * 0.5, w, h)
-    f.shade(0.28)
+    f.shade()
     f.zone(box(0.0, 0.0, f.w, f.h), .Go(3))
     f.board(at)
     f.zone(at, .Away)
@@ -138,7 +138,7 @@ fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         let _ = f.words(sh, x0 + 78.0, y, right - x0 - 78.0, x.value, 11.5, if x.name == "BLAKE3" { MONO } else { MEDIUM }, th.text)
         y += row
     }
-    let _ = f.key(sh, right - key_wide(sh, "i"), at.y + 32.0, "i", th.panel)
+    f.close(mut sh, at, .Go(3))
     if f.hues.len() > 0 {
         // Its colours. A press copies one.
         let cy = at.y + h - 32.0

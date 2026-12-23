@@ -7,12 +7,11 @@ pub struct Doc {
     /// Where its pixels are read from: the file, or the original noz kept when it wrote over it.
     source: str = ""
     pub pic: Option<Pic> = .None
-    pub thumb: Option<image.Image> = .None
-    /// The change of the picture the small one was made after.
-    thumb_rev: u64 = 0
+    /// All of it as the file has it, but small.
+    pub thumb: Option<Pic> = .None
     thumb_used: u64 = 0
-    /// How large the small one had to be.
-    thumb_w: u64 = 0
+    /// The file is not what it was when the small one was read.
+    thumb_old: bool = false
     pub tried: bool = false
     /// Something is reading it now.
     asked: bool = false
@@ -60,6 +59,35 @@ pub fn Doc.changed(d: Doc) -> bool {
 
 /// Whether there is work in it that closing would lose. What was only tried on while looking isn't.
 pub fn Doc.unsaved(d: Doc) -> bool { d.made || d.worked && d.undo.len() != d.calm_at && d.changed() }
+
+/// How much of its own size there is at hand: of the picture, or of the small one.
+pub fn Doc.sharp(d: Doc) -> f64 {
+    let a = if d.pic is .Some(p) { p.levels[0].w.to_f64() / p.fw.to_f64() } else { 0.0 }
+    let b = if d.thumb is .Some(p) { if d.thumb_old { 0.001 } else { p.levels[0].w.to_f64() / p.fw.to_f64() } } else { 0.0 }
+    std.f64.max(a, b)
+}
+
+/// Takes off what was only tried on, back to what the file has. Edits stay, saved or not.
+fn Doc.let_go(mut d: Doc) {
+    if d.made || d.unsaved() || !d.changed() { return }
+    if d.saved_at > d.undo.len() + d.redo.len() {
+        // The steps that led to what was saved are gone.
+        if !d.worn { d.keep(0); d.edit = d.base.clone() }
+        return
+    }
+    while d.undo.len() > d.saved_at { if !d.back() { return } }
+    while d.undo.len() < d.saved_at { if !d.forth() { return } }
+}
+
+/// The sharpest copy at hand.
+pub fn Doc.best(d: Doc) -> Option<view Pic> {
+    if d.pic is .Some(p) {
+        if d.thumb is .Some(q) { if q.levels[0].w > p.levels[0].w && !d.thumb_old { return .Some(q) } }
+        return .Some(p)
+    }
+    if d.thumb is .Some(q) { return .Some(q) }
+    .None
+}
 
 /// Whether it has ever been read.
 pub fn Doc.known(d: Doc) -> bool { d.pic is .Some(_) || d.edit.w > 1.0 || d.edit.h > 1.0 }

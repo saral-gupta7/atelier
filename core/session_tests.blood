@@ -49,7 +49,7 @@ test "counts, dot, undo and redo" {
 test "a recorded macro plays back, with a count" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let s = scene()?
-        s.type("qa3bq")
+        s.type("Qa3bQ")
         assert s.edit().dial[BLUR] == 3
         s.type("2@a")
         assert s.edit().dial[BLUR] == 9
@@ -116,7 +116,7 @@ test "the sheet: choose, rename, bin, and what comes and goes on the disk" {
         assert s.mode is .Help
         s.type("^")
         assert s.mode is .Sheet
-        s.type("l l ")
+        s.type("mlm")
         assert s.picks() == 2
         s.type("^")
         assert s.picks() == 0
@@ -155,7 +155,7 @@ test "rows only move when the choice would leave" {
         // The last row ends where the padding starts.
         let ts = s.tiles()
         let low = ts[ts.len() - 1].at
-        assert (low.y + low.h + 22.0 - (s.room.h - 14.0)).abs() < 0.01
+        assert (low.y + low.h - (s.room.h - 14.0)).abs() < 0.01
     }
 }
 
@@ -348,7 +348,6 @@ fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
         s.asks.clear()
         s.work_now()
         if q % 9 == 0 { s.tend() }
-        let _ = s.hints()
         let _ = s.keys().len()
         let _ = s.tiles().len()
         let _ = s.rows().len()
@@ -469,10 +468,10 @@ test "U takes everything off one, gU off all, and u brings it back" {
         assert s.docs[1].edit.w == 20.0 && s.docs[1].edit.wears(.Noir)
         s.type("gU")
         for d in s.docs { assert !d.changed() }
-        // The same from the sheet.
-        s.type("r")
+        // The same from the sheet, for what was edited.
+        s.type("ere")
         s.press(key(TAB))
-        assert s.sheet_at == 1
+        assert s.sheet_at == 1 && s.docs[1].edit.w == 20.0
         s.type("U")
         assert s.docs[1].edit.w == 40.0
     }
@@ -584,13 +583,13 @@ test "settings change with the keys, and stay changed" {
         assert s.mode is .Settings
         s.type("j~")
         assert !s.moves
-        s.type("j jjj~")
-        assert !s.fades && !s.names
+        s.type("jjjl")
+        assert s.names == 2
         s.type("^")
         assert s.mode is .Normal
         let t = Session {}
         t.read_state("/state")
-        assert !t.moves && !t.fades && !t.names && t.letters && t.asks_first
+        assert !t.moves && t.names == 2 && t.letters && t.asks_first
         for i in 0..SETTINGS.len() { t.set_by(i, 1) }
         assert !t.letters && !t.adapt && t.wheel_zooms && !t.looks_tall
     }
@@ -641,5 +640,149 @@ test "the facts say what a developer wants to know" {
         for k in 0..400u64 { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = if k < 300 { 250 } else { 10 } }
         let p = palette_of(i)
         assert p[0] == 0xfa0000 && p[1] == 0x0a0000
+    }
+}
+
+test "filters are only tried on until Enter, however they are closed" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        // They open on none, and moving shows one without keeping it.
+        s.type("t")
+        assert (s.mode is .Looks) && s.look == 0 && !s.trying()
+        let plain = s.stamp(0, 100, 100)
+        s.type("lll")
+        assert s.look == 3 && s.trying() && s.edit().looks.len() == 0 && s.stamp(0, 100, 100) != plain
+        s.type("^")
+        // t closes them again, and so do Esc and q: the picture is as it was.
+        for k in ["t", "^", "q"] {
+            s.type("tll$k")
+            assert (s.mode is .Normal) && s.edit().looks.len() == 0 && !s.docs[0].changed()
+        }
+        for _ in 0..7u64 { s.type("t") }
+        s.type("^")
+        assert s.edit().looks.len() == 0 && s.stamp(0, 100, 100) == plain
+        // No letter puts one on by itself.
+        s.type("t")
+        for k in ["s", "n", "f", "v", "i", "o", "p", "c", "d", "b"] { s.type(k) }
+        assert (s.mode is .Looks) && !s.trying() && s.edit().looks.len() == 0
+        // Enter keeps the one it rests on, instead of the one before.
+        s.type("lll~")
+        assert (s.mode is .Normal) && s.edit().looks.len() == 1 && s.edit().wears(LOOKS[2].look)
+        s.type("t")
+        assert s.look == 3
+        s.type("l~")
+        assert s.edit().looks.len() == 1 && s.edit().wears(LOOKS[3].look)
+        s.type("tl^")
+        assert s.edit().wears(LOOKS[3].look)
+        // The first place takes it off.
+        s.type("tg~")
+        assert s.edit().looks.len() == 0
+        s.type("u")
+        assert s.edit().wears(LOOKS[3].look)
+        // The ends hold.
+        s.type("tGllll")
+        assert s.look == RACK - 1
+        s.type("ghhk")
+        assert s.look == 0
+        // What is tried on doesn't come along when the edit starts.
+        s.type("le")
+        assert s.editing && s.edit().wears(LOOKS[3].look)
+    }
+}
+
+test "all pictures show them as they are, but edits stay" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        s.type("rf5bz2j:filter noir~")
+        assert s.docs[0].changed() && s.docs[1].changed()
+        s.type(" ")
+        assert s.mode is .Sheet
+        for i in 0..2u64 { assert !s.docs[i].changed() && s.docs[i].edit.w == 40.0 && s.docs[i].edit.looks.len() == 0 }
+        s.type("^")
+        assert (s.mode is .Normal) && s.panes[0].zoom == 0.0
+        // An edit is work: it stays, saved or not.
+        s.type("ggere")
+        s.type(" ")
+        assert s.docs[0].unsaved() && s.docs[0].edit.w == 20.0
+        s.type(" ew")
+        assert !s.docs[0].unsaved() && !s.docs[0].changed()
+        // Turned again only to look, it goes back to what was saved.
+        s.type("err")
+        s.type("e")
+        s.type(":w~")
+        s.type("  ")
+        assert s.docs[0].edit.w == 20.0
+    }
+}
+
+test "q closes what is in front, and ends at all the pictures" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type(":vs~j:sp~j")
+        assert s.open_panes() == 3
+        s.type("q")
+        assert s.open_panes() == 2 && (s.mode is .Normal)
+        s.type("q")
+        assert s.open_panes() == 1 && (s.mode is .Normal)
+        s.type("q")
+        assert (s.mode is .Sheet) && s.sheet_whole()
+        s.type("qqq")
+        assert (s.mode is .Sheet) && !s.quit
+        // Space goes back and forth.
+        s.type(" ")
+        assert s.mode is .Normal
+        s.type(" ")
+        assert s.mode is .Sheet
+        // While editing it ends the edit first.
+        s.type(" eq")
+        assert !s.editing && (s.mode is .Normal)
+    }
+}
+
+test "a tile on the screen never loses its picture, whatever its size" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.create_dir("/many")?
+        let i = blank(900, 600)
+        for q in 0..900u64 * 600 { i.pixels[q * 4 + 3] = 255; i.pixels[q * 4] = (q % 256).to_u8() }
+        let b = image.png_encode(i)?
+        for n in 10..70u64 { std.sys.Fs.write("/many/a$n.png", b)? }
+        let s = Session {}
+        s.resize(Room { w: 1700.0, h: 1000.0 })
+        s.open(["/many"])
+        s.type(" ")
+        s.work_now()
+        // Up and down through every size: what is shown always has something to show.
+        for k in "++++--------+++++++++-----".split("") {
+            if k.is_empty() { continue }
+            let before = s.tiles()
+            s.type(k)
+            for q in before { for t in s.tiles() { if t.doc == q.doc { assert s.tile_look(t.doc, t.at.w * 2.0) is .Some(_) } } }
+            s.work_now()
+            for t in s.tiles() { assert s.tile_look(t.doc, t.at.w * 2.0) is .Some(_) }
+        }
+        // And there is an end to what is kept.
+        let kept: u64 = 0
+        for d in s.docs { if d.thumb is .Some(p) { kept += p.bytes() } }
+        assert kept < 120_000_000
+    }
+}
+
+test "folders that come and go aren't remembered" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        s.remember("/private/tmp/x/images")
+        s.remember("/pics")
+        s.remember("/lost")
+        assert s.recent.len() == 2
+        s.ask_folder()
+        s.work_now()
+        assert s.recent.len() == 1 && s.recent[0] == "/pics" && s.items.len() == 1
+        let t = Session {}
+        s.recent.push("/private/tmp/a")
+        s.keep_state()
+        t.read_state("/state")
+        assert t.recent.len() == 1
     }
 }

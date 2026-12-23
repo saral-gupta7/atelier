@@ -275,8 +275,7 @@ fn Session.old_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs, std.
     s.docs[i].pic = .None
     s.docs[i].tried = false
     s.docs[i].asked = false
-    s.docs[i].thumb = .None
-    s.docs[i].thumb_w = 0
+    s.docs[i].thumb_old = true
     // Read at once, so that the steps before and after stand on the right pixels.
     s.fetch(i)
     s.docs[i].edit = s.docs[i].base.clone()

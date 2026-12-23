@@ -10,15 +10,14 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
         let word = l[..gap].clone()
         let rest: str = if gap < l.len() { l[gap + 1..].clone() } else { "" }
         match word {
-            "folder" => if !s.recent.contains(rest) { s.recent.push(rest) }
+            "folder" => if !s.recent.contains(rest) && !fleeting(rest) { s.recent.push(rest) }
             "theme" => if theme_at(rest) is .Some(i) { s.theme = i }
             "compact" => s.compact = rest == "1"
             "look" => s.may_look = std.num.parse_u64(rest) ?? 0
             "size" => s.size = std.num.min(std.num.parse_u64(rest) ?? 3, TILES.len() - 1)
             "adapt" => s.adapt = rest == "1"
-            "fades" => s.fades = rest == "1"
             "moves" => s.moves = rest == "1"
-            "names" => s.names = rest == "1"
+            "labels" => s.names = std.num.min(std.num.parse_u64(rest) ?? 1, 2)
             "tall" => s.looks_tall = rest == "1"
             "wheel" => s.wheel_zooms = rest == "1"
             "letters" => s.letters = rest == "1"
@@ -32,8 +31,8 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
 
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
-    let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\n"
-    let all: [(str, bool); 8] = [("adapt", s.adapt), ("fades", s.fades), ("moves", s.moves), ("names", s.names), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
+    let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\nlabels ${s.names}\n"
+    let all: [(str, bool); 6] = [("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
     for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
     for f in s.recent { t = "${t}folder $f\n" }
@@ -50,18 +49,22 @@ fn Session.remember(mut s: Session, dir: str) needs { std.sys.Fs } {
         if s.cwd.is_empty() { return }
         full = if full.is_empty() || full == "." { s.cwd.clone() } else { std.path.normalize(std.path.join(s.cwd, full)) }
     }
+    if fleeting(full) { return }
     let next: Vec<str> = [full.clone()]
     for f in s.recent { if f != full && next.len() < 24 { next.push(f.clone()) } }
     s.recent = move next
     s.keep_state()
 }
 
+/// Folders the system empties by itself aren't worth remembering.
+fn fleeting(path: str) -> bool {
+    for t in ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", "/var/tmp/"] { if path.starts_with(t) { return true } }
+    false
+}
+
 /// Opens the list of folders. They are looked for while it is open, if that is all right.
 pub fn Session.ask_folder(mut s: Session) needs { std.sys.Fs } {
-    if s.may_look == 1 && s.folders.len() == 0 && s.scans == 0 && !s.tilde.is_empty() {
-        for d in ["Pictures", "Desktop", "Downloads", "Documents"] { s.to_scan.push("${s.tilde}/$d") }
-        s.scans = 4
-    }
+    if s.may_look == 1 && !s.looked { s.look_round() }
     s.list = .Folders
     s.ask(.Find, "")
     s.list_cols = 4

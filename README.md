@@ -13,13 +13,15 @@ A small, quick picture viewer and editor for macOS and Linux, with Vim's keys fo
 
 ## Looking, and editing
 
-noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all of it is only a way of looking, and is gone when you close noz. `e` starts to edit, with what you see as the beginning; there you can also crop, draw, write and save. `e` again ends it.
+noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all of it is only a way of looking, and is gone once you go back to all the pictures. `e` starts to edit, with what you see as the beginning; there you can also crop, draw, write and save. `e` again ends it.
 
 | Looking | |
 |---|---|
 | `h` `l`, `gg` `G` | previous and next, first and last |
 | `+` `-` `0`, pinch, `⌘` and scroll | zoom |
-| `r` `f`, `t`, `a` | turn, flip; filters; light and colour |
+| `Space`, `q` | all pictures and back; close this split, or go to all pictures |
+| `r` `f`, `a` | turn, flip; light and colour |
+| `t` | filters: go through them, `Enter` keeps one, `t` or `Esc` leaves the picture as it was |
 | `y` or `⌘C` | copy the picture as it looks |
 | `U`, `gU` | take everything off this one, off all of them |
 | `gw` | put it on the desktop |
@@ -35,8 +37,9 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | `p` `A` `s` `i` | pen, arrow, frame, words |
 | `w`, `W` | save, keeping the original so that `u` still brings it back; save a copy |
 
-| All pictures (`Tab`) | |
+| All pictures (`Space`) | |
 |---|---|
+| `Enter`, `m` | open one; choose several, which open side by side |
 | `+` `-` | larger and smaller tiles |
 | `0` | one at a time, filling the window |
 | `c`, `/` | a list with the picture beside it; only some names |

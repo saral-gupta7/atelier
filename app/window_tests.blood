@@ -67,6 +67,8 @@ test "splits, folders, crops and saves by the keys a window has" {
         a.take(Msg.Key(nz.key(nz.ENTER)))
         assert a.f.s.mode is .Normal
         a.take(Msg.Key(nz.key(32)))
+        assert a.f.s.mode is .Sheet
+        a.take(Msg.Key(nz.key(32)))
         assert a.f.s.mode is .Normal
         cmd(mut a, 'k', false)
         assert a.f.s.mode is .Find
@@ -118,28 +120,58 @@ priv fn window() -> App needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.Io
     a
 }
 
-test "the bars float over a picture, and stand still while it is edited" {
+test "the bars have a place of their own, and nothing is ever under them" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let a = window()?
-        assert a.f.floats() && a.f.top() == 0.0 && a.f.s.room.w == 1000.0 && a.f.s.room.h == 700.0
-        assert a.f.out()
-        a.f.awake = false
-        assert !a.f.out()
-        a.f.s.fades = false
-        assert a.f.out()
-        a.f.s.fades = true
-        cmd(mut a, 'e', false)
+        assert a.f.barred() && a.f.top() == HEAD && a.f.s.room.w == 1000.0 && a.f.s.room.h == 700.0 - HEAD - FOOT
+        // Looking, choosing, editing: the bars are the same.
+        for k in [" ", " ", "e", "e"] {
+            words(mut a, k)
+            a.f.fit()
+            assert a.f.top() == HEAD && a.f.s.room.h == 700.0 - HEAD - FOOT
+        }
+        // A panel reaches from one to the other, and the picture makes room for it.
+        words(mut a, "a")
         a.f.fit()
-        assert a.f.s.editing && a.f.out() && a.f.top() == HEAD && a.f.s.room.h == 700.0 - HEAD - FOOT
-        // A tool with choices has a card, and the picture makes room for it.
-        words(mut a, "c")
+        let s = a.f.side()
+        assert a.f.carded() && a.f.s.room.w == 1000.0 - SIDE && s.y == HEAD && s.y + s.h == 700.0 - FOOT && s.x + s.w == 1000.0
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        // Filters in a row stand between the picture and the bar.
+        words(mut a, "tV")
         a.f.fit()
-        assert a.f.carded() && a.f.s.room.w == 1000.0 - SIDE - EDGE
-        cmd(mut a, 'e', false)
+        assert !a.f.carded() && a.f.s.room.h == 700.0 - HEAD - FOOT - STRIP
+        a.take(Msg.Key(nz.key(nz.ESC)))
         cmd(mut a, '.', false)
         a.f.fit()
-        // In the quiet mode the picture has the same small space on every side it touches.
-        assert !a.f.out() && a.f.s.room.h == 700.0 && a.f.s.room.pad == EDGE
+        // In the calm mode the picture has the whole window, and the same small space on every side.
+        assert !a.f.barred() && a.f.s.room.h == 700.0 && a.f.s.room.pad == EDGE
+    }
+}
+
+test "rows only move when the choice would leave them" {
+    // Ten rows, four in view.
+    let at: u64 = 0
+    for r in 0..4u64 { at = keep_in(at, r, 4, 10); assert at == 0 }
+    at = keep_in(at, 4, 4, 10)
+    assert at == 1
+    for r in [3u64, 2, 1] { at = keep_in(at, r, 4, 10); assert at == 1 }
+    assert keep_in(at, 0, 4, 10) == 0
+    assert keep_in(at, 9, 4, 10) == 6 && keep_in(8, 9, 4, 10) == 6 && keep_in(3, 1, 4, 2) == 0
+}
+
+test "⌘W closes a split, then goes to all the pictures, then leaves" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let a = window()?
+        words(mut a, ":vs")
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        words(mut a, "ja")
+        assert a.f.s.open_panes() == 2 && a.f.s.mode is .Adjust
+        cmd(mut a, 'w', false)
+        assert a.f.s.open_panes() == 1 && a.f.s.mode is .Normal
+        cmd(mut a, 'w', false)
+        assert a.f.s.sheet_whole() && !a.f.s.quit
+        cmd(mut a, 'w', false)
+        assert a.f.s.quit
     }
 }
 
@@ -216,5 +248,30 @@ test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zo
         let size = a.f.s.size
         a.pinch(1.6)
         assert a.f.s.size > size
+    }
+}
+
+test "a click tries a filter on, and only a second one or Keep it keeps it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/p")?
+        std.sys.Fs.write("/p/a.png", shown(400, 200))?
+        let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        a.f.fit()
+        a.f.s.open(["/p/a.png"])
+        a.f.s.work_now()
+        words(mut a, "t")
+        a.f.zones.push(Zone { at: nz.Box4 { x: 700.0, y: 100.0, w: 100.0, h: 100.0 }, hit: .Look(2), layer: 1 })
+        a.f.zones.push(Zone { at: nz.Box4 { x: 700.0, y: 300.0, w: 100.0, h: 100.0 }, hit: .Keep, layer: 1 })
+        a.take(Msg.Point { how: .Down, x: 750.0, y: 150.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Up, x: 750.0, y: 150.0, clicks: 1, add: false })
+        assert a.f.s.look == 2 && a.f.s.trying() && a.f.s.mode is .Looks
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        assert a.f.s.docs[0].edit.looks.len() == 0 && !a.f.s.docs[0].changed()
+        words(mut a, "t")
+        a.take(Msg.Point { how: .Down, x: 750.0, y: 150.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Up, x: 750.0, y: 150.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Down, x: 750.0, y: 350.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Up, x: 750.0, y: 350.0, clicks: 1, add: false })
+        assert a.f.s.docs[0].edit.looks == nz.rack_looks(2) && a.f.s.mode is .Normal
     }
 }

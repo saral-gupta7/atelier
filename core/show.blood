@@ -17,32 +17,6 @@ pub fn Session.mode_word(s: Session) -> str {
     }
 }
 
-fn hint(keys: str, does: str) -> Hint { Hint { keys: keys.clone(), does: does.clone() } }
-
-/// The few keys worth knowing now.
-pub fn Session.hints(s: Session) -> Vec<Hint> {
-    match s.mode {
-        .Normal => []
-        .Area => if s.chosen { [hint("j k", "choose"), hint("Enter", "do it"), hint("← →", "move")] } else { [hint("drag", "on the picture")] }
-        .Crop => [hint("j k", "row"), hint("h l", "change"), hint("← →", "move"), hint("Enter", "crop")]
-        .Pen => [hint("j k", "row"), hint("h l", "change"), hint("Space", if s.held { "lift" } else { "draw" }), hint("Esc", "done")]
-        .Shape => [hint("j k", "row"), hint("h l", "change"), hint("Space", if s.held { "finish" } else { "start" }), hint("Esc", "done")]
-        .Words => [hint("Esc", "done"), hint("Tab", "colour"), hint("^B", "behind"), hint("^T ^D", "size")]
-        .Move => [hint("j k", "row"), hint("h l", "change"), hint("← →", "move"), hint("Tab", "next")]
-        .Adjust => [hint("j k", "row"), hint("h l", "by 1"), hint("H L", "by 10"), hint("x", "reset")]
-        .Looks => [hint("h j k l", "try"), hint("Space", "add"), hint("Enter", "keep"), hint("V", if s.looks_tall { "as a row" } else { "as a column" })]
-        .Sure => [hint("y", "yes"), hint("n", "no")]
-        .Settings => [hint("j k", "choose"), hint("Enter", "change"), hint("Esc", "close")]
-        .Help => [hint("j k", "scroll"), hint("Esc", "close")]
-        .Find => match s.list {
-            .Pictures => [hint("Enter", "open"), hint("^V ^S", "in a split")]
-            .Folders => [hint("← ↑ ↓ →", "choose"), hint("Enter", "open"), hint("Tab", "look inside")]
-            _ => [hint("Enter", "choose"), hint("Esc", "leave")]
-        }
-        _ => []
-    }
-}
-
 /// What has been done to the picture in focus, a word or two each.
 pub fn Session.changes(s: Session) -> Vec<str> { if s.docs.len() == 0 { [] } else { s.changes_of(s.here()) } }
 
@@ -58,14 +32,14 @@ fn Session.changes_of(s: Session, i: u64) -> Vec<str> {
     out
 }
 
-/// The picture in focus with one filter on, filling `w` by `h` pixels.
+/// The picture in focus as it looks at place `i` of the filters, filling `w` by `h` pixels.
 pub fn Session.look_tile(s: Session, i: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
     if !s.ready() || w == 0 || h == 0 { return blank(w, h) }
-    if s.docs[s.here()].pic is .Some(p) {
+    if s.docs[s.here()].best() is .Some(p) {
         let e = s.docs[s.here()].edit.clone()
         e.marks.clear()
         e.looks.clear()
-        e.looks.push(LOOKS[i].look)
+        e.looks = rack_looks(i)
         e.dial[BLUR] = 0
         e.dial[SHARPEN] = 0
         let k = std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h)

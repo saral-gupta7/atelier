@@ -22,10 +22,9 @@ pub struct App {
     lost: bool = false
     pointer: ui.PointerCursor = .Default
     mac: Mac = Mac {}
-    /// When the pointer last did something, and when another picture last came up.
+    /// When the pointer last did something, and whether it did just now.
     stirred: u64 = 0
-    turned: u64 = 0
-    last_doc: u64 = 0
+    awake: bool = true
     pinches: f64 = 0.0
     /// The pointer went down on the bar of a slider, not on its name.
     slides: bool = false
@@ -82,22 +81,17 @@ impl ui.App<Msg> for App {
         let th = nz.THEMES[a.f.s.theme]
         let ground = v.style(ui.Style { bg: .Some(colour(th.ground, 1.0)), clip_children: true, snap_children: true })
         let still = !a.f.s.moves || a.f.still
-        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Search | .Save | .Rename | .Settings | .Leaving || a.f.s.info
+        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Save | .Rename | .Settings | .Leaving || a.f.s.info
         let come = if over { 1.0 } else { 0.0 }
-        let out = if a.f.out() { 1.0 } else { 0.0 }
-        let name = if a.f.out() || a.f.named && !a.f.bare() { 1.0 } else { 0.0 }
-        if !still {
-            come = nz.clampf(v.spring("over", come.to_f32(), ui.motion.SWIFT).to_f64(), 0.0, 1.0)
-            out = nz.clampf(v.spring("out", out.to_f32(), ui.motion.TRAIL).to_f64(), 0.0, 1.0)
-            name = nz.clampf(v.spring("name", name.to_f32(), ui.motion.TRAIL).to_f64(), 0.0, 1.0)
-        }
+        if !still { come = nz.clampf(v.spring("over", come.to_f32(), ui.motion.INSTANT).to_f64(), 0.0, 1.0) }
         v.stack("noz", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
-            for layer in 0..5u64 {
+            for layer in 0..4u64 {
                 // What opens comes up a little as it does.
                 let rise = if layer == CARDS && over { ((1.0 - come) * 5.0).to_f32() } else { 0.0 }
-                let see = match layer { 1 => out, 2 => name, 3 => if over { come } else { 1.0 }, _ => 1.0 }
+                let see = if layer == CARDS { if over { std.f64.max(come, 0.02) } else { 0.0 } } else { 1.0 }
                 if see < 0.01 { continue }
-                let st = v.style(ui.Style { opacity: see.to_f32(), snap_children: true })
+                // Cards are drawn over a blur of everything before them.
+                let st = v.style(ui.Style { opacity: see.to_f32(), snap_children: true, overlay: layer >= CARDS, blocks_input: false })
                 v.stack_at("layer", layer, ui.Box { style: st, w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: rise, right: 0.0, bottom: 0.0, specified: true } }) { mut v => for i in 0..a.f.pieces.len() { if a.f.pieces[i].layer == layer { a.piece(mut v, i, th.light) } } }
             }
         }
@@ -116,6 +110,11 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
         let t = ui.motion.INSTANT
         at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", at.y.to_f32(), t).to_f64(), v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
     }
+    if a.f.pieces[i].whose > 0 {
+        let by = a.f.pieces[i].swell
+        if a.f.s.moves && !a.f.still { by = v.spring("s${a.f.pieces[i].whose}", by.to_f32(), ui.motion.SWIFT).to_f64() }
+        at = at.grow(by)
+    }
     let x = std.f64.max(at.x, 0.0)
     let y = std.f64.max(at.y, 0.0)
     let w = at.w + at.x - x
@@ -130,6 +129,11 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
                     st.border_w = l.edge_w.to_f32()
                     st.border = .Some(colour(c, l.edge_alpha))
                 }
+                if l.frost > 0.0 {
+                    st.overlay = true
+                    st.blocks_input = false
+                    st.frost = l.frost.to_f32()
+                }
                 if l.lift > 0.0 {
                     st.shadow_blur = (44.0 * l.lift).to_f32()
                     st.shadow_dy = (14.0 * l.lift).to_f32()
@@ -141,8 +145,14 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
                 let st = v.style(ui.Style { color: .Some(colour(tint, alpha)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
                 v.text_box("t", text, .Fixed { pt: w.to_f32() }, .Fixed { pt: h.to_f32() }, st)
             }
-            .Pic { id, corner, alpha } => {
-                if corner > 0.0 || alpha < 1.0 {
+            .Pic { id, corner, alpha, w: iw, h: ih } => {
+                if iw > 0.0 {
+                    // More of it than fits: the middle shows.
+                    let k = std.f64.max(w / std.f64.max(iw, 1.0), h / std.f64.max(ih, 1.0))
+                    let q = if k > 1.0 { k } else { 1.0 }
+                    let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: true, opacity: alpha.to_f32() })
+                    v.row("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() }, align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: (iw * q).to_f32(), h: (ih * q).to_f32() }, id) }
+                } else if corner > 0.0 || alpha < 1.0 {
                     let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: corner > 0.0, opacity: alpha.to_f32() })
                     v.stack("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } }) { mut v => v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
                 } else { v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
@@ -238,7 +248,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     if quiet { s.store = "" }
     s.read_rc(std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "")
     if nz.theme_at(theme) is .Some(t) { s.theme = t }
-    let mode: ui.SurfaceMode = if quiet { .Headless { scale: ui.BackingScale.Retina2x } } else { .Standard { min_w_pt: 480.0, min_h_pt: 360.0, tabbed: true, start_hidden: hidden } }
+    let mode: ui.SurfaceMode = if quiet { .Headless { scale: ui.BackingScale.Retina2x } } else { .Standard { min_w_pt: 480.0, min_h_pt: 360.0, tabbed: true, unified_toolbar: true, start_hidden: hidden } }
     let look: ui.tokens.Theme = if nz.THEMES[s.theme].light { .Light } else { .Dark }
     let sh = ui.Window.open(w.to_f32(), h.to_f32(), "noz", look, mode)
     if !sh.is_open() {
@@ -246,7 +256,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
         return 2
     }
     dress(mut sh)
-    let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 80.0 } else { 18.0 }, still: quiet } }
+    let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 84.0 } else { 10.0 }, still: quiet } }
     a.f.scale = scale_of(sh, quiet)
     a.f.hello = greeting()
     a.f.fit()
@@ -307,10 +317,9 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
     let heavy = false
     let idle = false
     a.stirred = std.perf.now_ns()
-    a.turned = a.stirred
     while !a.f.s.quit {
         // A window nobody can see gets no frames, and must not spin while it waits for one.
-        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
+        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
         let open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
             sh.poll_inputs(wait, mut into, mut sc, mut a, text)
@@ -322,6 +331,10 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             if a.f.s.quit { break }
         }
         a.mac.meet()
+        if on_mac() {
+            let lead = if a.mac.full() { 10.0 } else { 84.0 }
+            if lead != a.f.lead { a.f.lead = lead; a.f.s.rev += 1 }
+        }
         a.pinch(a.mac.pinched())
         let vp = sc.vp()
         let k = scale_of(sh, false)
@@ -367,10 +380,11 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             a.f.s.rev += 1
         }
         if a.f.s.theme != themed {
+            // Telling the system takes a while, so only when it would look different to it.
+            if nz.THEMES[themed].light != nz.THEMES[a.f.s.theme].light { let _ = sh.set_theme(if nz.THEMES[a.f.s.theme].light { .Light } else { .Dark }) }
             themed = a.f.s.theme
-            let _ = sh.set_theme(if nz.THEMES[themed].light { .Light } else { .Dark })
         }
-        if a.f.s.rev != drawn || a.f.moving() || a.f.ghosts.len() > 0 {
+        if a.f.s.rev != drawn || a.f.moving() || a.f.more || a.f.ghosts.len() > 0 {
             a.know()
             a.f.lay(mut sh)
             drawn = a.f.s.rev
@@ -411,23 +425,15 @@ fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
     a.f.hues = if there { nz.palette_of(a.f.s.whole_pic(d, 96, 96)) } else { [] }
 }
 
-/// Lets the bars go once the pointer has rested, and brings them back.
+/// The window's own buttons stand in the bar. In the calm mode they come for a pointer that looks for them.
 fn App.rest(mut a: App) needs { Cocoa } {
-    let now = a.f.now
-    let awake = now < a.stirred + 2_200_000_000
-    if a.f.s.docs.len() > 0 {
-        let d = a.f.s.sheet_or_here()
-        if d != a.last_doc { a.last_doc = d; a.turned = now }
+    let awake = a.f.now < a.stirred + 2_200_000_000
+    if awake != a.awake {
+        a.awake = awake
+        if a.f.bare() { a.f.s.rev += 1 }
     }
-    let named = now < a.turned + 1_600_000_000
-    if awake != a.f.awake || named != a.f.named {
-        a.f.awake = awake
-        a.f.named = named
-        a.f.s.rev += 1
-    }
-    // The window's own buttons come and go with the bars, and are always there for a pointer that looks for them.
     let near = a.f.at.x >= 0.0 && a.f.at.x < 96.0 && a.f.at.y >= 0.0 && a.f.at.y < 44.0
-    a.mac.show_buttons(near && awake || !a.f.bare() && (a.f.out() || a.f.named) || a.f.s.docs.len() == 0 || a.f.s.mode is .Welcome)
+    a.mac.show_buttons(near && awake || !a.f.bare() || a.f.s.docs.len() == 0)
 }
 
 /// Two fingers that go apart make the picture larger where the pointer is, or the tiles.
@@ -530,7 +536,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
         't' => a.f.s.ask_theme()
         ',' => a.f.s.ask_settings()
         '/' => a.key('?')
-        'w' => a.f.s.run("q")
+        'w' => a.close_one()
         _ => ()
     }
     if a.f.s.docs.len() == 0 { return }
@@ -556,6 +562,14 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     }
 }
 
+/// ⌘W: closes a split, or goes to all the pictures; there it closes the window.
+fn App.close_one(mut a: App) needs { std.sys.Fs, std.tasks.Tasks } {
+    if a.f.s.docs.len() == 0 || a.f.s.sheet_whole() { a.f.s.leave(false); return }
+    if a.f.s.mode is .Adjust | .Looks | .Area | .Crop | .Pen | .Shape | .Move { for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(nz.ESC) } } }
+    if a.f.s.editing { a.f.s.stop_editing() }
+    a.f.s.shut()
+}
+
 fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     let listed = a.f.s.mode is .Help | .Find | .Settings
     let over = a.f.under(nz.p2(x, y))
@@ -567,7 +581,7 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
     }
     if sheet || listed || looks {
         a.scrolled += dy
-        let step = if !fine { 1.0 } else if looks { 60.0 } else if listed || a.f.s.compact { 30.0 } else { 90.0 }
+        let step = if !fine { 1.0 } else if looks { 44.0 } else if listed || a.f.s.compact { 30.0 } else { 90.0 }
         while a.scrolled.abs() >= step {
             let down = a.scrolled > 0.0
             if listed || looks { a.key(if down { nz.DOWN } else { nz.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
@@ -680,7 +694,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
         .Go(i) => {
             let does = GOES[i].does
-            if does == "sheet" && a.f.s.sheet_whole() { a.key(nz.TAB) } else if does == "settings" { a.f.s.ask_settings() } else { a.f.s.run(does) }
+            if does == "settings" { a.f.s.ask_settings() } else { a.f.s.run(does) }
         }
         .Tool(i) => {
             let edit = a.f.s.editing
@@ -699,7 +713,9 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
                 if x >= from - 8.0 && x <= from + w + 8.0 { a.slides = true; a.slide_to(i, x) }
             }
         }
-        .Look(i) => if a.f.s.look == i { a.key(' ') } else { a.f.s.look = i }
+        .Look(i) => if clicks >= 2 { a.f.s.try_look(i); a.f.s.close_rack(true) } else { a.f.s.try_look(i) }
+        .Keep => a.f.s.close_rack(true)
+        .Size(i) => a.f.s.set_by(3, i.to_i64() - a.f.s.size.to_i64())
         .Row(i) => {
             // Colours are looked at first, and taken with a second press.
             let taken = !(a.f.s.list is .Themes) || !(a.f.s.mode is .Find) || a.f.s.item is .Some(k) && k == i

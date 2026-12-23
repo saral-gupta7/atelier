@@ -1,4 +1,4 @@
-/// What each key does. Counts, `.`, `q` and `@`, `gg`, `zz` and `Ctrl-W` work as they do in Vim.
+/// What each key does. Counts, `.`, `Q` and `@`, `gg`, `zz` and `Ctrl-W` work as they do in Vim.
 namespace nz
 
 pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
@@ -7,6 +7,7 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
     if s.note.len() > 0 && !(s.mode is .Command | .Save | .Search | .Rename) { s.note = "" }
     // The same key starts and stops editing, whatever tool is open.
     if (k.ch == 'e' || k.ch == 'E') && !k.ctrl && !k.alt && (s.mode is .Area | .Crop | .Pen | .Shape | .Move | .Adjust | .Looks) {
+        s.close_rack(false)
         if s.editing { s.stop_editing(); s.say(if s.docs[s.here()].unsaved() { "Done editing. It isn’t saved yet" } else { "Done editing" }) } else { s.mode = .Normal; s.toggle_edit() }
         s.clear()
         return
@@ -149,11 +150,12 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
             s.mode = .Help
             s.help_at = 0
         }
-        TAB => s.open_sheet()
+        ' ' | TAB => s.open_sheet()
         'g' => { s.wait = .G; hold = true }
         'z' => { s.wait = .Z; hold = true }
         'Z' => { s.wait = .Capital; hold = true }
-        'q' => if s.taping is .Some(r) { s.untape(r) } else { s.wait = .Record; hold = true }
+        'q' => s.shut()
+        'Q' => if s.taping is .Some(r) { s.untape(r) } else { s.wait = .Record; hold = true }
         '@' => { s.wait = .Play; hold = true }
         'G' => s.jump(if had > 0 { had } else { s.docs.len() })
         'n' => s.next_found(n)
@@ -183,7 +185,7 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
         'u' => s.undo(n)
         'U' => s.strip_these()
         'a' => if s.need() { s.mode = .Adjust }
-        't' => if s.need() { s.mode = .Looks }
+        't' => if s.need() { s.open_rack() }
         'e' | 'E' => s.toggle_edit()
         'v' => if s.may_edit() {
             // Dimmed, until somebody says where.
@@ -264,7 +266,7 @@ fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     for i in 0..n { if EDITING[i].does.byte(0).to_u32() == k.ch { s.tool_at = i } }
 }
 
-/// The key after `g`, `z`, `Z`, `q`, `@` or `Ctrl-W`.
+/// The key after `g`, `z`, `Z`, `Q`, `@` or `Ctrl-W`.
 fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     let w = s.wait
     if w is .Window { if s.counts(k) { return } }
@@ -322,7 +324,7 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'W' | 'p' => s.cycle(0 - 1)
             'v' => s.split_open(false)
             's' => s.split_open(true)
-            'q' | 'c' => s.close_pane(false)
+            'q' | 'c' => s.shut()
             'o' => s.only()
             'z' => s.alone = !s.alone
             'a' => s.set_adapt(!s.adapt)
@@ -1011,46 +1013,82 @@ fn Session.in_adjust(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
 /// How many filters stand side by side in the column of them.
 pub const LOOK_COLS: u64 = 2
 
+/// How many places the filters have: none, and one for each.
+pub const RACK: u64 = LOOKS.len() + 1
+
+/// What a picture wears when the choice is on place `i`.
+fn rack_looks(i: u64) -> Vec<Look> { if i == 0 || i >= RACK { [] } else { [LOOKS[i - 1].look] } }
+
+pub fn rack_name(i: u64) -> str {
+    if i == 0 || i >= RACK { return "Original" }
+    let n = LOOKS[i - 1].name.clone()
+    "${n[..1].clone().upper()}${n[1..].clone()}"
+}
+
+/// Opens the filters with the choice on the one the picture wears.
+fn Session.open_rack(mut s: Session) {
+    s.mode = .Looks
+    s.look_from = s.worn_at()
+    s.look = s.look_from
+}
+
+fn Session.worn_at(s: Session) -> u64 {
+    let on = s.docs[s.here()].edit.looks.clone()
+    if on.len() > 0 { for i in 0..LOOKS.len() { if LOOKS[i].look == on[on.len() - 1] { return i + 1 } } }
+    0
+}
+
+/// Whether a filter is shown that hasn't been taken yet.
+pub fn Session.trying(s: Session) -> bool { (s.mode is .Looks) && s.look != s.look_from }
+
+/// Tries on what is at place `i`. Nothing is kept before Enter.
+pub fn Session.try_look(mut s: Session, i: u64) {
+    if !(s.mode is .Looks) || i >= RACK { return }
+    s.look = i
+    s.rev += 1
+}
+
+/// Closes the filters, and keeps the one that is tried on, or doesn't.
+pub fn Session.close_rack(mut s: Session, keep: bool) {
+    if !(s.mode is .Looks) { return }
+    if keep && s.trying() {
+        let i = s.here()
+        s.docs[i].keep(0)
+        s.docs[i].edit.looks = rack_looks(s.look)
+        if s.look > 0 { s.last = .Some(.Wear(LOOKS[s.look - 1].look)) }
+        s.say(if s.look > 0 { "${rack_name(s.look)} is on" } else { "No filter" })
+    }
+    s.mode = .Normal
+    s.rev += 1
+}
+
+/// The filters. Going through them only tries them on: Enter keeps one, and any other way out leaves
+/// the picture as it was.
 fn Session.in_looks(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
-    let n = LOOKS.len()
+    let at = s.look.to_i64()
+    let down = if s.looks_tall { LOOK_COLS.to_i64() } else { 1 }
+    let to = at
     match k.ch {
-        'l' | RIGHT | TAB => s.look = (s.look + 1) % n
-        'h' | LEFT | BACK_TAB => s.look = (s.look + n - 1) % n
-        // Down a column is a row of it.
-        'j' | DOWN => s.look = if !s.looks_tall { (s.look + 1) % n } else if s.look + LOOK_COLS < n { s.look + LOOK_COLS } else { s.look % LOOK_COLS }
-        'k' | UP => s.look = if !s.looks_tall { (s.look + n - 1) % n } else if s.look >= LOOK_COLS { s.look - LOOK_COLS } else { let c = s.look; let last = (n - 1) / LOOK_COLS * LOOK_COLS + c; if last < n { last } else { last - LOOK_COLS } }
+        'l' | RIGHT | TAB => to = at + 1
+        'h' | LEFT | BACK_TAB => to = at - 1
+        'j' | DOWN => if at + down < RACK.to_i64() { to = at + down }
+        'k' | UP => if at >= down { to = at - down }
+        'g' | 'x' | HOME => to = 0
+        'G' | END => to = RACK.to_i64() - 1
+        PAGE_DOWN => to = at + down * 5
+        PAGE_UP => to = at - down * 5
         'V' => {
             s.looks_tall = !s.looks_tall
             s.keep_state()
         }
-        'U' => s.strip_these()
-        ENTER => {
-            s.act(.Wear(LOOKS[s.look].look))
-            s.mode = .Normal
-        }
-        ' ' => s.act(.Wear(LOOKS[s.look].look))
-        'x' => {
-            let i = s.here()
-            if s.docs[i].edit.looks.len() > 0 {
-                s.docs[i].keep(0)
-                s.docs[i].edit.looks.clear()
-            }
-        }
-        'u' => s.undo(1)
-        ESC | 'q' => s.mode = .Normal
-        ':' => s.ask(.Command, "")
-        '?' => { s.mode = .Help; s.help_at = 0 }
-        _ => {
-            for i in 0..n {
-                if LOOKS[i].key == k.ch {
-                    s.look = i
-                    s.act(.Wear(LOOKS[i].look))
-                    s.mode = .Normal
-                    return
-                }
-            }
-        }
+        ENTER | ' ' => { s.close_rack(true); return }
+        ESC | 'q' | 't' => { s.close_rack(false); return }
+        ':' => { s.close_rack(false); s.ask(.Command, ""); return }
+        '?' => { s.close_rack(false); s.mode = .Help; s.help_at = 0; return }
+        _ => ()
     }
+    s.look = clampi(to, 0, RACK.to_i64() - 1).to_u64()
+    s.clear()
 }
 
 fn Session.in_help(mut s: Session, k: Key) {

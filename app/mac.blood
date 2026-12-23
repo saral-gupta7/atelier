@@ -15,7 +15,7 @@ pub extern service Cocoa {
 }
 
 /// What is held on to between frames.
-pub struct Mac { window: u64 = 0, pinch: u64 = 0, last: f64 = 0.0, buttons: bool = true }
+pub struct Mac { window: u64 = 0, pinch: u64 = 0, last: f64 = 0.0, buttons: bool = true, whole: bool = false }
 
 pub fn on_mac() -> bool { std.os.target_os() == 1 }
 
@@ -27,6 +27,8 @@ pub fn Mac.meet(mut m: Mac) needs { Cocoa } {
         let all = Cocoa.ask(app, Cocoa.name(c"windows"))
         if Cocoa.ask(all, Cocoa.name(c"count")) == 0 { return }
         m.window = Cocoa.ask_at(all, Cocoa.name(c"objectAtIndex:"), 0)
+        // The slim kind of bar, 40 points tall, with the round buttons in the middle of it.
+        let _ = Cocoa.ask_at(m.window, Cocoa.name(c"setToolbarStyle:"), 4)
         let raw = Cocoa.ask(Cocoa.kind(c"NSMagnificationGestureRecognizer"), Cocoa.name(c"alloc"))
         m.pinch = Cocoa.ask_two(raw, Cocoa.name(c"initWithTarget:action:"), 0, 0)
         let _ = Cocoa.ask_at(Cocoa.ask(m.window, Cocoa.name(c"contentView")), Cocoa.name(c"addGestureRecognizer:"), m.pinch)
@@ -45,6 +47,20 @@ pub fn Mac.pinched(mut m: Mac) -> f64 needs { Cocoa } {
         return if by > 0.05 && by < 20.0 { by } else { 1.0 }
     }
     1.0
+}
+
+/// Whether the window has the whole screen. The system's own bar is put away for as long.
+pub fn Mac.full(mut m: Mac) -> bool needs { Cocoa } {
+    if std.os.target_os() == 1 {
+        if m.window == 0 { return false }
+        let on = (Cocoa.ask(m.window, Cocoa.name(c"styleMask")) & 16384) != 0
+        if on != m.whole {
+            m.whole = on
+            let _ = Cocoa.ask_at(Cocoa.ask(m.window, Cocoa.name(c"toolbar")), Cocoa.name(c"setVisible:"), if on { 0 } else { 1 })
+        }
+        return on
+    }
+    false
 }
 
 /// Shows or hides the three round buttons.

@@ -96,7 +96,10 @@ pub struct Session {
     draft: Option<Mark> = .None
     pub picked: u64 = 0
     pub slider: u64 = 0
+    /// Which filter the choice rests on: 0 is none, 1 the first of `LOOKS`.
     pub look: u64 = 0
+    /// Where it rested when the filters were opened.
+    look_from: u64 = 0
     macros: Map<u32, Vec<Key>> = Map.new()
     pub taping: Option<u32> = .None
     tape: Vec<Key> = []
@@ -133,9 +136,9 @@ pub struct Session {
     pub list_cols: u64 = 1
     /// What the settings hold; each is told about in `SETTINGS`.
     pub set_at: u64 = 0
-    pub fades: bool = true
     pub moves: bool = true
-    pub names: bool = true
+    /// Names on tiles: 0 on none, 1 on the one the choice rests on, 2 on all.
+    pub names: u64 = 1
     pub looks_tall: bool = true
     pub wheel_zooms: bool = false
     pub letters: bool = true
@@ -176,6 +179,10 @@ pub struct Session {
     pub scans: u64 = 0
     /// The first picture of a folder, small, and how many there are.
     covers: Vec<Cover> = []
+    /// noz has looked round for folders since it was started.
+    looked: bool = false
+    /// The pictures whose small copies are on the screen, or about to be.
+    in_view: Vec<u64> = []
     /// 0 not asked yet, 1 yes, 2 no.
     pub may_look: u64 = 0
     pub welcomed: bool = false
@@ -403,9 +410,9 @@ pub fn Session.stamp(s: Session, pane: u64, w: u64, h: u64) -> u64 {
     let p = s.panes[pane]
     let doc = p.doc
     let mine = pane == s.focus
-    let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].thumb_w} ${if s.docs[doc].pic is .Some(q) { q.levels[0].w } else { 0 }}" } else { "" }
-    let look = if mine && s.mode is .Looks { s.look + 1 } else { 0 }
-    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if s.adapts() { 1u64 } else { 0u64 }}"
+    let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].sharp().to_bits()}" } else { "" }
+    let look = if mine && s.trying() { s.look + 1 } else { 0 }
+    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if s.adapts() { 1u64 } else { 0u64 }}"
     std.hash.xxh64(t, 0)
 }
 
@@ -436,23 +443,15 @@ pub fn Session.picture(s: Session, pane: u64, w: u64, h: u64, part: Box4) -> ima
     if p.doc >= s.docs.len() || pw == 0 || ph == 0 { return blank(pw, ph) }
     let d = s.docs[p.doc]
     let away = shift(0.0 - part.x, 0.0 - part.y)
-    if d.pic is .Some(pic) {
+    // Until it has been read, the small one stands in.
+    if d.best() is .Some(pic) {
         let mine = pane == s.focus
         if s.before { return draw(pic, d.base, lens(p, d.base, w.to_f64(), h.to_f64(), s.snug()).then(away), pw, ph, s.font) }
         let e = d.edit.clone()
-        if mine && s.mode is .Looks { if !e.wears(LOOKS[s.look].look) { e.looks.push(LOOKS[s.look].look) } }
+        if mine && s.trying() { e.looks = rack_looks(s.look) }
         if mine { if s.draft is .Some(m) { e.marks.push(m.clone()) } }
         let v = lens(p, e, w.to_f64(), h.to_f64(), s.snug())
         return draw(pic, e, v.then(away), pw, ph, s.font)
-    }
-    // Until it has been read, the small one stands in.
-    if d.thumb is .Some(t) {
-        let e = d.edit
-        let v = lens(p, e, w.to_f64(), h.to_f64(), s.snug())
-        let k = std.f64.max(e.w / t.w.to_f64(), e.h / t.h.to_f64())
-        let place = Affine { a: k, d: k, e: (e.w - t.w.to_f64() * k) * 0.5, f: (e.h - t.h.to_f64() * k) * 0.5 }
-        let q = Pic.of(t.clone())
-        return lay_down(q, Edit { place, w: e.w, h: e.h }, v.then(away), pw, ph)
     }
     blank(pw, ph)
 }
@@ -721,6 +720,12 @@ fn Session.beside(s: Session) -> u64 {
     for w in ways { if neighbour(all, s.focus, w) is .Some(p) { return p } }
     for p in all { if p.pane != s.focus { return p.pane } }
     s.focus
+}
+
+/// `q`: closes what is in front, one thing at a time, and ends at all the pictures.
+pub fn Session.shut(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs.len() == 0 || s.panes.len() == 0 { return }
+    if s.editing { s.toggle_edit() } else if s.open_panes() > 1 && !s.sheeting { s.close_pane(false) } else if !s.sheeting { s.open_sheet() }
 }
 
 /// Leaves, once nothing would be lost, or somebody said that it may be.

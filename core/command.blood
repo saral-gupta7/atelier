@@ -65,7 +65,7 @@ pub struct Action { pub name: str, pub keys: str, does: str }
 pub const ACTIONS: [Action; 44] = [
     Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
     Action { name: "Find a picture", keys: "⌘K", does: ":find" }
-    Action { name: "All pictures", keys: "Tab", does: ":sheet" }
+    Action { name: "All pictures", keys: "Space", does: ":sheet" }
     Action { name: "Edit this picture", keys: "e", does: ":editing" }
     Action { name: "Settings", keys: "⌘,", does: ":settings" }
     Action { name: "Theme", keys: "⌘T", does: ":theme" }
@@ -98,18 +98,19 @@ pub const ACTIONS: [Action; 44] = [
     Action { name: "Split to the right", keys: "⌘D", does: ":pick" }
     Action { name: "Split below", keys: "⇧⌘D", does: ":pick below" }
     Action { name: "Splits that fit their pictures", keys: "^W a", does: ":fit" }
-    Action { name: "Close this split", keys: "⌘W", does: ":q" }
+    Action { name: "Close this split", keys: "q", does: "q" }
     Action { name: "Only this picture", keys: "^W o", does: ":only" }
     Action { name: "Actual size", keys: "z1", does: "z1" }
     Action { name: "Fit the window", keys: "0", does: "0" }
     Action { name: "Before and after", keys: "\\", does: "\\" }
-    Action { name: "Nothing but the picture", keys: "⌘.", does: ":hush" }
+    Action { name: "Calm: nothing but the picture", keys: "⌘.", does: ":hush" }
     Action { name: "Choose files in the system’s window", keys: "⇧⌘N", does: ":browse" }
     Action { name: "The first steps, again", keys: ":welcome", does: ":welcome" }
     Action { name: "Every key", keys: "?", does: ":help" }
 ]
 
 fn Session.ask(mut s: Session, m: Mode, text: str) needs { std.sys.Fs } {
+    s.close_rack(false)
     s.kept_theme = s.theme
     s.mode = m
     s.line = Line.of(text.clone())
@@ -569,7 +570,7 @@ fn Session.reload(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tas
 fn Session.wear(mut s: Session, name: str) needs { std.sys.Fs, std.tasks.Tasks } {
     if !s.need() { return }
     if name.is_empty() {
-        s.mode = .Looks
+        s.open_rack()
         return
     }
     let want = name.lower()

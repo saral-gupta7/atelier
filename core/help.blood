@@ -4,16 +4,18 @@ namespace nz
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 69] = [
+pub const HELP: [Hint; 72] = [
     Hint { keys: "", does: "Look" }
     Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
     Hint { keys: "gg  G  7G", does: "First, last, seventh" }
     Hint { keys: "+  -  0", does: "Larger, smaller, all of it" }
     Hint { keys: "z1  z2  zf  zw", does: "Actual size, double, fill, full width" }
+    Hint { keys: "Space", does: "All pictures, and back again" }
+    Hint { keys: "q  ⌘W", does: "Close this split, or go to all pictures" }
     Hint { keys: "i", does: "What the file is" }
     Hint { keys: "\\", does: "Before and after" }
     Hint { keys: "", does: "Try things on. Closing lets go of them" }
-    Hint { keys: "t", does: "Filters" }
+    Hint { keys: "t", does: "Filters. Enter keeps one, t or Esc leaves it" }
     Hint { keys: "a", does: "Light and colour; 5 is 50, h l by one" }
     Hint { keys: "r  R  f  F", does: "Turn right, left; flip across, down" }
     Hint { keys: "<  >", does: "Tilt by a degree" }
@@ -31,13 +33,14 @@ pub const HELP: [Hint; 69] = [
     Hint { keys: "i", does: "Words. Esc when you are done" }
     Hint { keys: "m  x", does: "Pick up a mark; take off the last one" }
     Hint { keys: "w  W", does: "Save; save a copy. u still undoes it" }
-    Hint { keys: "", does: "All pictures: Tab" }
-    Hint { keys: "h j k l  Enter", does: "Move, open" }
+    Hint { keys: "", does: "All pictures" }
+    Hint { keys: "h j k l", does: "Move" }
+    Hint { keys: "Enter  Space", does: "Open it, or all those chosen side by side" }
     Hint { keys: "+  -", does: "Larger and smaller tiles" }
     Hint { keys: "0", does: "One at a time, as large as they go" }
     Hint { keys: "c", does: "Tiles, or a list with the picture beside it" }
     Hint { keys: "/", does: "Only names with this in them" }
-    Hint { keys: "Space  a", does: "Choose it; choose all" }
+    Hint { keys: "m  a", does: "Choose it; choose all" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }
     Hint { keys: "", does: "Splits, for looking" }
     Hint { keys: "⌘D  ⇧⌘D", does: "Beside, below" }
@@ -45,7 +48,7 @@ pub const HELP: [Hint; 69] = [
     Hint { keys: "^W a", does: "Fit their pictures, or share the window evenly" }
     Hint { keys: "^W > < + -", does: "Wider, narrower, taller, shorter" }
     Hint { keys: "^W z  ^W o", does: "Only this one for now; close the others" }
-    Hint { keys: "⌘W", does: "Close this one" }
+    Hint { keys: "q  ⌘W", does: "Close this one" }
     Hint { keys: "", does: "With ⌘" }
     Hint { keys: "⌘N  ⇧⌘N", does: "Another folder; the system’s own window" }
     Hint { keys: "⌘K", does: "Find a picture" }
@@ -66,7 +69,7 @@ pub const HELP: [Hint; 69] = [
     Hint { keys: "double click", does: "Actual size, and back" }
     Hint { keys: "", does: "As in Vim" }
     Hint { keys: "3r  20b", does: "Numbers go before most keys" }
-    Hint { keys: "qa … q  @a  @@", does: "Record keys, play them, play them again" }
+    Hint { keys: "Qa … Q  @a  @@", does: "Record keys, play them, play them again" }
     Hint { keys: ":  Tab  ↑", does: "Commands, what could come next, earlier ones" }
     Hint { keys: ":rotate 12", does: "Any number of degrees" }
     Hint { keys: ":crop 16:9", does: "Cut to a shape" }

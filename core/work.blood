@@ -22,7 +22,7 @@ pub struct Job {
 pub struct Folder { pub path: str, pub count: u64 = 0 }
 
 /// What a folder looks like in a list.
-struct Cover { path: str, img: Option<image.Image> = .None, count: u64 = 0, here: bool = false }
+struct Cover { path: str, img: Option<image.Image> = .None, count: u64 = 0 }
 
 pub struct Done {
     pub kind: JobKind
@@ -37,6 +37,8 @@ pub struct Done {
     w: u64 = 0
     folders: Vec<Folder> = []
     count: u64 = 0
+    /// The folder isn't there any more.
+    gone: bool = false
 }
 
 const CAPS: image.Caps = image.Caps { max_pixels: 120_000_000, max_chunks: 65536 }
@@ -51,12 +53,15 @@ pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
     if j.kind is .Cover {
         let all = pictures_in(j.source)
         d.count = all.len()
+        d.gone = all.len() == 0 && !is_folder(j.source)
         // One that can't be read doesn't leave the folder without a face.
         for i in 0..std.num.min(all.len(), 3) {
             let q = Job { kind: .Thumb, path: all[i].clone(), source: all[i].clone(), w: j.w, h: j.h }
             let g = work(q)
-            if g.img is .Some(_) {
-                d.img = std.mem.replace(mut g.img, .None)
+            if g.pic is .Some(p) {
+                let e = Edit.fresh(p.fw, p.fh)
+                stand_up(mut e, g.way)
+                d.img = .Some(cover(p, e, j.w, j.h))
                 break
             }
         }
@@ -69,7 +74,7 @@ pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
         d.bytes = bytes.len()
         d.way = exif_of(bytes).way
         let (img, fw, fh) = read(bytes, j, d.way)?
-        if j.kind is .Thumb { d.img = .Some(upright(Pic.part(move img, fw, fh), d.way, j.w, j.h)) } else { d.pic = .Some(Pic.part(move img, fw, fh)) }
+        d.pic = .Some(Pic.part(move img, fw, fh))
         ""
     } catch {
         std.sys.IoError { .. } => "There is no file here that can be read"
@@ -103,7 +108,7 @@ fn read(bytes: [u8], j: Job, way: u64) -> (image.Image, u32, u32) needs { std.ta
         fh = img.h
         k = need_scale(fw.to_f64(), fh.to_f64(), j, way)
     }
-    if j.kind is .Thumb || k >= 0.96 { return (move img, fw, fh) }
+    if k >= 0.96 { return (move img, fw, fh) }
     // No larger than it will be shown.
     let w = std.num.max((fw.to_f64() * k).ceil().to_u64(), 1)
     let h = std.num.max((fh.to_f64() * k).ceil().to_u64(), 1)
@@ -120,13 +125,6 @@ fn need_scale(w: f64, h: f64, j: Job, way: u64) -> f64 {
     let a = j.w.to_f64() / pw
     let b = j.h.to_f64() / ph
     std.f64.min(if j.kind is .Thumb { std.f64.max(a, b) } else { std.f64.min(a, b) }, 1.0)
-}
-
-/// A small copy the right way up that covers `w` by `h`.
-fn upright(p: Pic, way: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
-    let e = Edit.fresh(p.fw, p.fh)
-    stand_up(mut e, way)
-    cover(p, e, w, h)
 }
 
 /// The picture with `e` done to its place, just large enough to cover `w` by `h`.
@@ -166,7 +164,26 @@ fn scan(root: str) -> Vec<Folder> needs { std.sys.Fs } {
 
 /// The next thing worth reading, or nothing. Whoever takes it brings what it gave to `arrive`.
 pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
+    let j = s.wants_now()
+    if j is .Some(_) || !s.at_ease || s.direct { return j }
+    // With nothing better to do, the list of folders is made ready before anybody opens it.
+    if !s.looked && s.may_look == 1 { s.look_round() }
     if s.to_scan.try_pop() is .Some(root) { return .Some(Job { kind: .Scan, path: root.clone(), source: root }) }
+    for i in 0..std.num.min(s.recent.len(), 24) { if s.want_cover(s.recent[i]) is .Some(c) { return .Some(move c) } }
+    for i in 0..std.num.min(s.folders.len(), 16) { if s.want_cover(s.folders[i].path) is .Some(c) { return .Some(move c) } }
+    .None
+}
+
+/// Has the usual places looked through for folders, off to the side.
+fn Session.look_round(mut s: Session) {
+    s.looked = true
+    if s.tilde.is_empty() { return }
+    for d in ["Documents", "Downloads", "Desktop", "Pictures"] { s.to_scan.push("${s.tilde}/$d") }
+    s.scans = 4
+}
+
+fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
+    if s.mode is .Find && s.list is .Folders { if s.to_scan.try_pop() is .Some(root) { return .Some(Job { kind: .Scan, path: root.clone(), source: root }) } }
     if s.docs.len() == 0 && !(s.mode is .Find && s.list is .Folders) { return .None }
     let sheet = s.docs.len() > 0 && s.sheeted()
     let whole_sheet = sheet && !s.panes[s.focus].pick
@@ -194,18 +211,20 @@ pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
     // Small ones, those in view before those to come.
     if sheet && !s.compact {
         let ts = s.tiles()
-        for t in ts { if s.want_thumb(t.doc, (t.at.w * s.room.fine).round().to_u64(), (t.at.h * s.room.fine).round().to_u64()) is .Some(j) { return .Some(move j) } }
+        s.in_view.clear()
+        for t in ts { s.in_view.push(t.doc) }
+        for t in ts { if s.want_thumb(t.doc, t.at.w * s.room.fine) is .Some(j) { return .Some(move j) } }
         if ts.len() > 0 {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
-                if s.want_thumb(all[i], (ts[0].at.w * s.room.fine).round().to_u64(), (ts[0].at.h * s.room.fine).round().to_u64()) is .Some(j) { return .Some(move j) }
+                if s.want_thumb(all[i], ts[0].at.w * s.room.fine) is .Some(j) { return .Some(move j) }
             }
         }
     }
     if s.mode is .Find && s.list is .Pictures {
-        if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, (320.0 * s.room.fine).to_u64(), (320.0 * s.room.fine).to_u64()) is .Some(j) { return .Some(move j) } }
+        if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, 320.0 * s.room.fine) is .Some(j) { return .Some(move j) } }
         return .None
     }
     if s.mode is .Find && s.list is .Folders {
@@ -270,30 +289,33 @@ fn Session.want_pic(mut s: Session, doc: u64, zoom: f64, sharp: bool, w: u64, h:
     .Some(s.job(doc, kind, w, h, k))
 }
 
-fn Session.want_thumb(mut s: Session, doc: u64, w: u64, h: u64) -> Option<Job> needs { std.tasks.Tasks } {
-    if doc >= s.docs.len() || w == 0 || h == 0 { return .None }
+/// How wide small copies are made, in pixels. Each is two to three, so a tile that changes its size
+/// a little keeps the copy it has.
+const WIDTHS: [u64; 8] = [160, 224, 320, 448, 640, 896, 1280, 1800]
+
+/// The width that does for a tile `w` pixels wide.
+fn width_for(w: f64) -> f64 {
+    for q in WIDTHS { if q.to_f64() >= w * 0.85 { return q.to_f64() } }
+    WIDTHS[WIDTHS.len() - 1].to_f64()
+}
+
+/// How much of the size it has on its page picture `e` keeps when it fills a tile `w` wide.
+fn fill_scale(e: Edit, w: f64) -> f64 { std.f64.min(std.f64.max(w / e.w, w * 0.66 / e.h), 1.0) }
+
+/// Asks for a small copy of a picture, when the one there is won't do for a tile `w` pixels wide.
+fn Session.want_thumb(mut s: Session, doc: u64, w: f64) -> Option<Job> {
+    if doc >= s.docs.len() || w < 1.0 { return .None }
     s.clock += 1
     s.docs[doc].thumb_used = s.clock
-    let old = s.docs[doc].thumb is .None || s.docs[doc].thumb_rev != s.docs[doc].rev || s.docs[doc].thumb_w < w
-    if !old || s.docs[doc].asked_thumb { return .None }
-    // A picture that is here, or that has been changed, makes its own.
-    if s.docs[doc].pic is .Some(p) {
-        let e = s.docs[doc].edit
-        let k = std.f64.min(std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h), 1.0)
-        let ow = std.num.min(std.num.max((e.w * k).round().to_u64(), 1), w)
-        let oh = std.num.min(std.num.max((e.h * k).round().to_u64(), 1), h)
-        let view = Affine { a: k, d: k, e: (ow.to_f64() - e.w * k) * 0.5, f: (oh.to_f64() - e.h * k) * 0.5 }
-        let small = draw(p, e, view, ow, oh, s.font)
-        s.docs[doc].thumb = .Some(move small)
-        s.docs[doc].thumb_rev = s.docs[doc].rev
-        s.docs[doc].thumb_w = w
-        s.rev += 1
-        return .None
+    if s.docs[doc].asked_thumb || s.docs[doc].made || !s.docs[doc].why.is_empty() { return .None }
+    let q = width_for(w)
+    let k = 0.0
+    if s.docs[doc].known() {
+        k = std.f64.min(fill_scale(s.docs[doc].edit, q) * s.docs[doc].edit.place.scale(), 1.0)
+        if s.docs[doc].sharp() >= k * 0.9 { return .None }
     }
-    if s.docs[doc].thumb is .Some(_) && s.docs[doc].thumb_w >= w { return .None }
-    if !s.docs[doc].why.is_empty() { return .None }
     s.docs[doc].asked_thumb = true
-    .Some(s.job(doc, .Thumb, w, h, 0.0))
+    .Some(s.job(doc, .Thumb, q.to_u64(), (q * 0.66).ceil().to_u64(), k))
 }
 
 /// Puts what a job gave where it goes.
@@ -310,6 +332,12 @@ pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs } {
         return
     }
     if d.kind is .Cover {
+        if d.gone {
+            // It was thrown away, or was on a disk that isn't here.
+            s.recent.retain { p => p != d.path }
+            s.keep_state()
+            if s.mode is .Find && s.list is .Folders { s.list_again() }
+        }
         for i in 0..s.covers.len() {
             if s.covers[i].path == d.path {
                 s.covers[i].img = std.mem.replace(mut d.img, .None)
@@ -331,20 +359,19 @@ pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs } {
         s.docs[i].bytes = d.bytes
         s.docs[i].modified = d.modified
     }
-    if d.kind is .Thumb {
-        s.docs[i].thumb = std.mem.replace(mut d.img, .None)
-        s.docs[i].thumb_rev = s.docs[i].rev
-        s.docs[i].thumb_w = d.w
-        s.trim()
-        return
-    }
-    s.docs[i].tried = true
+    if !(d.kind is .Thumb) { s.docs[i].tried = true }
     let got: Option<Pic> = std.mem.replace(mut d.pic, .None)
     let .Some(p) = move got else { return }
     let e = Edit.fresh(p.fw, p.fh)
     stand_up(mut e, d.way)
     if !s.docs[i].known() || s.docs[i].undo.len() == 0 && s.docs[i].redo.len() == 0 { s.docs[i].edit = e.clone() }
     s.docs[i].base = move e
+    if d.kind is .Thumb {
+        s.docs[i].thumb = .Some(move p)
+        s.docs[i].thumb_old = false
+        s.trim()
+        return
+    }
     if d.kind is .Full {
         // The copy the size of the screen stays, for when nobody looks as closely.
         let old: Option<Pic> = std.mem.replace(mut s.docs[i].pic, .None)
@@ -393,7 +420,7 @@ fn Session.trim(mut s: Session) {
     let small: u64 = 0
     for i in 0..s.docs.len() {
         if s.docs[i].pic is .Some(_) { if !shown.contains(i) && !s.docs[i].made { spare.push(i) } }
-        if s.docs[i].thumb is .Some(t) { small += t.pixels.len() }
+        if s.docs[i].thumb is .Some(t) { small += t.bytes() }
         let near = if s.needed is .Some(q) { q == i } else { false }
         for p in s.panes { if p.open && p.doc == i && p.zoom > 0.0 { near = true } }
         if !near { s.docs[i].blur_out() }
@@ -408,13 +435,11 @@ fn Session.trim(mut s: Session) {
     let limit: u64 = 40_000_000
     while small > limit {
         let o: Option<u64> = .None
-        for i in 0..s.docs.len() { if s.docs[i].thumb is .Some(_) { if o is .Some(q) { if s.docs[i].thumb_used < s.docs[q].thumb_used { o = .Some(i) } } else { o = .Some(i) } } }
+        // Never one that is on the screen, however much they take up.
+        for i in 0..s.docs.len() { if (s.docs[i].thumb is .Some(_)) && !s.in_view.contains(i) && !shown.contains(i) { if o is .Some(q) { if s.docs[i].thumb_used < s.docs[q].thumb_used { o = .Some(i) } } else { o = .Some(i) } } }
         let .Some(q) = o else { return }
-        // Those in view were all wanted just now.
-        if s.docs[q].thumb_used + 60 > s.clock { return }
-        if s.docs[q].thumb is .Some(t) { small -= t.pixels.len() }
+        if s.docs[q].thumb is .Some(t) { small -= t.bytes() }
         s.docs[q].thumb = .None
-        s.docs[q].thumb_w = 0
     }
 }
 
@@ -468,7 +493,10 @@ fn Session.refresh(mut s: Session, i: u64) needs { std.sys.Fs } {
     if now == 0 || now == s.docs[i].modified || s.docs[i].unsaved() { return }
     let r = s.docs[i].rev + 1
     let picked = s.docs[i].picked
-    s.docs[i] = Doc { rev: r, saved: r, picked, ..Doc.at(s.docs[i].path) }
+    // What there was stays on the screen until the new one has been read.
+    let thumb: Option<Pic> = std.mem.replace(mut s.docs[i].thumb, .None)
+    let e = s.docs[i].base.clone()
+    s.docs[i] = Doc { rev: r, saved: r, picked, thumb: move thumb, thumb_old: true, base: e.clone(), edit: move e, ..Doc.at(s.docs[i].path) }
     s.rev += 1
 }
 
@@ -563,8 +591,6 @@ pub fn hand(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { s
         let got = (try jobs.recv()).ok()
         let .Some(j) = move got else { return }
         let _ = done.try_send(work(j))
-        // Room for whole pictures goes back to the system.
-        let _ = std.mem.trim_heap()
     }
 }
 
