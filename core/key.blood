@@ -2,7 +2,7 @@
 namespace nz
 
 @derive(Copy, Eq)
-pub struct Key { pub ch: u32, pub ctrl: bool = false, pub alt: bool = false }
+pub struct Key { pub ch: u32, pub ctrl: bool = false, pub alt: bool = false, pub shift: bool = false }
 
 pub const ESC: u32 = 27
 pub const ENTER: u32 = 13

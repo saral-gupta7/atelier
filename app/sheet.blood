@@ -24,16 +24,17 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     for t in f.s.tiles() {
         let at = box((t.at.x * u).round() / u, ((t.at.y + top) * u).round() / u, (t.at.w * u).round() / u, (t.at.h * u).round() / u)
         let here = f.s.docs[t.doc].thumb is .Some(_)
-        if t.on { f.slide_fill("tile", at.grow(4.0), Fill { tint: th.accent, alpha: 0.1, corner: 13.0, edge: .Some(th.accent), edge_w: 2.0 }) }
+        if t.on { f.slide_fill("tile", at.grow(3.0), Fill { tint: th.accent, alpha: 0.0, corner: 11.0, edge: .Some(th.accent), edge_w: 1.5, edge_alpha: 0.9 }) }
         if here {
             let stamp = std.hash.xxh64("${f.s.docs[t.doc].thumb_rev} ${f.s.docs[t.doc].thumb_w}", 1)
-            f.pic(mut sh, std.hash.xxh64(f.s.docs[t.doc].path, 5), at, 9.0, stamp, .Tile(t.doc))
-        } else { f.fill(at, Fill { tint: nz.between(th.ground, th.text, 0.05), corner: 9.0 }) }
+            f.pic(mut sh, std.hash.xxh64(f.s.docs[t.doc].path, 5), at, 8.0, stamp, .Tile(t.doc))
+        } else { f.fill(at, Fill { tint: nz.between(th.ground, th.text, 0.05), corner: 8.0 }) }
         let picked = f.s.docs[t.doc].picked
         if picked {
-            f.fill(at, Fill { tint: th.accent, alpha: 0.16, corner: 9.0 })
+            f.fill(at, Fill { tint: th.accent, alpha: 0.16, corner: 8.0 })
             f.badge(mut sh, at.x + at.w - 17.0, at.y + 17.0)
         }
+        if !f.s.names { continue }
         let name = f.s.docs[t.doc].name.clone()
         let lead = if f.s.docs[t.doc].changed() { 10.0 } else { 0.0 }
         let (text, n) = cut(sh, name, at.w - 8.0 - lead, 11.5, MEDIUM)
@@ -69,67 +70,62 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         let _ = f.words(sh, x, y, at.x + at.w - x - n - 26.0, name, 12.5, if t.on { MEDIUM } else { SANS }, if t.on { th.strong } else { th.text })
         let _ = f.words(sh, at.x + at.w - 12.0 - n, y, n + 2.0, size, 10.5, MONO, nz.between(th.ground, th.muted, 0.75))
     }
+    f.beside(mut sh, 8.0)
+}
+
+/// The picture the choice rests on: beside the list, or all there is.
+fn Face.beside(mut f: Face, mut sh: ui.Window, corner: f64) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = nz.THEMES[f.s.theme]
     if f.s.preview() is .Some(p) {
-        let at = box(p.x, p.y + top, p.w, p.h)
+        let at = box(p.x, p.y + f.top(), p.w, p.h)
         let d = f.s.sheet_at
-        let (w, h) = f.s.preview_size(at.w, at.h)
-        if !(f.s.docs[d].pic is .Some(_)) || w < 1.0 || h < 1.0 {
+        if !(f.s.docs[d].pic is .Some(_)) {
             if !f.s.docs[d].why.is_empty() { f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w, f.s.docs[d].why.clone(), 13.0, SANS, th.muted) }
             return
         }
-        let on = box(at.x + (at.w - w) * 0.5, at.y + (at.h - h) * 0.5, w, h)
-        let mark = std.hash.xxh64("$d ${f.s.docs[d].rev} ${if f.s.docs[d].pic is .Some(q) { q.levels[0].w } else { 0 }}", 0)
-        f.pic(mut sh, 6, on, 8.0, mark, .Preview)
+        f.whole(mut sh, d, at, corner)
     }
 }
 
-/// The facts about a picture, at the right.
+/// Picture `d`, all of it, in the middle of `at`.
+fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64) needs { ui.WindowHost, std.tasks.Tasks } {
+    let (w, h) = f.s.whole_size(d, at.w, at.h)
+    if w < 1.0 || h < 1.0 { return }
+    let u = f.scale
+    let on = box(((at.x + (at.w - w) * 0.5) * u).round() / u, ((at.y + (at.h - h) * 0.5) * u).round() / u, w, h)
+    let mark = std.hash.xxh64("$d ${f.s.docs[d].rev} ${if f.s.docs[d].pic is .Some(q) { q.levels[0].w } else { 0 }}", 0)
+    f.pic(mut sh, 6, on, corner, mark, .Whole(d))
+}
+
+/// The facts about a picture.
 fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
-    if f.w < 720.0 { return }
-    let top = f.top() + 14.0
-    let at = box(f.w - SIDE, top, SIDE - 14.0, f.h - top - f.foot_h() - (if f.bare() { 14.0 } else { 14.0 }))
-    f.fill(at, Fill { tint: th.panel, corner: 12.0, edge: .Some(nz.between(th.panel, th.text, 0.08)) })
-    let y = at.y + 28.0
+    let d = f.s.sheet_or_here()
+    if d >= f.s.docs.len() || f.facts.len() == 0 { return }
+    let w = std.f64.min(384.0, f.w - 40.0)
+    let row = 25.0
+    let n: f64 = 0.0
+    for x in f.facts { if !x.head { n += 1.0 } }
+    let h = std.f64.min(std.f64.max(62.0 + n * row + 14.0, 120.0), f.h - 60.0)
+    let at = box((f.w - w) * 0.5, (f.h - h) * 0.5, w, h)
+    f.shade(0.28)
+    f.zone(box(0.0, 0.0, f.w, f.h), .Go(3))
+    f.board(at)
+    f.zone(at, .Away)
+    let x0 = at.x + 18.0
+    let right = at.x + w - 20.0
+    let y = at.y + 32.0
     let first = true
     for x in f.facts.clone() {
-        if y > at.y + at.h - 16.0 { break }
+        if y > at.y + h - 12.0 { break }
         if x.head {
-            if first {
-                let _ = f.words(sh, at.x + 18.0, y, at.w - 36.0, x.name, 14.0, BOLD, th.strong)
-                y += 26.0
-            } else {
-                f.fill(box(at.x + 18.0, y - 5.0, at.w - 36.0, 1.0), Fill { tint: nz.between(th.panel, th.text, 0.09) })
-                y += 15.0
-                let _ = f.words(sh, at.x + 18.0, y, at.w - 36.0, x.name, 12.0, BOLD, th.strong)
-                y += 24.0
-            }
+            if first { let _ = f.words(sh, x0, y, right - x0 - 40.0, x.name, 14.5, BOLD, th.strong); y += 32.0 }
             first = false
             continue
         }
-        if x.name.is_empty() {
-            let _ = f.words(sh, at.x + 18.0, y, at.w - 36.0, x.value, 12.0, SANS, th.text)
-            y += 22.0
-            continue
-        }
-        let _ = f.words(sh, at.x + 18.0, y, 74.0, x.name, 12.0, SANS, th.muted)
-        // A long value goes on under itself.
-        let rest = x.value.clone()
-        for k in 0..3u64 {
-            if rest.is_empty() || y > at.y + at.h - 16.0 { break }
-            let n = rest.len()
-            if k < 2 { while n > 0 && wide(sh, rest[..n].clone(), 12.0, SANS) > at.w - 112.0 { n = rest.floor_char_boundary(n - 1) } }
-            if n < rest.len() {
-                // Between words, or after a slash, when there is one.
-                let j = n
-                while j > n / 2 && rest.byte(j - 1) != ' ' && rest.byte(j - 1) != '/' { j -= 1 }
-                if j > n / 2 { n = j }
-            }
-            if n == 0 { break }
-            let _ = f.words(sh, at.x + 94.0, y, at.w - 110.0, rest[..n].clone().trim(), 12.0, SANS, th.text)
-            rest = rest[n..].clone()
-            y += if rest.is_empty() { 23.0 } else { 17.0 }
-        }
+        let _ = f.words(sh, x0, y, 76.0, x.name, 11.5, SANS, th.muted)
+        let _ = f.words(sh, x0 + 78.0, y, right - x0 - 78.0, x.value, 11.5, MEDIUM, th.text)
+        y += row
     }
-    f.zone(at, .Away)
+    let _ = f.key(sh, right - key_wide(sh, "i"), at.y + 32.0, "i", th.panel)
 }

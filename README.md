@@ -2,34 +2,43 @@
 
 # noz
 
-A small, quick picture viewer and editor for macOS and Linux. Written entirely in [Blood](https://github.com/anomalyco/blood).
+A small, quick picture viewer and editor for macOS and Linux, with Vim's keys for those who like them and buttons for those who don't. Written entirely in [Blood](https://github.com/anomalyco/blood).
 
-![Three prints open side by side](assets/window.webp)
+![Three prints side by side](assets/window.webp)
 
 ## Install
 
 - **Mac**, Apple silicon, macOS 15: [noz.dmg](https://noz.srlgpta.xyz/noz.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
 - **Linux**, x64 and arm64: unpack `noz-linux-<arch>.tar.gz` from [Releases](https://github.com/saral-gupta7/noz/releases) and start `bin/noz`. It needs a Vulkan driver.
 
-## Use
+## Looking, and editing
 
-| Keys | |
+noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all of it is only a way of looking, and is gone when you close noz. `e` starts to edit, with what you see as the beginning; there you can also crop, draw, write and save. `e` again ends it.
+
+| Looking | |
 |---|---|
 | `h` `l`, `gg` `G` | previous and next, first and last |
-| `Tab`, then `c` | see them all, as tiles or as a list with a preview |
-| `Space` or `⌘K`, `gf` or `⌘O` | find a picture, open another folder |
-| `+` `-` `0`, `z1` | zoom, fit, actual size |
-| `c` | crop, with corners and sides to pull |
-| `v` | choose an area; `Enter` opens it beside the picture |
-| `a`, `e` | fifteen sliders, forty-four filters |
-| `i` `A` `s` `p` | words, arrow, frame, pen |
-| `⌘D` `⇧⌘D`, or `^W v` `^W s` | split; `H J K L` moves between panes |
-| `w` | save, keeping the original, so `u` still brings it back |
-| `W`, `:w name.png` | save a copy |
-| `u` `^R` `.` `qa` `@a` | undo, redo, repeat, macros |
-| `gq` or `⌘.` | nothing but the picture |
+| `+` `-` `0`, `⌘` and scroll | zoom |
+| `r` `f`, `t`, `a` | turn, flip; filters; light and colour |
+| `y` or `⌘C` | copy the picture as it looks |
+| `U`, `gU` | take everything off this one, off all of them |
+| `i` | what the file is |
+| `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
+| `⌘.` | nothing but the picture |
 
-`?` lists the rest. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme paper`.
+| Editing (`e`) | |
+|---|---|
+| `h` `l`, `Enter` | go along the tools, open one |
+| `j` `k`, then `h` `l` | choose a row in a tool, change it |
+| `c` `v` | crop; choose a part to crop, copy, blur or hide |
+| `p` `A` `s` `i` | pen, arrow, frame, words |
+| `w`, `W` | save, keeping the original so that `u` still brings it back; save a copy |
+
+| All pictures (`Tab`) | |
+|---|---|
+| `c`, `/` | a list with the picture beside it; only some names |
+
+`⌘O` opens a folder and `⌘K` finds a picture. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme paper`.
 
 ## Build
 
@@ -43,8 +52,8 @@ blood build nozapp.main -o noz
 
 `scripts/mac.sh` and `scripts/linux.sh` make what is under Releases. On Linux the app has to be built inside Blood's own repository for now; `scripts/linux.sh` does that and says why.
 
-- `core/` is everything that isn't a screen: pictures, edits, marks, splits and the Vim keys
-- `app/` draws it in a window
+- `core/` is everything that isn't a window: pictures, edits, marks, splits and the keys
+- `app/` draws it
 - `web/` is [noz.srlgpta.xyz](https://noz.srlgpta.xyz)
 
 ## Licence

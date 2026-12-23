@@ -1,0 +1,211 @@
+/// The tools there are while editing, and the rows of the one that is open.
+namespace nz
+
+pub struct Tool { pub icon: str, pub key: str, pub name: str, pub does: str, pub gap: bool = false }
+
+/// What can be done to a picture that is only being looked at. None of it touches the file.
+pub const LOOKING: [Tool; 7] = [
+    Tool { icon: "turn", key: "r", name: "Turn", does: "r" }
+    Tool { icon: "flip", key: "f", name: "Flip", does: "f" }
+    Tool { icon: "adjust", key: "a", name: "Light and colour", does: "a", gap: true }
+    Tool { icon: "looks", key: "t", name: "Filters", does: "t" }
+    Tool { icon: "undo", key: "U", name: "Take it all off", does: "U" }
+    Tool { icon: "copy", key: "y", name: "Copy as it looks", does: "y", gap: true }
+    Tool { icon: "pen", key: "e", name: "Edit", does: "e" }
+]
+
+pub const EDITING: [Tool; 13] = [
+    Tool { icon: "crop", key: "c", name: "Crop", does: "c" }
+    Tool { icon: "turn", key: "r", name: "Turn", does: "r" }
+    Tool { icon: "flip", key: "f", name: "Flip", does: "f" }
+    Tool { icon: "adjust", key: "a", name: "Light and colour", does: "a", gap: true }
+    Tool { icon: "looks", key: "t", name: "Filters", does: "t" }
+    Tool { icon: "area", key: "v", name: "Choose a part", does: "v", gap: true }
+    Tool { icon: "pen", key: "p", name: "Pen", does: "p" }
+    Tool { icon: "arrow", key: "A", name: "Arrow", does: "A" }
+    Tool { icon: "frame", key: "s", name: "Frame", does: "s" }
+    Tool { icon: "text", key: "i", name: "Words", does: "i" }
+    Tool { icon: "undo", key: "U", name: "Take it all off", does: "U", gap: true }
+    Tool { icon: "save", key: "w", name: "Save", does: "w" }
+    Tool { icon: "check", key: "e", name: "Done", does: "e" }
+]
+
+/// Which of `EDITING` is open.
+pub fn Session.tool_open(s: Session) -> Option<u64> {
+    let want = match s.mode {
+        .Crop => "c"
+        .Adjust => "a"
+        .Looks => "t"
+        .Area => "v"
+        .Pen => "p"
+        .Shape => if s.shape is .Arrow | .Line { "A" } else { "s" }
+        .Words | .Move => "i"
+        _ => return .None
+    }
+    for i in 0..EDITING.len() { if EDITING[i].does == want { return .Some(i) } }
+    .None
+}
+
+/// The shapes a mark can have, in the order they are offered.
+pub const FORMS: [MarkKind; 6] = [.Arrow, .Line, .Frame, .Ring, .Glow, .Blur]
+pub const FORM_NAMES: [str; 6] = ["Arrow", "Line", "Frame", "Ring", "Marker", "Blur"]
+
+/// What a row in a tool holds.
+@derive(Copy, Eq)
+pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act }
+
+pub struct Row { pub name: str, pub kind: RowKind, pub value: str = "", pub key: u32 = 0 }
+
+fn row(name: str, kind: RowKind, value: str) -> Row { Row { name: name.clone(), kind, value: value.clone() } }
+fn deed(name: str, key: u32) -> Row { Row { name: name.clone(), kind: .Act, value: if key == ENTER { "Enter" } else { std.text.from_scalar(key) }, key } }
+
+/// The rows of the tool that is open. `j` and `k` go through them, `h` and `l` change them.
+pub fn Session.rows(s: Session) -> Vec<Row> {
+    let thick = "${s.heft}"
+    match s.mode {
+        .Pen => [row("Colour", .Tints, ""), row("Thickness", .Amount, thick)]
+        .Shape => [row("Shape", .Forms, ""), row("Colour", .Tints, ""), row("Thickness", .Amount, thick)]
+        .Crop => {
+            let a = s.area()
+            [row("Shape", .Shapes, ""), row("Width", .Amount, "${a.w.round().to_u64()}"), row("Height", .Amount, "${a.h.round().to_u64()}"), deed("Crop", ENTER)]
+        }
+        .Area => if s.chosen { [deed("Crop to it", 'c'), deed("Copy it", 'y'), deed("Blur it", 'b'), deed("Hide it in squares", 'x'), deed("Frame it", 's'), deed("Ring it", 'r'), deed("Highlight it", 'g'), deed("Open it beside", 'o')] } else { [deed("Start in the middle", ' '), deed("All of it", 'a')] }
+        .Words => [row("Colour", .Tints, ""), row("Behind", .Backs, ""), row("Size", .Amount, "${s.tall.round().to_u64()}")]
+        .Move => {
+            let out = [row("Colour", .Tints, ""), row("Size", .Amount, "")]
+            if s.words_look() is .Some(_) { out.push(row("Behind", .Backs, "")); out.push(deed("Write on", 'i')) }
+            out.push(deed("Take it off", 'x'))
+            out
+        }
+        _ => []
+    }
+}
+
+/// Changes row `i` by `by`. A row that does something does it.
+pub fn Session.row_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+    let all = s.rows()
+    if i >= all.len() { return }
+    s.opt_at = i
+    let n = TINTS.len().to_i64()
+    match all[i].kind {
+        .Act => ()
+        .Tints => {
+            let now = s.tint
+            if s.words_look() is .Some((_, ink)) { for t in 0..TINTS.len() { if TINTS[t] == ink { now = t } } }
+            s.set_tint((((now.to_i64() + by) % n + n) % n).to_u64())
+            s.redraft()
+        }
+        .Backs => {
+            let m = BACKS.len().to_i64()
+            let now = if s.words_look() is .Some((b, _)) { b } else { s.back }
+            s.set_back((((now.to_i64() + by) % m + m) % m).to_u64())
+        }
+        .Forms => {
+            let m = FORMS.len().to_i64()
+            let now: i64 = 0
+            for k in 0..FORMS.len() { if FORMS[k] == s.shape { now = k.to_i64() } }
+            s.set_form((((now + by) % m + m) % m).to_u64())
+        }
+        .Shapes => {
+            let m = SHAPES.len().to_i64()
+            s.set_ratio((((s.ratio.to_i64() + by) % m + m) % m).to_u64())
+        }
+        .Amount => match s.mode {
+            .Pen | .Shape => {
+                s.heft = clampi(s.heft + by, 1, 16)
+                s.redraft()
+            }
+            .Crop => {
+                let far = by.to_f64()
+                let none = 0.0
+                let next = if all[i].name == "Width" { sized(s.area(), far, none, s.page(), s.ratio_now()) } else { sized(s.area(), none, far, s.page(), s.ratio_now()) }
+                s.set_area(next)
+            }
+            .Words => {
+                s.tall = clampf(s.tall * 1.06f64.pow(by.to_f64()), 4.0, 4000.0)
+                s.draft_words()
+            }
+            .Move => s.swell(1.06f64.pow(by.to_f64()))
+            _ => ()
+        }
+    }
+    s.rev += 1
+}
+
+/// Draws the next mark as `FORMS[i]`.
+pub fn Session.set_form(mut s: Session, i: u64) {
+    if !(s.mode is .Shape) || i >= FORMS.len() { return }
+    s.shape = FORMS[i]
+    s.redraft()
+    s.rev += 1
+}
+
+/// Makes the mark that is picked up larger or smaller.
+fn Session.swell(mut s: Session, by: f64) {
+    let i = s.here()
+    let p = s.picked
+    if p >= s.docs[i].edit.marks.len() { return }
+    s.docs[i].keep(60 + p)
+    s.docs[i].edit.marks[p].size = s.docs[i].edit.marks[p].size * by
+    let m = s.docs[i].edit.marks[p].set
+    s.docs[i].edit.marks[p].set = Affine { a: m.a * by, b: m.b * by, c: m.c * by, d: m.d * by, ..m }
+}
+
+/// `j` and `k` choose a row, `h` and `l` change it, more with Shift. True when `k` was one of them.
+fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if k.ctrl || k.alt { return false }
+    let n = s.rows().len()
+    if n == 0 { return false }
+    if s.opt_at >= n { s.opt_at = 0 }
+    let much = s.rows()[s.opt_at].kind is .Amount
+    let big = if !much { 1 } else if s.mode is .Crop { 10 * std.num.max(s.room.fine.to_i64(), 1) } else { 4 }
+    let step: i64 = if much && (s.mode is .Crop) { std.num.max((4.0 * s.room.fine / s.lens_here().a).round().to_i64(), 1) } else { 1 }
+    match k.ch {
+        'j' => s.opt_at = (s.opt_at + 1) % n
+        'k' => s.opt_at = (s.opt_at + n - 1) % n
+        'l' => s.row_by(s.opt_at, step * s.n())
+        'h' => s.row_by(s.opt_at, 0 - step * s.n())
+        'L' => s.row_by(s.opt_at, big * step)
+        'J' | 'K' => ()
+        'H' => s.row_by(s.opt_at, 0 - big * step)
+        _ => return false
+    }
+    s.clear()
+    true
+}
+
+/// The key a row that does something stands for, when the choice rests on one.
+fn Session.row_key(s: Session) -> Option<u32> {
+    let all = s.rows()
+    if s.opt_at < all.len() && (all[s.opt_at].kind is .Act) { .Some(all[s.opt_at].key) } else { .None }
+}
+
+// ---------------------------------------------------------------- leaving
+
+pub fn Session.leaving_words(s: Session) -> str {
+    let all = s.unsaved()
+    if all.len() == 1 { "Save the changes to “${s.docs[all[0]].name}”?" } else { "Save the changes to ${all.len()} pictures?" }
+}
+
+fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+    match k.ch {
+        'y' | 's' | ENTER => {
+            s.mode = s.base()
+            for i in s.unsaved() {
+                s.show(i)
+                let ok = s.save()
+                if !ok {
+                    // Whatever is wrong is on the screen, and so is the picture.
+                    s.sheeting = false
+                    s.mode = s.base()
+                    return
+                }
+            }
+            s.quit = true
+        }
+        'n' | 'd' => s.quit = true
+        ESC | 'c' | 'q' => s.mode = s.base()
+        _ => ()
+    }
+    s.clear()
+}

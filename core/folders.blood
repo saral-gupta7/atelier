@@ -14,6 +14,13 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
             "theme" => if theme_at(rest) is .Some(i) { s.theme = i }
             "compact" => s.compact = rest == "1"
             "look" => s.may_look = std.num.parse_u64(rest) ?? 0
+            "fades" => s.fades = rest == "1"
+            "moves" => s.moves = rest == "1"
+            "names" => s.names = rest == "1"
+            "tall" => s.looks_tall = rest == "1"
+            "wheel" => s.wheel_zooms = rest == "1"
+            "letters" => s.letters = rest == "1"
+            "asks" => s.asks_first = rest == "1"
             "welcomed" => s.welcomed = true
             "back" => s.back = std.num.min(std.num.parse_u64(rest) ?? 1, BACKS.len() - 1)
             _ => ()
@@ -24,6 +31,8 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\n"
+    let all: [(str, bool); 7] = [("fades", s.fades), ("moves", s.moves), ("names", s.names), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
+    for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
     for f in s.recent { t = "${t}folder $f\n" }
     let dir = s.store.clone()
@@ -121,8 +130,8 @@ fn Session.in_welcome(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Task
     }
     if s.step_at == 1 {
         match k.ch {
-            'l' | 'j' | RIGHT | DOWN | TAB => { s.theme = (s.theme + 1) % n; return }
-            'h' | 'k' | LEFT | UP | BACK_TAB => { s.theme = (s.theme + n - 1) % n; return }
+            'l' | 'j' | RIGHT | DOWN | TAB => { s.theme = (s.theme % n + 1) % n; return }
+            'h' | 'k' | LEFT | UP | BACK_TAB => { s.theme = (s.theme % n + n - 1) % n; return }
             _ => ()
         }
     }

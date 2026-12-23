@@ -85,29 +85,27 @@ pub fn Splits.size(mut s: Splits, pane: u64, down: bool, by: f64) {
     }
 }
 
-/// Where every pane goes in `r`. `whole` keeps to whole units.
-pub fn Splits.place(s: Splits, r: Box4, gap_x: f64, gap_y: f64, whole: bool) -> Vec<Placed> {
+/// Where every pane goes in `r`.
+pub fn Splits.place(s: Splits, r: Box4, gap: f64) -> Vec<Placed> {
     let out: Vec<Placed> = []
-    put(s, s.root, r, gap_x, gap_y, whole, mut out)
+    put(s, s.root, r, gap, mut out)
     out
 }
 
-priv fn put(s: Splits, i: u64, r: Box4, gx: f64, gy: f64, whole: bool, mut out: Vec<Placed>) {
+priv fn put(s: Splits, i: u64, r: Box4, gap: f64, mut out: Vec<Placed>) {
     let n = s.nodes[i]
     if n.pane is .Some(p) {
         out.push(Placed { pane: p, at: r })
         return
     }
-    let all = if n.down { r.h - gy } else { r.w - gx }
-    let first = all * n.share
-    if whole { first = first.round() }
-    first = clampf(first, 0.0, std.f64.max(all, 0.0))
+    let all = if n.down { r.h - gap } else { r.w - gap }
+    let first = clampf(all * n.share, 0.0, std.f64.max(all, 0.0))
     if n.down {
-        put(s, n.a, Box4 { h: first, ..r }, gx, gy, whole, mut out)
-        put(s, n.b, Box4 { y: r.y + first + gy, h: std.f64.max(all - first, 0.0), ..r }, gx, gy, whole, mut out)
+        put(s, n.a, Box4 { h: first, ..r }, gap, mut out)
+        put(s, n.b, Box4 { y: r.y + first + gap, h: std.f64.max(all - first, 0.0), ..r }, gap, mut out)
     } else {
-        put(s, n.a, Box4 { w: first, ..r }, gx, gy, whole, mut out)
-        put(s, n.b, Box4 { x: r.x + first + gx, w: std.f64.max(all - first, 0.0), ..r }, gx, gy, whole, mut out)
+        put(s, n.a, Box4 { w: first, ..r }, gap, mut out)
+        put(s, n.b, Box4 { x: r.x + first + gap, w: std.f64.max(all - first, 0.0), ..r }, gap, mut out)
     }
 }
 

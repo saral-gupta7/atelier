@@ -1,9 +1,9 @@
-/// The whole of noz between a key going down and a picture being drawn. A window
-/// says how much room there is, hands over keys and clicks, and shows what is asked of it.
+/// The whole of noz between a key going down and a picture being drawn. The window says how much
+/// room there is, hands over keys and clicks, and shows what is asked of it.
 namespace nz
 
 @derive(Copy, Eq)
-pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Rename, Sure, Find, Sheet, Help, Welcome }
+pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Rename, Sure, Find, Sheet, Help, Welcome, Leaving }
 
 /// What the list to choose from has in it.
 @derive(Copy, Eq)
@@ -35,22 +35,22 @@ pub struct Pane {
 /// A row in a list to choose from.
 pub struct Item { pub label: str, pub note: str = "", pub hits: Vec<u64> = [], pub value: str = "", doc: u64 = 0 }
 
-/// The size of a screen, in the units of whoever is drawing.
+/// The room for pictures, in points.
 @derive(Copy, Eq)
 pub struct Room {
-    pub w: f64 = 80.0
-    pub h: f64 = 24.0
-    /// Pixels to a unit.
-    pub px: f64 = 8.0
-    pub py: f64 = 16.0
-    pub gap_x: f64 = 1.0
-    pub gap_y: f64 = 0.0
-    /// The height of the line under each pane when there is more than one.
-    pub foot: f64 = 1.0
-    pub whole: bool = true
-    /// Pixels to a point: how thick things drawn over a picture are.
-    pub fine: f64 = 1.0
+    pub w: f64 = 1200.0
+    pub h: f64 = 800.0
+    /// Pixels to a point.
+    pub fine: f64 = 2.0
+    /// What is left clear round a picture, and between two of them.
+    pub pad: f64 = 10.0
+    pub gap: f64 = 6.0
 }
+
+/// How a picture sits in its pane when all of it shows: the pixels left clear round it, and how far
+/// it may be blown up.
+@derive(Copy)
+struct Snug { pad: f64, most: f64 }
 
 pub struct Session {
     pub docs: Vec<Doc> = []
@@ -106,6 +106,13 @@ pub struct Session {
     pub theme: u64 = 0
     kept_theme: u64 = 0
     pub before: bool = false
+    /// Changes are being made to be kept. Without it, all that is done is only a way of looking.
+    pub editing: bool = false
+    /// Where the choice rests among the tools, and in the rows of the one that is open.
+    pub tool_at: u64 = 0
+    pub opt_at: u64 = 0
+    /// The pictures were beside others before they were edited.
+    was_alone: bool = true
     pub bind: bool = false
     pub help_at: u64 = 0
     /// The sheet is open, whatever is on top of it.
@@ -116,6 +123,14 @@ pub struct Session {
     pub sheet_top: u64 = 0
     /// A list with the picture beside it, in place of tiles.
     pub compact: bool = false
+    /// How noz behaves. Lines in the state file change these.
+    pub fades: bool = true
+    pub moves: bool = true
+    pub names: bool = true
+    pub looks_tall: bool = true
+    pub wheel_zooms: bool = false
+    pub letters: bool = true
+    pub asks_first: bool = true
     /// Only names with this in them.
     pub sift: str = ""
     shelved: Vec<u64> = []
@@ -167,8 +182,6 @@ pub struct Session {
     pub tilde: str = ""
     /// The folder noz was started in.
     pub cwd: str = ""
-    /// There is a window to choose files in.
-    pub windowed: bool = false
 }
 
 // ---------------------------------------------------------------- opening
@@ -220,7 +233,7 @@ pub fn Session.move_to(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.T
     }
     // Work that isn't saved stays.
     let keep: Vec<Option<u64>> = []
-    for i in 0..s.docs.len() { if s.docs[i].changed() || same_file(std.path.parent(s.docs[i].path) ?? "", dir) { keep.push(.Some(i)) } }
+    for i in 0..s.docs.len() { if s.docs[i].unsaved() || same_file(std.path.parent(s.docs[i].path) ?? "", dir) { keep.push(.Some(i)) } }
     s.watched.clear()
     if s.panes.len() == 0 { s.panes.push(Pane {}) }
     s.only()
@@ -270,6 +283,7 @@ fn Session.add(mut s: Session, path: str) -> u64 {
 pub fn Session.show(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
     if doc >= s.docs.len() { return }
     if s.panes.len() == 0 { s.panes.push(Pane {}) }
+    s.stop_editing()
     let p = s.focus
     s.panes[p] = Pane { doc }
     s.clock += 1
@@ -296,32 +310,24 @@ pub fn Session.open_panes(s: Session) -> u64 {
     n
 }
 
-/// Where the panes are, line under each included.
+/// Where the panes are.
 pub fn Session.places(s: Session) -> Vec<Placed> {
     let all = Box4 { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }
-    if s.alone { return [Placed { pane: s.focus, at: all }] }
-    // Framed panes stand clear of the window's own edge.
-    if s.windowed && s.open_panes() > 1 {
-        all.x = 12.0
-        all.w = std.f64.max(all.w - 24.0, 0.0)
-    }
-    s.splits.place(all, s.room.gap_x, s.room.gap_y, s.room.whole)
+    if s.alone || s.open_panes() < 2 { return [Placed { pane: s.focus, at: all }] }
+    let inner = all.grow(0.0 - s.room.pad)
+    s.splits.place(inner, s.room.gap)
 }
 
-/// The part of a pane the picture gets.
-pub fn Session.canvas(s: Session, at: Box4) -> Box4 {
-    if s.open_panes() > 1 && !s.alone { Box4 { h: std.f64.max(at.h - s.room.foot, 0.0), ..at } } else { at }
+/// How pictures sit in their panes.
+fn Session.snug(s: Session) -> Snug {
+    let f = s.room.fine
+    Snug { pad: (if s.open_panes() > 1 && !s.alone { 4.0 } else { s.room.pad }) * f, most: std.f64.max(f, 1.0) }
 }
 
 /// The size of the pane in focus, in pixels.
 pub fn Session.focus_px(s: Session) -> (f64, f64) {
-    for p in s.places() {
-        if p.pane == s.focus {
-            let c = s.canvas(p.at)
-            return (c.w * s.room.px, c.h * s.room.py)
-        }
-    }
-    (s.room.w * s.room.px, s.room.h * s.room.py)
+    for p in s.places() { if p.pane == s.focus { return (p.at.w * s.room.fine, p.at.h * s.room.fine) } }
+    (s.room.w * s.room.fine, s.room.h * s.room.fine)
 }
 
 pub fn Session.doc(s: Session) -> Option<view Doc> {
@@ -337,13 +343,12 @@ fn Session.ready(s: Session) -> bool {
 }
 
 /// Screen pixels to a picture pixel when all of it shows.
-fn fit_zoom(e: Edit, w: f64, h: f64, fine: f64) -> f64 {
-    let pad = 12.0 * fine
-    let k = std.f64.min(std.f64.max(w - pad * 2.0, 8.0) / e.w, std.f64.max(h - pad * 2.0, 8.0) / e.h)
-    std.f64.min(k, std.f64.max(fine, 1.0) * 1.0)
+fn fit_zoom(e: Edit, w: f64, h: f64, q: Snug) -> f64 {
+    let k = std.f64.min(std.f64.max(w - q.pad * 2.0, 8.0) / e.w, std.f64.max(h - q.pad * 2.0, 8.0) / e.h)
+    std.f64.min(k, q.most)
 }
 
-fn lens(p: Pane, e: Edit, w: f64, h: f64, fine: f64) -> Affine {
+fn lens(p: Pane, e: Edit, w: f64, h: f64, fine: Snug) -> Affine {
     let k = if p.zoom > 0.0 { p.zoom } else { fit_zoom(e, w, h, fine) }
     let x = place_axis(e.w * k, w, p.cx)
     let y = place_axis(e.h * k, h, p.cy)
@@ -359,12 +364,7 @@ pub fn Session.zoom_of(s: Session, pane: u64) -> f64 {
     let p = s.panes[pane]
     if p.zoom > 0.0 { return p.zoom }
     if s.docs.len() == 0 { return 1.0 }
-    for q in s.places() {
-        if q.pane == pane {
-            let c = s.canvas(q.at)
-            return fit_zoom(s.docs[p.doc].edit, c.w * s.room.px, c.h * s.room.py, s.room.fine)
-        }
-    }
+    for q in s.places() { if q.pane == pane { return fit_zoom(s.docs[p.doc].edit, q.at.w * s.room.fine, q.at.h * s.room.fine, s.snug()) } }
     1.0
 }
 
@@ -372,7 +372,7 @@ pub fn Session.zoom_of(s: Session, pane: u64) -> f64 {
 pub fn Session.lens_here(s: Session) -> Affine {
     let (w, h) = s.focus_px()
     if s.docs.len() == 0 { return Affine {} }
-    lens(s.panes[s.focus], s.docs[s.here()].edit, w, h, s.room.fine)
+    lens(s.panes[s.focus], s.docs[s.here()].edit, w, h, s.snug())
 }
 
 /// A number that changes when a pane has to be drawn again.
@@ -380,11 +380,9 @@ pub fn Session.stamp(s: Session, pane: u64, w: u64, h: u64) -> u64 {
     let p = s.panes[pane]
     let doc = p.doc
     let mine = pane == s.focus
-    // A window lays the cross and the grips over the picture.
-    let busy = mine && !s.windowed && (s.mode is .Area | .Crop | .Pen | .Shape | .Words | .Move)
     let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].thumb_w} ${if s.docs[doc].pic is .Some(q) { q.levels[0].w } else { 0 }}" } else { "" }
     let look = if mine && s.mode is .Looks { s.look + 1 } else { 0 }
-    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if busy { s.rev } else { 0u64 }}"
+    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }}"
     std.hash.xxh64(t, 0)
 }
 
@@ -394,7 +392,7 @@ pub fn Session.frame(s: Session, pane: u64, w: u64, h: u64) -> Box4 {
     let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
     if p.doc >= s.docs.len() { return Box4 { w: 0.0, h: 0.0, ..all } }
     let e = if s.before { s.docs[p.doc].base } else { s.docs[p.doc].edit }
-    let r = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine).cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h }).meet(all)
+    let r = lens(p, e, w.to_f64(), h.to_f64(), s.snug()).cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h }).meet(all)
     let x = r.x.floor()
     let y = r.y.floor()
     Box4 { x, y, w: (r.x + r.w).ceil() - x, h: (r.y + r.h).ceil() - y }
@@ -417,19 +415,17 @@ pub fn Session.picture(s: Session, pane: u64, w: u64, h: u64, part: Box4) -> ima
     let away = shift(0.0 - part.x, 0.0 - part.y)
     if d.pic is .Some(pic) {
         let mine = pane == s.focus
-        if s.before { return draw(pic, d.base, lens(p, d.base, w.to_f64(), h.to_f64(), s.room.fine).then(away), pw, ph, s.font) }
+        if s.before { return draw(pic, d.base, lens(p, d.base, w.to_f64(), h.to_f64(), s.snug()).then(away), pw, ph, s.font) }
         let e = d.edit.clone()
         if mine && s.mode is .Looks { if !e.wears(LOOKS[s.look].look) { e.looks.push(LOOKS[s.look].look) } }
         if mine { if s.draft is .Some(m) { e.marks.push(m.clone()) } }
-        let v = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine)
-        let out = draw(pic, e, v.then(away), pw, ph, s.font)
-        if mine && !s.windowed { s.over(mut out, e, v.then(away)) }
-        return out
+        let v = lens(p, e, w.to_f64(), h.to_f64(), s.snug())
+        return draw(pic, e, v.then(away), pw, ph, s.font)
     }
     // Until it has been read, the small one stands in.
     if d.thumb is .Some(t) {
         let e = d.edit
-        let v = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine)
+        let v = lens(p, e, w.to_f64(), h.to_f64(), s.snug())
         let k = std.f64.max(e.w / t.w.to_f64(), e.h / t.h.to_f64())
         let place = Affine { a: k, d: k, e: (e.w - t.w.to_f64() * k) * 0.5, f: (e.h - t.h.to_f64() * k) * 0.5 }
         let q = Pic.of(t.clone())
@@ -447,99 +443,6 @@ pub fn Session.caret(s: Session) -> Option<(P2, P2)> {
     let y = row.to_f64() * LINE
     let t = m.set.then(e.place).then(s.lens_here())
     .Some((t.at(p2(x, y - 0.82)), t.at(p2(x, y + 0.20))))
-}
-
-/// What is drawn over a picture while it is worked on: the cross, the chosen area, the caret.
-fn Session.over(s: Session, mut out: image.Image, e: Edit, v: Affine) needs { std.tasks.Tasks } {
-    let w = out.w.to_u64()
-    let h = out.h.to_u64()
-    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
-    let u = s.room.fine
-    let tone = THEMES[s.theme].accent
-    match s.mode {
-        .Area | .Crop => {
-            let page = v.cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
-            if !s.chosen {
-                let m = Mask.over(all, w, h)
-                m.invert()
-                ink(mut out, m, 0x000000, 0.5, page)
-                return
-            }
-            let a = v.cover(s.area())
-            let m = Mask.over(all, w, h)
-            let es: Vec<Edge> = []
-            round_edges(a, 0.0, mut es)
-            m.fill(es)
-            m.invert()
-            ink(mut out, m, 0x000000, 0.55, page)
-            hoop(mut out, a, 0.0, 0.5 * u, 0xffffff, 0.95)
-            if s.mode is .Crop { for i in 1..3u64 {
-                let t = i.to_f64() / 3.0
-                bar(mut out, p2(a.x + a.w * t, a.y), p2(a.x + a.w * t, a.y + a.h), 0.35 * u, 0xffffff, 0.25)
-                bar(mut out, p2(a.x, a.y + a.h * t), p2(a.x + a.w, a.y + a.h * t), 0.35 * u, 0xffffff, 0.25)
-            } }
-            let c = std.f64.min(14.0 * u, std.f64.min(a.w, a.h) * 0.3)
-            for i in 0..4u64 {
-                let x = if i == 0 || i == 3 { a.x } else { a.x + a.w }
-                let y = if i < 2 { a.y } else { a.y + a.h }
-                let dx = if i == 0 || i == 3 { c } else { 0.0 - c }
-                let dy = if i < 2 { c } else { 0.0 - c }
-                bar(mut out, p2(x, y), p2(x + dx, y), 1.4 * u, 0xffffff, 1.0)
-                bar(mut out, p2(x, y), p2(x, y + dy), 1.4 * u, 0xffffff, 1.0)
-            }
-            let half = c * 0.6
-            for t in [0.0f64, 1.0] {
-                bar(mut out, p2(a.x + a.w * 0.5 - half, a.y + a.h * t), p2(a.x + a.w * 0.5 + half, a.y + a.h * t), 1.4 * u, 0xffffff, 1.0)
-                bar(mut out, p2(a.x + a.w * t, a.y + a.h * 0.5 - half), p2(a.x + a.w * t, a.y + a.h * 0.5 + half), 1.4 * u, 0xffffff, 1.0)
-            }
-        }
-        .Pen | .Shape => {
-            let c = v.at(s.cur)
-            let t = TINTS[s.tint]
-            let r = std.f64.max(s.nib() * v.scale(), 1.5 * u)
-            hoop(mut out, Box4 { x: c.x - r, y: c.y - r, w: r * 2.0, h: r * 2.0 }, r, 1.6 * u, 0x000000, 0.45)
-            hoop(mut out, Box4 { x: c.x - r, y: c.y - r, w: r * 2.0, h: r * 2.0 }, r, 0.9 * u, 0xffffff, 1.0)
-            for i in 0..4u64 {
-                let q = i.to_f64() * std.f64.HALF_PI
-                let a = p2(c.x + q.cos() * (r + 4.0 * u), c.y + q.sin() * (r + 4.0 * u))
-                let b = p2(c.x + q.cos() * (r + 11.0 * u), c.y + q.sin() * (r + 11.0 * u))
-                bar(mut out, a, b, 1.7 * u, 0x000000, 0.45)
-                bar(mut out, a, b, 0.9 * u, if s.held { t } else { 0xffffff }, 1.0)
-            }
-        }
-        .Words => if s.caret() is .Some((a, b)) {
-            let back = s.lens_here().back()
-            bar(mut out, v.at(back.at(a)), v.at(back.at(b)), 0.9 * u, tone, 1.0)
-        }
-        .Move => if s.picked < e.marks.len() {
-            let a = v.cover(mark_box(e.marks[s.picked], e, s.font))
-            hoop(mut out, a, 0.0, 1.2 * u, 0x000000, 0.3)
-            hoop(mut out, a, 0.0, 0.5 * u, tone, 1.0)
-            for g in grips_of(e.marks[s.picked], e) {
-                let q = grip_at(a, g)
-                spot(mut out, q.x, q.y, 3.6 * u, tone, all)
-                spot(mut out, q.x, q.y, 2.6 * u, 0xffffff, all)
-            }
-        }
-        _ => ()
-    }
-}
-
-fn bar(mut out: image.Image, a: P2, b: P2, r: f64, tint: u32, strength: f64) {
-    let all = Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() }
-    let m = Mask.over(box_of(a, b).grow(r + 1.0), out.w.to_u64(), out.h.to_u64())
-    m.line(a, b, r)
-    ink(mut out, m, tint, strength, all)
-}
-
-/// An outline with round corners.
-pub fn hoop(mut out: image.Image, b: Box4, corner: f64, r: f64, tint: u32, strength: f64) {
-    let all = Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() }
-    let m = Mask.over(b.grow(r + 1.0), out.w.to_u64(), out.h.to_u64())
-    let es: Vec<Edge> = []
-    round_edges(b, corner, mut es)
-    for e in es { m.line(e.a, e.b, r) }
-    ink(mut out, m, tint, strength, all)
 }
 
 /// The room a mark takes on the page.
@@ -741,6 +644,8 @@ fn Session.set_zoom(mut s: Session, k: f64) {
 // ---------------------------------------------------------------- panes
 
 pub fn Session.cut(mut s: Session, down: bool) {
+    // Splits are for looking.
+    s.stop_editing()
     if s.docs.len() == 0 || s.panes.len() == 0 { return }
     if s.open_panes() >= 9 {
         s.warn("Nine is as many as fit")
@@ -764,6 +669,7 @@ pub fn Session.cut(mut s: Session, down: bool) {
 }
 
 pub fn Session.close_pane(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.stop_editing()
     let me = s.focus
     if s.open_panes() > 1 {
         let d = s.panes[me].doc
@@ -787,33 +693,40 @@ pub fn Session.close_pane(mut s: Session, force: bool) needs { std.sys.Fs, std.t
 }
 
 fn Session.beside(s: Session) -> u64 {
-    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }, 0.0, 0.0, false)
+    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }, 0.0)
     let ways: [Way; 4] = [.Left, .Up, .Right, .Down]
     for w in ways { if neighbour(all, s.focus, w) is .Some(p) { return p } }
     for p in all { if p.pane != s.focus { return p.pane } }
     s.focus
 }
 
-fn Session.leave(mut s: Session, force: bool) {
-    if !force {
-        for i in 0..s.docs.len() {
-            if s.docs[i].changed() {
-                let n = s.docs[i].name.clone()
-                s.warn("$n has changes. w saves them, :q! lets them go")
-                return
-            }
-        }
+/// Leaves, once nothing would be lost, or somebody said that it may be.
+pub fn Session.leave(mut s: Session, force: bool) {
+    if !force && s.asks_first && s.unsaved().len() > 0 {
+        s.draft = .None
+        s.held = false
+        s.mode = .Leaving
+        s.rev += 1
+        return
     }
     s.quit = true
 }
 
+/// The pictures with work in them that isn't in a file yet.
+pub fn Session.unsaved(s: Session) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.docs.len() { if s.docs[i].unsaved() { out.push(i) } }
+    out
+}
+
 pub fn Session.go(mut s: Session, w: Way) {
-    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }, 0.0, 0.0, false)
+    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }, 0.0)
     if neighbour(all, s.focus, w) is .Some(p) { s.look_at(p) }
 }
 
 pub fn Session.look_at(mut s: Session, pane: u64) {
     if s.focus == pane { return }
+    s.stop_editing()
     s.focus = pane
     s.sheeting = false
     s.mode = s.base()
@@ -823,7 +736,7 @@ pub fn Session.look_at(mut s: Session, pane: u64) {
 }
 
 fn Session.cycle(mut s: Session, by: i64) {
-    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }, 0.0, 0.0, false)
+    let all = s.splits.place(Box4 { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }, 0.0)
     let n = all.len().to_i64()
     for i in 0..all.len() {
         if all[i].pane == s.focus {
@@ -834,6 +747,7 @@ fn Session.cycle(mut s: Session, by: i64) {
 }
 
 fn Session.only(mut s: Session) {
+    s.stop_editing()
     let me = s.focus
     for i in 0..s.panes.len() { if i != me { s.panes[i].open = false } }
     s.splits = Splits.new(me)
@@ -857,3 +771,80 @@ pub fn Session.split_open(mut s: Session, down: bool) {
 
 /// What is under everything that opens and closes on top.
 fn Session.base(s: Session) -> Mode { if s.sheeting || s.panes.len() > 0 && s.panes[s.focus].pick { .Sheet } else { .Normal } }
+
+// ---------------------------------------------------------------- looking, and editing
+
+/// Starts to edit the picture in focus, as it looks now, or stops.
+pub fn Session.toggle_edit(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.mode is .Words { return }
+    if s.editing {
+        s.stop_editing()
+        s.say(if s.docs[s.here()].unsaved() { "Done editing. It isn’t saved yet" } else { "Done editing" })
+        return
+    }
+    if s.sheeted() || !(s.mode is .Normal | .Adjust | .Looks) {
+        s.say("Open a picture first, then e")
+        return
+    }
+    if !s.need() { return }
+    s.editing = true
+    s.docs[s.here()].live = true
+    s.docs[s.here()].tag = 0
+    s.was_alone = s.alone || s.open_panes() < 2
+    // One picture at a time, whatever is beside it.
+    if s.open_panes() > 1 { s.alone = true }
+    s.hush = false
+    s.before = false
+    s.info = false
+    s.rev += 1
+}
+
+/// Back to looking. What was done stays on the picture.
+pub fn Session.stop_editing(mut s: Session) {
+    if !s.editing { return }
+    s.editing = false
+    if s.mode is .Words && s.line.text.trim().is_empty() { s.draft = .None }
+    if s.held || s.mode is .Words { s.settle_draft() }
+    s.line = Line {}
+    for i in 0..s.docs.len() { s.docs[i].live = false }
+    if !s.was_alone { s.alone = false }
+    if s.mode is .Area | .Crop | .Pen | .Shape | .Words | .Move | .Adjust | .Looks { s.mode = s.base() }
+    s.rev += 1
+}
+
+/// Whether changes can be made now, and how to get there when they can't.
+fn Session.may_edit(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if !s.need() { return false }
+    if s.editing { return true }
+    s.say("Press e to edit first")
+    false
+}
+
+/// Takes everything off a picture, as one step that can be undone. False when there was nothing.
+fn Session.strip(mut s: Session, i: u64) -> bool {
+    if s.docs[i].made || !s.docs[i].known() || s.docs[i].edit.same(s.docs[i].base) { return false }
+    s.docs[i].keep(0)
+    s.docs[i].edit = s.docs[i].base.clone()
+    true
+}
+
+/// Takes everything off the picture that is open, or off those chosen in the sheet.
+pub fn Session.strip_these(mut s: Session) {
+    if s.docs.len() == 0 { return }
+    let all: Vec<u64> = if s.sheeted() { s.meant_ones() } else { [s.here()] }
+    let n: u64 = 0
+    for i in all { if s.strip(i) { n += 1 } }
+    s.after_strip(n)
+}
+
+/// Takes everything off every picture.
+pub fn Session.strip_all(mut s: Session) {
+    let n: u64 = 0
+    for i in 0..s.docs.len() { if s.strip(i) { n += 1 } }
+    s.after_strip(n)
+}
+
+fn Session.after_strip(mut s: Session, n: u64) {
+    if n > 0 && !s.sheeted() { s.set_zoom(0.0) }
+    s.say(if n == 0 { "There was nothing to take off" } else if n == 1 { "As it was. u brings the changes back" } else { "Took the changes off $n pictures" })
+}

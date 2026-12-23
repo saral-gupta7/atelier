@@ -3,7 +3,7 @@ namespace nz
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 48] = [
+pub const VERBS: [Verb; 49] = [
     Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
     Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
@@ -45,7 +45,8 @@ pub const VERBS: [Verb; 48] = [
     Verb { name: "info", args: "", note: "The facts about it" }
     Verb { name: "undo", args: "", note: "One step back" }
     Verb { name: "redo", args: "", note: "One step on" }
-    Verb { name: "reset", args: "", note: "As it was when it was opened" }
+    Verb { name: "reset", args: "[all]", note: "Take everything off this picture, or all of them" }
+    Verb { name: "editing", args: "", note: "Start to edit, or stop" }
     Verb { name: "theme", args: "[name]", note: "Change the colours" }
     Verb { name: "set", args: "scrollbind", note: "Move every pane together" }
     Verb { name: "hush", args: "", note: "Nothing but the picture" }
@@ -54,49 +55,50 @@ pub const VERBS: [Verb; 48] = [
     Verb { name: "help", args: "", note: "Every key" }
 ]
 
-/// Things to do, by name. Those that start with `:` are commands, the rest are keys.
+/// Things to do, by name. Those that start with `:` are commands, the rest are keys, and `!` starts
+/// to edit first.
 pub struct Action { pub name: str, pub keys: str, does: str }
 
 pub const ACTIONS: [Action; 41] = [
-    Action { name: "Open a folder", keys: "gf", does: ":folder" }
-    Action { name: "Find a picture", keys: "Space", does: ":find" }
+    Action { name: "Open a folder", keys: "⌘O", does: ":folder" }
+    Action { name: "Find a picture", keys: "⌘K", does: ":find" }
     Action { name: "All pictures", keys: "Tab", does: ":sheet" }
+    Action { name: "Edit this picture", keys: "e", does: ":editing" }
+    Action { name: "Theme", keys: ":theme", does: ":theme" }
     Action { name: "Save", keys: "w", does: ":w" }
-    Action { name: "Save a copy", keys: "W", does: "W" }
+    Action { name: "Save a copy", keys: "W", does: ":saveas" }
     Action { name: "Undo", keys: "u", does: ":undo" }
     Action { name: "Redo", keys: "^R", does: ":redo" }
-    Action { name: "Back to the start", keys: ":reset", does: ":reset" }
-    Action { name: "Crop", keys: "c", does: "c" }
-    Action { name: "Choose an area", keys: "v", does: "v" }
+    Action { name: "Take everything off this picture", keys: "U", does: ":reset" }
+    Action { name: "Take everything off every picture", keys: "gU", does: ":reset all" }
     Action { name: "Adjust light and colour", keys: "a", does: "a" }
-    Action { name: "Filters", keys: "e", does: "e" }
+    Action { name: "Filters", keys: "t", does: "t" }
     Action { name: "Turn right", keys: "r", does: "r" }
     Action { name: "Turn left", keys: "R", does: "R" }
     Action { name: "Flip side to side", keys: "f", does: "f" }
     Action { name: "Flip top to bottom", keys: "F", does: "F" }
-    Action { name: "Draw with the pen", keys: "p", does: "p" }
-    Action { name: "Draw an arrow", keys: "A", does: "A" }
-    Action { name: "Draw a frame", keys: "s", does: "s" }
-    Action { name: "Draw a ring", keys: "s o", does: "so" }
-    Action { name: "Highlight", keys: "s g", does: "sg" }
-    Action { name: "Blur a part", keys: "s b", does: "sb" }
-    Action { name: "Write on it", keys: "i", does: "i" }
-    Action { name: "Pick up a mark", keys: "m", does: "m" }
-    Action { name: "Copy the picture", keys: "y", does: ":copy" }
-    Action { name: "Copy its path", keys: ":path", does: ":path" }
+    Action { name: "Crop", keys: "e c", does: "!c" }
+    Action { name: "Choose a part", keys: "e v", does: "!v" }
+    Action { name: "Draw with the pen", keys: "e p", does: "!p" }
+    Action { name: "Draw an arrow", keys: "e A", does: "!A" }
+    Action { name: "Draw a frame", keys: "e s", does: "!s" }
+    Action { name: "Write on it", keys: "e i", does: "!i" }
+    Action { name: "Pick up a mark", keys: "e m", does: "!m" }
+    Action { name: "Copy the picture as it looks", keys: "y", does: ":copy" }
+    Action { name: "Copy its path", keys: "Y", does: ":path" }
     Action { name: "Rename the file", keys: ":rename", does: ":rename" }
     Action { name: "Move it to the bin", keys: ":trash", does: ":trash" }
-    Action { name: "Show it in its folder", keys: ":reveal", does: ":reveal" }
-    Action { name: "The facts about it", keys: "I", does: ":info" }
-    Action { name: "Split to the right", keys: "^W v", does: ":pick" }
-    Action { name: "Split below", keys: "^W s", does: ":pick below" }
-    Action { name: "Close this pane", keys: "^W q", does: ":q" }
-    Action { name: "Only this pane", keys: "^W o", does: ":only" }
+    Action { name: "Show it in its folder", keys: "⇧⌘R", does: ":reveal" }
+    Action { name: "The facts about it", keys: "i", does: ":info" }
+    Action { name: "Split to the right", keys: "⌘D", does: ":pick" }
+    Action { name: "Split below", keys: "⇧⌘D", does: ":pick below" }
+    Action { name: "Close this split", keys: "⌘W", does: ":q" }
+    Action { name: "Only this picture", keys: "^W o", does: ":only" }
     Action { name: "Actual size", keys: "z1", does: "z1" }
     Action { name: "Fit the window", keys: "0", does: "0" }
     Action { name: "Before and after", keys: "\\", does: "\\" }
-    Action { name: "Nothing but the picture", keys: "gq", does: ":hush" }
-    Action { name: "Theme", keys: ":theme", does: ":theme" }
+    Action { name: "Nothing but the picture", keys: "⌘.", does: ":hush" }
+    Action { name: "Choose files in the system’s window", keys: "⇧⌘O", does: ":browse" }
     Action { name: "The first steps, again", keys: ":welcome", does: ":welcome" }
     Action { name: "Every key", keys: "?", does: ":help" }
 ]
@@ -235,7 +237,7 @@ fn Session.offers(s: Session, text: str) -> Vec<Item> needs { std.sys.Fs } {
     let gap = text.find(" ")  ?? text.len()
     if gap == text.len() {
         for v in VERBS {
-            if v.name.starts_with(text) && (s.windowed || v.name != "browse") {
+            if v.name.starts_with(text) {
                 let more = if v.args.is_empty() { v.name.clone() } else { "${v.name} ${v.args}" }
                 out.push(Item { label: more, note: v.note.clone(), value: v.name.clone() })
             }
@@ -401,7 +403,9 @@ fn Session.do_action(mut s: Session, does: str) needs { std.sys.Fs, std.tasks.Ta
     }
     // These keys are for one picture.
     if s.sheeted() { s.open_choice() }
-    for i in 0..does.len() { s.press(key(does.byte(i).to_u32())) }
+    let from: u64 = if does.starts_with("!") { 1 } else { 0 }
+    if from == 1 && !s.editing { s.toggle_edit() }
+    for i in from..does.len() { s.press(key(does.byte(i).to_u32())) }
 }
 
 /// Runs a `:` command.
@@ -419,16 +423,16 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
     let force = word.ends_with("!")
     let verb: str = if force { word[..word.len() - 1].clone() } else { word.clone() }
     if s.docs.len() == 0 {
-        let free = match verb { "q" | "quit" | "close" | "clo" | "qa" | "qall" | "wq" | "x" | "e" | "edit" | "o" | "open" | "folder" | "cd" | "hush" | "quiet" | "zen" | "welcome" | "theme" | "colorscheme" | "colo" | "set" | "h" | "help" => true, _ => false }
+        let free = match verb { "q" | "quit" | "close" | "clo" | "qa" | "qall" | "wq" | "x" | "e" | "edit" | "o" | "open" | "folder" | "cd" | "hush" | "quiet" | "zen" | "welcome" | "theme" | "colorscheme" | "colo" | "browse" | "set" | "h" | "help" => true, _ => false }
         if !free {
             let _ = s.need()
             return
         }
     }
     match verb {
-        "w" | "write" => if s.need() { let _ = if arg.is_empty() { s.save() } else { s.write(arg, force) } }
-        "sav" | "saveas" => if s.need() { if arg.is_empty() { s.ask_name() } else { let _ = s.write(arg, force) } }
-        "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].changed() && arg.is_empty() || (if arg.is_empty() { s.save() } else { s.write(arg, force) }) { s.close_pane(true) }
+        "w" | "write" => if s.may_edit() { let _ = if arg.is_empty() { s.save() } else { s.write(arg, force) } }
+        "sav" | "saveas" => if s.may_edit() { if arg.is_empty() { s.ask_name() } else { let _ = s.write(arg, force) } }
+        "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].unsaved() && arg.is_empty() || (if arg.is_empty() { s.save() } else { s.write(arg, force) }) { s.close_pane(true) }
         "q" | "quit" | "close" | "clo" => s.close_pane(force)
         "qa" | "qall" => s.leave(force)
         "e" | "edit" | "o" | "open" => if arg.is_empty() { s.reload(force) } else { s.open([s.meant(arg)]) }
@@ -442,7 +446,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "folder" | "cd" => if arg.is_empty() { s.ask_folder() } else { s.move_to(s.expand(arg)) }
         "find" => s.find_picture()
         "rename" | "mv" => if s.docs.len() > 0 { if arg.is_empty() { s.ask_rename() } else { s.rename(arg) } }
-        "trash" | "rm" | "delete" => if s.docs.len() > 0 { s.mode = .Sure }
+        "trash" | "rm" | "delete" => if s.docs.len() > 0 { s.stop_editing(); s.mode = .Sure }
         "reveal" => if s.docs.len() > 0 { s.asks.push(.Reveal(s.docs[s.sheet_or_here()].path.clone())) }
         "hush" | "quiet" | "zen" => s.hush = !s.hush
         "welcome" => s.greet()
@@ -471,8 +475,8 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "brightness" | "bright" => s.set_slide(LIGHT, arg, 0)
         "color" | "saturation" => s.set_slide(COLOUR, arg, 0)
         "warm" | "temperature" => s.set_slide(WARMTH, arg, 0)
-        "crop" => if s.need() { if arg.is_empty() { s.start_crop() } else { s.crop_to(arg) } }
-        "text" => if s.need() {
+        "crop" => if s.may_edit() { if arg.is_empty() { s.start_crop() } else { s.crop_to(arg) } }
+        "text" => if s.may_edit() {
             s.aim()
             if arg.is_empty() { s.start_words() } else {
                 let tall = s.letter()
@@ -482,10 +486,10 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
                 s.put(move m)
             }
         }
-        "pen" | "draw" => if s.need() { s.tool(.Pen, .Pen) }
-        "arrow" => if s.need() { s.tool(.Shape, .Arrow) }
-        "box" | "frame" => if s.need() { s.tool(.Shape, .Frame) }
-        "ring" | "circle" => if s.need() { s.tool(.Shape, .Ring) }
+        "pen" | "draw" => if s.may_edit() { s.tool(.Pen, .Pen) }
+        "arrow" => if s.may_edit() { s.tool(.Shape, .Arrow) }
+        "box" | "frame" => if s.may_edit() { s.tool(.Shape, .Frame) }
+        "ring" | "circle" => if s.may_edit() { s.tool(.Shape, .Ring) }
         "zoom" => match arg {
             "" | "fit" => s.set_zoom(0.0)
             "fill" => {
@@ -494,18 +498,13 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
             }
             _ => if whole(arg.trim_matches("%")) is .Some(n) { if n > 0 { s.set_zoom(n.to_f64() / 100.0) } }
         }
-        "copy" | "y" | "yank" => if s.need() { s.yank() }
+        "copy" | "y" | "yank" => s.yank()
         "path" => if s.docs.len() > 0 { s.asks.push(.CopyText(s.docs[s.sheet_or_here()].path.clone())) }
         "info" | "f" | "file" => s.show_info()
         "undo" | "u" => s.undo(1)
         "redo" | "red" => s.redo(1)
-        "reset" => if s.need() {
-            let i = s.here()
-            s.docs[i].keep(0)
-            s.docs[i].edit = s.docs[i].base.clone()
-            s.set_zoom(0.0)
-            s.say("Back to how it was")
-        }
+        "reset" => if arg == "all" { s.strip_all() } else { s.strip_these() }
+        "editing" => s.toggle_edit()
         "theme" | "colorscheme" | "colo" => if arg.is_empty() { s.ask_theme() } else if theme_at(arg) is .Some(i) { s.theme = i; s.keep_state() } else { s.warn("There is no theme called “$arg”") }
         "set" => match arg {
             "scrollbind" | "scb" => {
@@ -515,13 +514,13 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
             "noscrollbind" | "noscb" => s.bind = false
             _ => s.warn("noz only knows scrollbind and noscrollbind")
         }
-        "browse" => if s.windowed { s.asks.push(.Pick) } else { s.warn("That needs the app. :e opens a file or a folder here") }
+        "browse" => s.asks.push(.Pick)
         "h" | "help" => {
             s.mode = .Help
             s.help_at = 0
         }
         "noh" | "nohl" | "nohlsearch" => s.seek = ""
-        "marks" => s.normal(key('m'))
+        "marks" => if s.may_edit() { s.normal(key('m')) }
         _ => {
             for i in 0..SLIDERS.len() { if SLIDERS[i].name.lower() == verb { s.set_slide(i, arg, if i == BLUR { 10 } else { SLIDERS[i].rest }); return } }
             s.warn("There is no :$verb. Tab shows what there is")
@@ -534,7 +533,7 @@ fn whole(t: str) -> Option<i64> { (try std.num.parse_i64(t.trim())).ok() }
 fn Session.reload(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.docs.len() == 0 { return }
     let i = s.here()
-    if s.docs[i].changed() && !force {
+    if s.docs[i].unsaved() && !force {
         s.warn("This has changes that aren’t saved. :e! lets them go")
         return
     }

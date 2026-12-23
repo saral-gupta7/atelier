@@ -1,0 +1,37 @@
+/// The few things a Mac does that the window kit has no word for: the three round buttons.
+/// Elsewhere all of it does nothing.
+namespace nozapp
+
+/// Objects and names of methods travel as plain numbers; 0 is nothing, and asking nothing is harmless.
+pub extern service Cocoa {
+    fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
+    fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
+    fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
+    fn ask_at(o: u64, m: u64, i: u64) -> u64 = "objc_msgSend";
+}
+
+/// What is held on to between frames.
+pub struct Mac { window: u64 = 0, buttons: bool = true }
+
+pub fn on_mac() -> bool { std.os.target_os() == 1 }
+
+/// Finds the window.
+pub fn Mac.meet(mut m: Mac) needs { Cocoa } {
+    if std.os.target_os() == 1 {
+        if m.window != 0 { return }
+        let app = Cocoa.ask(Cocoa.kind(c"NSApplication"), Cocoa.name(c"sharedApplication"))
+        let all = Cocoa.ask(app, Cocoa.name(c"windows"))
+        if Cocoa.ask(all, Cocoa.name(c"count")) == 0 { return }
+        m.window = Cocoa.ask_at(all, Cocoa.name(c"objectAtIndex:"), 0)
+    }
+}
+
+/// Shows or hides the three round buttons.
+pub fn Mac.show_buttons(mut m: Mac, on: bool) needs { Cocoa } {
+    if std.os.target_os() == 1 {
+        if m.window == 0 || m.buttons == on { return }
+        m.buttons = on
+        for i in 0..3u64 { let _ = Cocoa.ask_at(Cocoa.ask_at(m.window, Cocoa.name(c"standardWindowButton:"), i), Cocoa.name(c"setHidden:"), if on { 0 } else { 1 }) }
+    }
+}
+

@@ -41,7 +41,7 @@ priv fn linux_bin(p: str, tilde: str) -> bool needs { std.sys.Fs, std.sys.Clock 
 /// Shows a file in its folder.
 pub fn reveal(p: str) -> bool needs { std.sys.Process } { if std.os.target_os() == 1 { ran(["open", "-R", p.clone()]) } else { ran(["xdg-open", std.path.parent(p) ?? "."]) } }
 
-fn ran(line: Vec<str>) -> bool needs { std.sys.Process } {
+pub fn ran(line: Vec<str>) -> bool needs { std.sys.Process } {
     let c = std.sys.command(line[0])
     for i in 1..line.len() { std.sys.arg(mut c, line[i]) }
     c.timeout_ns = 8_000_000_000

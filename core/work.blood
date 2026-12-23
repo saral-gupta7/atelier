@@ -174,22 +174,22 @@ pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
     if !whole_sheet && s.docs.len() > 0 {
         for p in s.places() {
             if !s.panes[p.pane].pick {
-                let c = s.canvas(p.at)
-                if s.want_pic(s.panes[p.pane].doc, .Some(p.pane), (c.w * s.room.px).ceil().to_u64(), (c.h * s.room.py).ceil().to_u64()) is .Some(j) { return .Some(move j) }
+                if s.want_pic(s.panes[p.pane].doc, s.panes[p.pane].zoom, true, (p.at.w * s.room.fine).ceil().to_u64(), (p.at.h * s.room.fine).ceil().to_u64()) is .Some(j) { return .Some(move j) }
             }
         }
     }
-    if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, .None, (at.w * s.room.px).ceil().to_u64(), (at.h * s.room.py).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+    if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, 0.0, true, (at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+    // The facts have the picture beside them.
     // Small ones, those in view before those to come.
     if sheet && !s.compact {
         let ts = s.tiles()
-        for t in ts { if s.want_thumb(t.doc, (t.at.w * s.room.px).round().to_u64(), (t.at.h * s.room.py).round().to_u64()) is .Some(j) { return .Some(move j) } }
+        for t in ts { if s.want_thumb(t.doc, (t.at.w * s.room.fine).round().to_u64(), (t.at.h * s.room.fine).round().to_u64()) is .Some(j) { return .Some(move j) } }
         if ts.len() > 0 {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
-                if s.want_thumb(all[i], (ts[0].at.w * s.room.px).round().to_u64(), (ts[0].at.h * s.room.py).round().to_u64()) is .Some(j) { return .Some(move j) }
+                if s.want_thumb(all[i], (ts[0].at.w * s.room.fine).round().to_u64(), (ts[0].at.h * s.room.fine).round().to_u64()) is .Some(j) { return .Some(move j) }
             }
         }
     }
@@ -197,18 +197,18 @@ pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
         if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, (320.0 * s.room.fine).to_u64(), (320.0 * s.room.fine).to_u64()) is .Some(j) { return .Some(move j) } }
         return .None
     }
-    if s.mode is .Find && s.list is .Folders && s.windowed {
+    if s.mode is .Find && s.list is .Folders {
         let at = s.item ?? 0
-        let from = if at > 8 { at - 8 } else { 0 }
-        for i in from..std.num.min(from + 18, s.items.len()) { if s.want_cover(s.items[i].value) is .Some(j) { return .Some(move j) } }
+        let from = if at > 16 { at - 16 } else { 0 }
+        for i in from..std.num.min(from + 36, s.items.len()) { if s.want_cover(s.items[i].value) is .Some(j) { return .Some(move j) } }
         return .None
     }
     // Then the ones a key away, one at a time.
     if !sheet && s.at_ease && s.panes.len() > 0 {
         let (w, h) = s.focus_px()
         let me = s.here()
-        if me + 1 < s.docs.len() { if s.want_pic(me + 1, .None, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
-        if me > 0 { if s.want_pic(me - 1, .None, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+        if me + 1 < s.docs.len() { if s.want_pic(me + 1, 0.0, false, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+        if me > 0 { if s.want_pic(me - 1, 0.0, false, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
     }
     .None
 }
@@ -231,8 +231,7 @@ fn Session.want_cover(mut s: Session, path: str) -> Option<Job> {
     for c in s.covers { if c.path == path { return .None } }
     if s.covers.len() >= 120 { let _ = s.covers.try_remove(0) }
     s.covers.push(Cover { path: path.clone() })
-    let n = (36.0 * s.room.fine).ceil().to_u64()
-    .Some(Job { kind: .Cover, path: path.clone(), source: path.clone(), w: n, h: n })
+    .Some(Job { kind: .Cover, path: path.clone(), source: path.clone(), w: (176.0 * s.room.fine).ceil().to_u64(), h: (116.0 * s.room.fine).ceil().to_u64() })
 }
 
 fn Session.job(s: Session, doc: u64, kind: JobKind, w: u64, h: u64, k: f64) -> Job {
@@ -240,17 +239,16 @@ fn Session.job(s: Session, doc: u64, kind: JobKind, w: u64, h: u64, k: f64) -> J
 }
 
 /// Asks for a picture that isn't here, or isn't sharp enough where it is shown.
-fn Session.want_pic(mut s: Session, doc: u64, pane: Option<u64>, w: u64, h: u64) -> Option<Job> {
+fn Session.want_pic(mut s: Session, doc: u64, zoom: f64, sharp: bool, w: u64, h: u64) -> Option<Job> {
     if doc >= s.docs.len() || w == 0 || h == 0 { return .None }
     if s.docs[doc].asked || s.docs[doc].made { return .None }
     let ask: Option<(JobKind, f64)> = .None
     if s.docs[doc].pic is .Some(p) {
         if p.whole() { return .None }
-        let .Some(q) = pane else { return .None }
+        if !sharp { return .None }
         let have = p.levels[0].w.to_f64() / p.fw.to_f64()
         let e = s.docs[doc].edit
-        let zoom = s.panes[q].zoom
-        let k = (if zoom > 0.0 { zoom } else { fit_zoom(e, w.to_f64(), h.to_f64(), s.room.fine) }) * e.place.scale()
+        let k = (if zoom > 0.0 { zoom } else { fit_zoom(e, w.to_f64(), h.to_f64(), s.snug()) }) * e.place.scale()
         if have >= std.f64.min(k, 1.0) * 0.985 { return .None }
         ask = .Some(if zoom > 0.0 { (.Full, 1.0) } else { (.Pic, k) })
     } else if !s.docs[doc].tried { ask = .Some((.Pic, 0.0)) }
@@ -377,6 +375,7 @@ pub fn Session.work_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 fn Session.trim(mut s: Session) {
     let shown: Vec<u64> = []
     for p in s.panes { if p.open && !p.pick { shown.push(p.doc) } }
+    // What is open in the facts is looked at as well.
     if s.preview() is .Some(_) { shown.push(s.sheet_at) }
     let spare: Vec<u64> = []
     let small: u64 = 0
@@ -454,7 +453,7 @@ pub fn Session.tend(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 fn Session.refresh(mut s: Session, i: u64) needs { std.sys.Fs } {
     if s.docs[i].made || s.docs[i].asked || s.docs[i].asked_thumb || s.docs[i].modified == 0 || s.docs[i].source != s.docs[i].path { return }
     let now = stamp_of(s.docs[i].path)
-    if now == 0 || now == s.docs[i].modified || s.docs[i].changed() { return }
+    if now == 0 || now == s.docs[i].modified || s.docs[i].unsaved() { return }
     let r = s.docs[i].rev + 1
     let picked = s.docs[i].picked
     s.docs[i] = Doc { rev: r, saved: r, picked, ..Doc.at(s.docs[i].path) }
@@ -487,7 +486,7 @@ fn Session.recount(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks
     if !placed { for n in names { order.push(.None); fresh.push(n.clone()) } }
     for i in 0..s.docs.len() {
         // Work that isn't saved outlives its file.
-        if !used[i] { if s.docs[i].changed() { order.push(.Some(i)) } else { gone = true } }
+        if !used[i] { if s.docs[i].unsaved() { order.push(.Some(i)) } else { gone = true } }
     }
     if !gone && fresh.len() == 0 { return }
     s.rearrange(order, fresh)
@@ -519,7 +518,8 @@ fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) n
         s.panes[p].doc = fn_place(new_at, n, was)
         if lost {
             s.panes[p].zoom = 0.0
-            if p == s.focus && !(s.mode is .Sheet | .Find | .Help) && !s.sheeted() {
+            if p == s.focus { s.stop_editing() }
+            if p == s.focus && !(s.mode is .Sheet | .Find | .Help | .Leaving) && !s.sheeted() {
                 s.mode = .Normal
                 s.draft = .None
                 s.held = false

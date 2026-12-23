@@ -36,6 +36,13 @@ pub struct Doc {
     pub picked: bool = false
     /// Only here so far: there is no file of it yet.
     pub made: bool = false
+    /// The file has changes in it that noz wrote.
+    worn: bool = false
+    /// It is being edited, so what is done now is meant to be saved.
+    live: bool = false
+    /// Something was done while editing since it was last saved, and how many steps there were before.
+    worked: bool = false
+    calm_at: u64 = 0
 }
 
 pub fn Doc.at(path: str) -> Doc {
@@ -43,13 +50,28 @@ pub fn Doc.at(path: str) -> Doc {
     Doc { path: path.clone(), name, source: path.clone() }
 }
 
-pub fn Doc.changed(d: Doc) -> bool { d.made || d.rev != d.saved && (d.undo.len() > 0 || d.redo.len() > 0) }
+/// Whether it looks different from its file.
+pub fn Doc.changed(d: Doc) -> bool {
+    if d.made { return true }
+    if d.rev == d.saved || d.undo.len() == 0 && d.redo.len() == 0 { return false }
+    // Everything taken off again is no change.
+    !(d.source == d.path && !d.worn && d.edit.same(d.base))
+}
+
+/// Whether there is work in it that closing would lose. What was only tried on while looking isn't.
+pub fn Doc.unsaved(d: Doc) -> bool { d.made || d.worked && d.undo.len() != d.calm_at && d.changed() }
 
 /// Whether it has ever been read.
 pub fn Doc.known(d: Doc) -> bool { d.pic is .Some(_) || d.edit.w > 1.0 || d.edit.h > 1.0 }
 
 /// Remembers the picture as it is. Steps with the same `tag` in a row undo together.
-fn Doc.keep(mut d: Doc, tag: u64) {
+fn Doc.keep(mut d: Doc, by: u64) {
+    let tag = by
+    if d.live && !d.worked {
+        d.worked = true
+        d.calm_at = d.undo.len()
+        tag = 0
+    } else if d.worked && d.calm_at > d.undo.len() { d.calm_at = 1_000_000 }
     if tag == 0 || tag != d.tag || d.undo.len() == 0 {
         // A new way forward from before the save: the saved steps are gone.
         if d.saved_at > d.undo.len() { d.saved_at = 1_000_000 }
@@ -57,14 +79,20 @@ fn Doc.keep(mut d: Doc, tag: u64) {
         if d.undo.len() > 200 {
             let _ = try d.undo.remove(0)
             d.saved_at = if d.saved_at == 0 { 1_000_000 } else { d.saved_at - 1 }
+            d.calm_at = if d.calm_at == 0 { 1_000_000 } else { d.calm_at - 1 }
         }
     }
-    d.tag = tag
+    d.tag = by
     d.redo.clear()
     d.rev += 1
 }
 
 fn Doc.back(mut d: Doc) -> bool {
+    if d.live && !d.worked && d.rev == d.saved && d.undo.len() > 0 {
+        // Taking back what the file has is work as well.
+        d.worked = true
+        d.calm_at = d.undo.len()
+    }
     let .Some(e) = d.undo.try_pop() else { return false }
     let now = std.mem.replace(mut d.edit, move e)
     d.redo.push(move now)
@@ -91,6 +119,9 @@ fn Doc.settle(mut d: Doc) { if d.undo.len() == d.saved_at { d.saved = d.rev } }
 fn Doc.keep_saved(mut d: Doc) {
     d.saved = d.rev
     d.saved_at = d.undo.len()
+    d.calm_at = d.saved_at
+    d.worked = false
+    d.worn = !d.edit.same(d.base)
     d.tag = 0
 }
 

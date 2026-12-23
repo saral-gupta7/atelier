@@ -44,9 +44,8 @@ pub fn Session.short(s: Session, p: str) -> str {
     p.clone()
 }
 
-/// The whole picture in focus, with everything done to it, or nothing when it can't be read.
-fn Session.finished(mut s: Session, e: Edit) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks } {
-    let i = s.here()
+/// Picture `i` at its full size, with everything in `e` done to it, or nothing when it can't be read.
+fn Session.finished(mut s: Session, i: u64, e: Edit) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks } {
     s.fetch_all(i)
     let out: Option<image.Image> = match s.docs[i].pic {
         .Some(p) => if p.whole() { .Some(finish(p, e, s.font)) } else { .None }
@@ -83,7 +82,7 @@ pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std
         return false
     }
     let e = s.docs[i].edit.clone()
-    let got = s.finished(e)
+    let got = s.finished(i, e)
     let .Some(out) = move got else {
         s.warn("The picture can’t be read any more")
         return false
@@ -157,7 +156,7 @@ pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks 
             return false
         }
         let e = s.docs[i].edit.clone()
-        let got = s.finished(e)
+        let got = s.finished(i, e)
         let .Some(out) = move got else {
             s.warn("The picture can’t be read any more")
             return false
