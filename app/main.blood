@@ -83,11 +83,11 @@ impl ui.App<Msg> for App {
         let still = !a.f.s.moves || a.f.still
         let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Save | .Rename | .Settings | .Leaving || a.f.s.info
         let come = if over { 1.0 } else { 0.0 }
-        if !still { come = nz.clampf(v.spring("over", come.to_f32(), ui.motion.INSTANT).to_f64(), 0.0, 1.0) }
+        if !still { come = nz.clampf(v.spring("over", come.to_f32(), ui.motion.SWIFT).to_f64(), 0.0, 1.0) }
         v.stack("noz", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
             for layer in 0..4u64 {
                 // What opens comes up a little as it does.
-                let rise = if layer == CARDS && over { ((1.0 - come) * 5.0).to_f32() } else { 0.0 }
+                let rise = if layer == CARDS && over { ((1.0 - come) * 9.0).to_f32() } else { 0.0 }
                 let see = if layer == CARDS { if over { std.f64.max(come, 0.02) } else { 0.0 } } else { 1.0 }
                 if see < 0.01 { continue }
                 // Cards are drawn over a blur of everything before them.
@@ -181,11 +181,37 @@ priv const USAGE: str = "noz, for looking at pictures and changing them
 "
 
 /// Where the letters are: in the app, beside the program, or in its source.
-fn fonts() -> str needs { std.sys.Host } {
+fn fonts() -> str needs { std.sys.Host } { kept("fonts", "Geist-Regular.ttf") }
+
+/// Where a kind of thing that came with noz is: the folder that has `one` in it.
+fn kept(what: str, one: str) -> str needs { std.sys.Host } {
     let me: str = std.sys.Process.self_path() ?? ""
     let up = std.path.parent(me) ?? "."
-    for d in ["$up/../Resources/fonts", "$up/../share/noz/fonts", "$up/../../assets/fonts", "assets/fonts"] { if std.sys.Fs.exists("$d/Geist-Regular.ttf") ?? false { return d.clone() } }
+    for d in ["$up/../Resources/$what", "$up/../share/noz/$what", "$up/../../assets/$what", "assets/$what"] { if std.sys.Fs.exists("$d/$one") ?? false { return d.clone() } }
     ""
+}
+
+/// Reads the paintings that are about to be seen, and lets go of them after.
+fn App.hang(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
+    let start = a.f.s.docs.len() == 0 || a.f.s.mode is .Welcome
+    let d = kept("art", "noz.jpg")
+    let of = nz.THEMES[a.f.s.theme].id.clone()
+    if start && a.f.art_of != of {
+        a.f.art_of = of.clone()
+        a.f.art = .None
+        if painting("$d/$of.jpg") is .Some(p) {
+            nz.quiet_art(mut p, nz.THEMES[a.f.s.theme].ground)
+            a.f.art = .Some(move p)
+        }
+    } else if !start && !a.f.art_of.is_empty() { a.f.art = .None; a.f.art_of = "" }
+    let picks = a.f.s.mode is .Find && a.f.s.list is .Themes || a.f.s.mode is .Welcome && a.f.s.step_at <= 1
+    if picks && a.f.arts.len() == 0 { for t in nz.THEMES { a.f.arts.push(painting("$d/small/${t.id}.jpg") ?? nz.blank(1, 1)) } }
+    else if !picks && a.f.arts.len() > 0 { a.f.arts.clear() }
+}
+
+fn painting(path: str) -> Option<image.Image> needs { std.sys.Host } {
+    let b = (try std.sys.Fs.read(path)).ok()
+    if b is .Some(q) { (try image.decode(q, nz.CAPS)).ok() } else { .None }
 }
 
 fn dress(mut sh: ui.Window) needs { std.sys.Host, ui.WindowHost } {
@@ -416,6 +442,7 @@ priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else
 
 /// Looks up the facts, when they are to be shown, and the colours there are most of.
 fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
+    a.hang()
     if !a.f.s.info || a.f.s.docs.len() == 0 { return }
     a.f.facts = a.f.s.about()
     let d = a.f.s.sheet_or_here()
@@ -586,7 +613,7 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
     }
     if sheet || listed || looks {
         a.scrolled += dy
-        let step = if !fine { 1.0 } else if looks { 44.0 } else if listed || a.f.s.compact { 30.0 } else { 90.0 }
+        let step = if !fine { 1.0 } else if looks { 44.0 } else if listed { 30.0 } else if a.f.s.compact { 52.0 } else { 90.0 }
         while a.scrolled.abs() >= step {
             let down = a.scrolled > 0.0
             if listed || looks { a.key(if down { nz.DOWN } else { nz.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
@@ -720,6 +747,8 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         }
         .Look(i) => if clicks >= 2 { a.f.s.try_look(i); a.f.s.close_rack(true) } else { a.f.s.try_look(i) }
         .Keep => a.f.s.close_rack(true)
+        .Pane(p) => a.f.s.look_at(p)
+        .Shut(p) => { a.f.s.look_at(p); a.f.s.shut() }
         .Size(i) => a.f.s.set_by(3, i.to_i64() - a.f.s.size.to_i64())
         .Row(i) => {
             // Colours are looked at first, and taken with a second press.

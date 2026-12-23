@@ -20,6 +20,11 @@ const SETTLE_NS: u64 = 130_000_000
 const SPARE: u64 = 48_000_000
 /// How long a picture takes to appear.
 const FADE_NS: u64 = 140_000_000
+/// How long the pointer rests before a button says its name, and how long after one the next says it at once.
+const REST_NS: u64 = 380_000_000
+const NEAR_NS: u64 = 400_000_000
+/// How tall the line with the name over a split is.
+const CAP: f64 = 26.0
 /// How long a split takes to come, go, or make room.
 const SHIFT_NS: u64 = 190_000_000
 
@@ -40,6 +45,15 @@ pub struct Fill { pub tint: u32, pub alpha: f64 = 1.0, pub corner: f64 = 0.0, pu
 
 pub enum Kind { Fill(Fill), Words { text: str, size: f64, face: u8, tint: u32, alpha: f64 }, Pic { id: ui.ImageId, corner: f64, alpha: f64, w: f64, h: f64 } }
 
+/// The same, let through as much as `by` says.
+fn Kind.faded(k: Kind, by: f64) -> Kind {
+    match k {
+        .Words { text, size, face, tint, alpha } => .Words { text: text.clone(), size, face, tint, alpha: alpha * by }
+        .Fill(l) => .Fill(Fill { alpha: l.alpha * by, edge_alpha: l.edge_alpha * by, lift: l.lift * by, ..l })
+        .Pic { id, corner, alpha, w, h } => .Pic { id, corner, alpha: alpha * by, w, h }
+    }
+}
+
 pub struct Piece {
     pub at: nz.Box4
     pub kind: Kind
@@ -54,7 +68,7 @@ pub struct Piece {
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Size(u64), Keep, Yes, No, Away, Out }
+pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
 
 @derive(Copy)
 pub struct Zone { pub at: nz.Box4, pub hit: Hit, pub layer: u64 = 0 }
@@ -96,6 +110,24 @@ pub struct Face {
     pub facts: Vec<nz.Fact> = []
     pub hues: Vec<u32> = []
     hues_of: str = ""
+    /// The painting of the theme for the start page, and small ones of all of them for the list.
+    pub art: Option<image.Image> = .None
+    pub art_of: str = ""
+    pub arts: Vec<image.Image> = []
+    /// What the pointer rests on that has a name, since when, and when it was last there.
+    tip_of: str = ""
+    tip_since: u64 = 0
+    tip_last: u64 = 0
+    /// The light a picture throws: what it is now, where it is going, and whose it is.
+    glow: Vec<f64> = []
+    glow_to: Vec<f64> = []
+    glow_for: str = ""
+    glow_step: u64 = 0
+    glow_at: u64 = 0
+    /// Where the tiles were when they were last drawn, and what the chosen one comes back from.
+    laid: Vec<Spot> = []
+    was_sheet: bool = false
+    back: Option<nz.Box4> = .None
     pub now: u64 = 0
     /// Nothing moves: this is for a picture of the window.
     pub still: bool = false
@@ -262,7 +294,8 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, s
     let .Some(i) = had else { return false }
     f.tex[i].seen = true
     let age = if f.now > f.tex[i].born { f.now - f.tex[i].born } else { 0 }
-    let alpha = if f.still || !f.s.moves || age >= FADE_NS { 1.0 } else { f.more = true; std.f64.max(age.to_f64() / FADE_NS.to_f64(), 0.02) }
+    let alpha: f64 = if f.still || !f.s.moves || age >= FADE_NS { 1.0 } else { f.more = true; std.f64.max(age.to_f64() / FADE_NS.to_f64(), 0.02) }
+    if (f.back is .Some(_)) && d != f.s.sheet_at { alpha *= f.along() }
     let (w, h) = f.s.tile_fill(d, at.w, at.h, f.tex[i].w, f.tex[i].h)
     f.pieces.push(Piece { at, kind: .Pic { id: f.tex[i].id, corner, alpha, w, h }, layer: f.layer, glide: "", swell, whose: slot })
     true
@@ -271,7 +304,7 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, s
 fn Face.pic(mut f: Face, mut sh: ui.Window, slot: u64, at: nz.Box4, corner: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } { f.pic_on(mut sh, slot, at, at, corner, 1.0, stamp, what) }
 
 @derive(Copy)
-enum What { Pane { pane: u64, w: u64, h: u64, part: nz.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark }
+enum What { Pane { pane: u64, w: u64, h: u64, part: nz.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark, Glow, Art(u64) }
 
 fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
     match what {
@@ -279,6 +312,8 @@ fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tas
         .Whole(d) => f.s.whole_pic(d, w, h)
         .Look(i) => f.s.look_tile(i, w, h)
         .Cover(i) => f.s.cover_pic(i)
+        .Glow => nz.glow_pic(f.glow, w, h)
+        .Art(i) => if i < f.arts.len() { f.arts[i].clone() } else { nz.blank(1, 1) }
         .Mark => nz.emblem(w, h, box(0.0, 0.0, w.to_f64(), h.to_f64()), nz.THEMES[f.s.theme])
     }
 }
@@ -311,7 +346,7 @@ pub fn Face.carded(f: Face) -> bool {
 pub fn Face.fit(mut f: Face) {
     let w = if f.carded() { f.w - SIDE } else { f.w }
     let foot = f.foot() + (if f.strip() { STRIP } else { 0.0 })
-    f.s.resize(nz.Room { w, h: std.f64.max(f.h - f.top() - foot, 40.0), fine: f.scale, pad: EDGE, gap: 10.0 })
+    f.s.resize(nz.Room { w, h: std.f64.max(f.h - f.top() - foot, 40.0), fine: f.scale, pad: EDGE + 2.0, gap: 14.0, cap: if f.bare() { 0.0 } else { CAP } })
     if f.s.mode is .Find && (f.s.list is .Folders | .Themes) { f.s.list_cols = std.num.max(((std.f64.min(f.w - 40.0, 800.0) - 24.0) / 190.0).to_u64(), 1) }
 }
 
@@ -326,6 +361,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     f.more = false
     f.said_low = false
     f.fit()
+    f.turn_page()
     f.zones.clear()
     let panes = false
     if f.s.mode is .Welcome { f.welcome(mut sh) } else {
@@ -373,7 +409,24 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         for g in f.ghosts { sh.release_image(g.id) }
         f.ghosts.clear()
         f.from.clear()
+        f.back = .None
     }
+}
+
+/// A tile that is opened grows into the picture, and a picture that is left shrinks into its tile.
+fn Face.turn_page(mut f: Face) {
+    let sheet = f.s.docs.len() > 0 && f.s.sheet_whole() && !(f.s.mode is .Welcome)
+    if f.still || !f.s.moves || f.s.docs.len() == 0 { f.laid.clear(); f.was_sheet = sheet; return }
+    if sheet && !f.was_sheet && f.had_panes && !f.s.compact && !f.s.peek {
+        for q in f.spots { if q.pane == f.s.focus { f.back = .Some(q.at); f.began = f.now } }
+    }
+    if !sheet && f.was_sheet && f.laid.len() > 0 {
+        f.from.clear()
+        for p in f.s.places() { for q in f.laid { if q.pane == f.s.panes[p.pane].doc { f.from.push(Spot { pane: p.pane, at: q.at }) } } }
+        if f.from.len() > 0 { f.began = f.now }
+    }
+    if !sheet { f.laid.clear() }
+    f.was_sheet = sheet
 }
 
 /// Lets go of the tiles that were on screen the longest ago, once the ones kept take too much room.
@@ -453,14 +506,29 @@ fn Face.button_icon(mut f: Face, mut sh: ui.Window, b: nz.Box4, icon: str, lit: 
 /// What a button is for, and its key, close to it.
 fn Face.tip(mut f: Face, sh: ui.Window, cx: f64, y: f64, name: str, key: str) needs { ui.WindowHost } {
     let th = nz.THEMES[f.s.theme]
+    // Not for a pointer that only passes by; but once one has shown, the ones beside it do so at once.
+    if name != f.tip_of {
+        f.tip_since = if f.now < f.tip_last + NEAR_NS && f.now > f.tip_since + REST_NS { f.now - REST_NS - FADE_NS } else { f.now }
+        f.tip_of = name.clone()
+    } else if f.now > f.tip_last + NEAR_NS { f.tip_since = f.now }
+    f.tip_last = f.now
+    let age = f.now - std.num.min(f.tip_since, f.now)
+    if !f.still && age < REST_NS + FADE_NS { f.more = true }
+    let see = if f.still { 1.0 } else if age < REST_NS { 0.0 } else { std.f64.min((age - REST_NS).to_f64() / FADE_NS.to_f64(), 1.0) }
+    if see <= 0.0 { return }
     let was = f.layer
     f.layer = TOPMOST
     let a = wide(sh, name, 11.5, MEDIUM)
-    let w = a + key_wide(sh, key) + 27.0
+    let k = wide(sh, key, 11.5, SANS)
+    let w = a + k + 30.0
+    let y = y + (1.0 - see) * 3.0
     let at = box(nz.clampf(cx - w * 0.5, 6.0, std.f64.max(f.w - w - 6.0, 6.0)), y, w, 28.0)
-    f.fill(at, Fill { tint: th.panel, corner: 8.0, edge: .Some(nz.between(th.panel, th.text, 0.14)), lift: 0.35 })
-    let _ = f.words(sh, at.x + 10.0, y + 14.0, 300.0, name, 11.5, MEDIUM, th.strong)
-    let _ = f.key(sh, at.x + 18.0 + a, y + 14.0, key, th.panel)
+    // The colours the other way round, so that it stands off from whatever is under it.
+    f.fill(at, Fill { tint: th.strong, alpha: see, corner: 8.0, lift: 0.3 * see })
+    let from = f.pieces.len()
+    let _ = f.words(sh, at.x + 11.0, y + 14.0, 300.0, name, 11.5, MEDIUM, th.ground)
+    let _ = f.words(sh, at.x + 19.0 + a, y + 14.0, 80.0, key, 11.5, SANS, nz.between(th.strong, th.ground, 0.55))
+    for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
     f.layer = was
 }
 
@@ -749,6 +817,7 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         }
         f.cut_as = cuts
     }
+    f.shine(mut sh)
     let t = f.along()
     for g in f.ghosts { f.pieces.push(Piece { at: g.at.grow(0.0 - std.f64.min(g.at.w, g.at.h) * 0.05 * t), kind: .Pic { id: g.id, corner: g.corner, alpha: 1.0 - t, w: 0.0, h: 0.0 }, layer: 0 }) }
     let spots: Vec<Spot> = []
@@ -758,12 +827,11 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         let mine = p.pane == f.s.focus
         let pick = f.s.panes[p.pane].pick
         if many {
-            if !snug { f.fill(at, Fill { tint: nz.between(th.ground, th.panel, 0.4), corner: 9.0 }) }
-            // A line under the one the keys go to.
-            if mine && !f.s.sheeted() {
-                let n = nz.clampf(at.w * 0.3, 28.0, 120.0)
-                f.slide_fill("pane", box(at.x + (at.w - n) * 0.5, at.y + at.h + 3.0, n, 3.0), Fill { tint: th.accent, corner: 1.5 })
-            }
+            // The one the keys go to stands on a ground of its own, which moves there from the last one.
+            let cap = f.s.room.cap
+            let plate = box(at.x - 6.0, at.y - cap - 1.0, at.w + 12.0, at.h + cap + 7.0)
+            if mine && cap > 0.0 { f.slide_fill("pane", plate, Fill { tint: nz.between(th.ground, th.text, if th.light { 0.075 } else { 0.085 }), corner: 12.0 }) }
+            if cap > 0.0 { f.cap(mut sh, p.pane, box(at.x, at.y - cap, at.w, cap), mine, pick) }
         }
         if pick {
             if mine { f.sheet(mut sh) } else { f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w - 20.0, "Nothing here yet", 13.0, SANS, th.muted) }
@@ -775,16 +843,65 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             let known = false
             for q in f.from { if q.pane == p.pane { known = true } }
             let now = f.on_way(p.pane, on, t)
-            f.pic_on(mut sh, 10 + p.pane, on, now, if many { 8.0 } else { 4.0 }, if known || t >= 1.0 { 1.0 } else { t }, f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
+            f.pic_on(mut sh, 10 + p.pane, on, now, if many { 7.0 } else { 5.0 }, (if known || t >= 1.0 { 1.0 } else { t }) * (if many && !mine && f.s.room.cap == 0.0 { 0.55 } else { 1.0 }), f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
             spots.push(Spot { pane: p.pane, at: now })
             if mine && t >= 1.0 { f.over(at, on) }
-            if many && f.s.names == 2 && t >= 1.0 { f.label(sh, on, f.s.docs[d].name, mine) }
         } else {
             let why = f.s.docs[d].why.clone()
             f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w - 40.0, why, 13.0, SANS, th.muted)
         }
     }
     f.spots = move spots
+}
+
+/// The name over a split: loud on the one the keys go to, quiet on the others. A press goes there.
+fn Face.cap(mut f: Face, mut sh: ui.Window, pane: u64, at: nz.Box4, mine: bool, pick: bool) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = nz.THEMES[f.s.theme]
+    let mid = at.y + at.h * 0.5
+    let over = f.hover(at)
+    f.zone(at, .Pane(pane))
+    let on = if mine { nz.between(th.ground, th.text, 0.085) } else { th.ground }
+    let name = if pick { "Choose a picture".clone() } else { f.s.docs[f.s.panes[pane].doc].name.clone() }
+    let x = at.x + 5.0
+    if mine { f.slide_fill("lamp", box(x, mid - 2.5, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 }); x += 12.0 }
+    let (t, n) = cut_name(sh, name, at.x + at.w - x - 28.0, 12.0, if mine { MEDIUM } else { SANS })
+    let _ = f.words(sh, x, mid, n + 3.0, t, 12.0, if mine { MEDIUM } else { SANS }, if mine { th.strong } else { nz.between(on, th.text, if over { 0.85 } else { 0.55 }) })
+    let b = box(at.x + at.w - 21.0, mid - 9.0, 18.0, 18.0)
+    if (mine || over) && at.w > 90.0 {
+        let hot = f.hover(b)
+        if hot { f.fill(b, Fill { tint: nz.between(on, th.text, 0.14), corner: 5.0 }) }
+        f.icon(mut sh, "close", box(b.x + 3.0, b.y + 3.0, 12.0, 12.0), nz.between(on, th.text, if hot { 1.0 } else { 0.55 }))
+        f.zone(b, .Shut(pane))
+    }
+}
+
+/// The light of the picture, very soft, on what is round it. It goes over from one picture to the next.
+fn Face.shine(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    if !f.s.glows || f.s.editing || f.s.open_panes() > 1 && !f.s.alone { f.glow.clear(); f.glow_for = ""; return }
+    let d = f.s.here()
+    if !(f.s.docs[d].best() is .Some(_)) { return }
+    let mark = "${f.s.docs[d].path} ${f.s.docs[d].rev}"
+    if mark != f.glow_for {
+        f.glow_to = f.s.glow_of(d)
+        if f.glow.len() != f.glow_to.len() || f.still || !f.s.moves { f.glow = f.glow_to.clone(); f.glow_step += 1 }
+        f.glow_for = mark
+        f.glow_at = f.now
+    }
+    let far = 0.0f64
+    for i in 0..f.glow.len() { far = std.f64.max(far, (f.glow[i] - f.glow_to[i]).abs()) }
+    if far > 0.6 {
+        // Half of the way every 60 ms, however often the screen is drawn.
+        let dt = std.f64.min((f.now - std.num.min(f.glow_at, f.now)).to_f64() / 1_000_000.0, 50.0)
+        let k = 1.0 - 0.5f64.pow(dt / 60.0)
+        for i in 0..f.glow.len() { f.glow[i] += (f.glow_to[i] - f.glow[i]) * k }
+        f.glow_at = f.now
+        f.glow_step += 1
+        f.more = true
+    }
+    let th = nz.THEMES[f.s.theme]
+    let room = box(0.0, f.top(), f.s.room.w, f.s.room.h)
+    let small = box(0.0, 0.0, 128.0 / f.scale, 80.0 / f.scale)
+    f.pic_on(mut sh, 9, small, room, 0.0, if th.light { 0.16 } else { 0.13 }, f.glow_step, .Glow)
 }
 
 /// A box on the page of the picture in focus, in the window.

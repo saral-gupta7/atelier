@@ -20,7 +20,7 @@ pub const EDITING: [Tool; 13] = [
     Tool { icon: "flip", key: "f", name: "Flip", does: "f" }
     Tool { icon: "adjust", key: "a", name: "Light and colour", does: "a", gap: true }
     Tool { icon: "looks", key: "t", name: "Filters", does: "t" }
-    Tool { icon: "area", key: "v", name: "Choose a part", does: "v", gap: true }
+    Tool { icon: "area", key: "v", name: "Select", does: "v", gap: true }
     Tool { icon: "pen", key: "p", name: "Pen", does: "p" }
     Tool { icon: "arrow", key: "A", name: "Arrow", does: "A" }
     Tool { icon: "frame", key: "s", name: "Frame", does: "s" }
@@ -54,10 +54,10 @@ pub const FORM_NAMES: [str; 6] = ["Arrow", "Line", "Frame", "Ring", "Marker", "B
 @derive(Copy, Eq)
 pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act }
 
-pub struct Row { pub name: str, pub kind: RowKind, pub value: str = "", pub key: u32 = 0 }
+pub struct Row { pub name: str, pub kind: RowKind, pub value: str = "", pub key: u32 = 0, pub icon: str = "" }
 
 fn row(name: str, kind: RowKind, value: str) -> Row { Row { name: name.clone(), kind, value: value.clone() } }
-fn deed(name: str, key: u32) -> Row { Row { name: name.clone(), kind: .Act, value: if key == ENTER { "Enter" } else { std.text.from_scalar(key) }, key } }
+fn deed(name: str, key: u32, icon: str) -> Row { Row { name: name.clone(), kind: .Act, value: if key == ENTER { "Enter" } else { std.text.from_scalar(key) }, key, icon: icon.clone() } }
 
 /// The rows of the tool that is open. `j` and `k` go through them, `h` and `l` change them.
 pub fn Session.rows(s: Session) -> Vec<Row> {
@@ -67,14 +67,14 @@ pub fn Session.rows(s: Session) -> Vec<Row> {
         .Shape => [row("Shape", .Forms, ""), row("Colour", .Tints, ""), row("Thickness", .Amount, thick)]
         .Crop => {
             let a = s.area()
-            [row("Shape", .Shapes, ""), row("Width", .Amount, "${a.w.round().to_u64()}"), row("Height", .Amount, "${a.h.round().to_u64()}"), deed("Crop", ENTER)]
+            [row("Shape", .Shapes, ""), row("Width", .Amount, "${a.w.round().to_u64()}"), row("Height", .Amount, "${a.h.round().to_u64()}"), deed("Crop", ENTER, "crop")]
         }
-        .Area => if s.chosen { [deed("Crop to it", 'c'), deed("Copy it", 'y'), deed("Blur it", 'b'), deed("Hide it in squares", 'x'), deed("Frame it", 's'), deed("Ring it", 'r'), deed("Highlight it", 'g'), deed("Open it beside", 'o')] } else { [deed("Start in the middle", ' '), deed("All of it", 'a')] }
+        .Area => [deed("Crop", 'c', "crop"), deed("Copy", 'y', "copy"), deed("Blur", 'b', "blur"), deed("Hide in squares", 'x', "pixels"), deed("Frame", 's', "frame"), deed("Ring", 'r', "ring"), deed("Highlight", 'g', "marker"), deed("Open beside", 'o', "beside")]
         .Words => [row("Colour", .Tints, ""), row("Behind", .Backs, ""), row("Size", .Amount, "${s.tall.round().to_u64()}")]
         .Move => {
             let out = [row("Colour", .Tints, ""), row("Size", .Amount, "")]
-            if s.words_look() is .Some(_) { out.push(row("Behind", .Backs, "")); out.push(deed("Write on", 'i')) }
-            out.push(deed("Take it off", 'x'))
+            if s.words_look() is .Some(_) { out.push(row("Behind", .Backs, "")); out.push(deed("Write on", 'i', "text")) }
+            out.push(deed("Take it off", 'x', "close"))
             out
         }
         _ => []
@@ -184,7 +184,7 @@ fn Session.row_key(s: Session) -> Option<u32> {
 
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
 
-pub const SETTINGS: [Setting; 12] = [
+pub const SETTINGS: [Setting; 13] = [
     Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Calm", note: "No bars, nothing but the picture" }
@@ -194,6 +194,7 @@ pub const SETTINGS: [Setting; 12] = [
     Setting { name: "Splits fit their pictures", note: "Each as wide or tall as what is in it", head: "Pictures" }
     Setting { name: "Filters", note: "Where they are laid out" }
     Setting { name: "Scrolling zooms", note: "Without it, two fingers move the picture" }
+    Setting { name: "Glow", note: "A picture’s light on what is round it" }
     Setting { name: "Single letter keys", note: "Without them: arrows, ⌘ keys and buttons", head: "Habits" }
     Setting { name: "Ask before closing", note: "When edits aren’t saved" }
     Setting { name: "Look for folders", note: "In Pictures, Desktop, Downloads, Documents" }
@@ -211,8 +212,9 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         6 => (.Some(s.adapt), "")
         7 => (.None, if s.looks_tall { "In a column" } else { "In a row" })
         8 => (.Some(s.wheel_zooms), "")
-        9 => (.Some(s.letters), "")
-        10 => (.Some(s.asks_first), "")
+        9 => (.Some(s.glows), "")
+        10 => (.Some(s.letters), "")
+        11 => (.Some(s.asks_first), "")
         _ => (.Some(s.may_look == 1), "")
     }
 }
@@ -233,8 +235,9 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         6 => s.adapt = !s.adapt
         7 => s.looks_tall = !s.looks_tall
         8 => s.wheel_zooms = !s.wheel_zooms
-        9 => s.letters = !s.letters
-        10 => s.asks_first = !s.asks_first
+        9 => s.glows = !s.glows
+        10 => s.letters = !s.letters
+        11 => s.asks_first = !s.asks_first
         _ => s.may_look = if s.may_look == 1 { 2 } else { 1 }
     }
     s.sheet_keep()

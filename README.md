@@ -33,7 +33,7 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 |---|---|
 | `h` `l`, `Enter` | go along the tools, open one |
 | `j` `k`, then `h` `l` | choose a row in a tool, change it |
-| `c` `v` | crop; choose a part to crop, copy, blur or hide |
+| `c` `v` | crop; select a part to crop, copy, blur or hide, `Space` takes all of it |
 | `p` `A` `s` `i` | pen, arrow, frame, words |
 | `w`, `W` | save, keeping the original so that `u` still brings it back; save a copy |
 
@@ -44,7 +44,7 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | `0` | one at a time, filling the window |
 | `c`, `/` | a list with the picture beside it; only some names |
 
-`⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes and `⌘,` the settings. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme paper`.
+`⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes, one of noz's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme arrakis`.
 
 ## Build
 
@@ -60,6 +60,7 @@ blood build nozapp.main -o noz
 
 - `core/` is everything that isn't a window: pictures, edits, marks, splits and the keys
 - `app/` draws it
+- `assets/art/` has the paintings of the themes
 - `web/` is [noz.srlgpta.xyz](https://noz.srlgpta.xyz)
 
 ## Licence

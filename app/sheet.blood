@@ -31,10 +31,14 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         f.tile_wide = all[0].at.w.to_u64()
         f.tile_since = f.now
     }
+    f.laid.clear()
     for turn in 0..2u64 {
         for t in all {
             if t.on != (turn == 1) { continue }
             let at = box((t.at.x * u).round() / u, ((t.at.y + top) * u).round() / u, (t.at.w * u).round() / u, (t.at.h * u).round() / u)
+            f.laid.push(Spot { pane: t.doc, at })
+            // Coming back from one picture, that one goes to its place among the others.
+            if t.on { if f.back is .Some(q) { at = mixed(q, at, f.along()) } }
             let swell = if t.on { 4.0 } else { 0.0 }
             let mine = std.hash.xxh64(f.s.docs[t.doc].path, 5)
             if t.on { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.ground, corner: 9.0, lift: 0.75 }), layer: f.layer, swell, whose: mine + 1 }) }
@@ -70,31 +74,43 @@ fn Face.ahead_tiles(mut f: Face, mut sh: ui.Window, first: u64, last: u64, at: n
     }
 }
 
-/// The list, with the picture beside it.
+/// The list, at the left on a ground of its own, with the picture beside it.
 fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
     let top = f.top()
-    for t in f.s.tiles() {
-        let at = box(t.at.x, t.at.y + top, t.at.w, t.at.h)
-        let y = at.y + at.h * 0.5
-        if t.on { f.slide_fill("row", at.grow(0.0 - 0.5), Fill { tint: nz.between(th.ground, th.accent, 0.16), corner: 8.0 }) } else if f.hover(at) { f.fill(at.grow(0.0 - 0.5), Fill { tint: nz.between(th.ground, th.text, 0.045), corner: 8.0 }) }
-        let picked = f.s.docs[t.doc].picked
-        let x = at.x + 12.0
-        if picked {
-            f.fill(box(x, y - 8.0, 16.0, 16.0), Fill { tint: th.accent, corner: 8.0 })
-            f.icon(mut sh, "check", box(x + 2.0, y - 6.0, 12.0, 12.0), if nz.pale(th.accent) { 0x141414 } else { 0xffffff })
-            x += 24.0
-        }
-        let e = f.s.docs[t.doc].edit
-        let size = if t.on && f.s.docs[t.doc].known() { "${e.w.to_u64()} × ${e.h.to_u64()}" } else { "" }
-        let n = wide(sh, size, 10.5, MONO)
-        let name = f.s.docs[t.doc].name.clone()
-        if f.s.docs[t.doc].changed() {
-            f.fill(box(x, y - 2.5, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 })
-            x += 11.0
-        }
-        let _ = f.words(sh, x, y, at.x + at.w - x - n - 26.0, name, 12.5, if t.on { MEDIUM } else { SANS }, if t.on { th.strong } else { th.text })
-        let _ = f.words(sh, at.x + at.w - 12.0 - n, y, n + 2.0, size, 10.5, MONO, nz.between(th.ground, th.muted, 0.75))
+    let r = f.s.sheet_room()
+    let on = f.bar_tint()
+    let list = f.s.list_wide()
+    f.fill(box(r.x, r.y + top, list, r.h), Fill { tint: on })
+    if list < r.w { f.fill(box(r.x + list - 1.0, r.y + top, 1.0, r.h), Fill { tint: nz.between(on, th.text, 0.09) }) }
+    let all = f.s.tiles()
+    f.laid.clear()
+    for t in all {
+        let at = box(t.at.x, t.at.y + top, t.at.w, t.at.h - 2.0)
+        let mid = at.y + at.h * 0.5
+        let over = f.hover(at)
+        let ground = if t.on { nz.between(on, th.accent, 0.2) } else { on }
+        if t.on { f.slide_fill("row", at, Fill { tint: ground, corner: 10.0 }) } else if over { f.fill(at, Fill { tint: nz.between(on, th.text, 0.055), corner: 10.0 }) }
+        let pic = box(at.x + 6.0, mid - 19.0, 54.0, 38.0)
+        if !f.tile(mut sh, t.doc, pic, 6.0, 0.0) { f.fill(pic, Fill { tint: nz.between(on, th.text, 0.07), corner: 6.0 }) }
+        let x = pic.x + pic.w + 11.0
+        let right = at.x + at.w - 12.0
+        if f.s.docs[t.doc].picked { f.badge(mut sh, right - 8.0, mid); right -= 28.0 }
+        if f.s.docs[t.doc].changed() { f.fill(box(right - 6.0, mid - 3.0, 6.0, 6.0), Fill { tint: th.accent, corner: 3.0 }); right -= 16.0 }
+        let face = if t.on { MEDIUM } else { SANS }
+        let (name, n) = cut_name(sh, f.s.docs[t.doc].name, right - x, 12.5, face)
+        let about = f.s.brief(t.doc)
+        let y = if about.is_empty() { mid } else { mid - 8.0 }
+        let _ = f.words(sh, x, y, n + 3.0, name, 12.5, face, if t.on { th.strong } else { nz.between(on, th.text, if over { 1.0 } else { 0.88 }) })
+        let _ = f.words(sh, x, mid + 9.0, right - x, about, 11.0, SANS, nz.between(ground, th.text, if t.on { 0.7 } else { 0.5 }))
+    }
+    // How far down the list this is.
+    let n = f.s.shelf().len()
+    if n > all.len() && all.len() > 0 {
+        let k = r.h / n.to_f64()
+        let first: u64 = 0
+        for i in 0..n { if f.s.shelf()[i] == all[0].doc { first = i } }
+        f.slide_fill("lists", box(r.x + list - 5.0, r.y + top + first.to_f64() * k + 3.0, 2.5, std.f64.max(all.len().to_f64() * k - 6.0, 18.0)), Fill { tint: nz.between(on, th.text, 0.22), corner: 1.25 })
     }
     f.beside(mut sh, 8.0)
 }

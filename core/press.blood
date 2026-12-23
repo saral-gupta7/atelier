@@ -188,11 +188,13 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
         't' => if s.need() { s.open_rack() }
         'e' | 'E' => s.toggle_edit()
         'v' => if s.may_edit() {
-            // Dimmed, until somebody says where.
+            // The middle is chosen to begin with. Space takes all of it, and a drag anything else.
             s.mode = .Area
             s.opt_at = 0
-            s.chosen = false
             s.aim()
+            let g = s.page()
+            s.set_area(Box4 { x: g.x + g.w * 0.2, y: g.y + g.h * 0.2, w: g.w * 0.6, h: g.h * 0.6 })
+            s.chosen = true
         }
         'c' => if s.may_edit() { s.start_crop() }
         'w' => if s.may_edit() { let _ = s.save() }
@@ -640,41 +642,13 @@ fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
     if s.on_rows(k) { return }
     let i = s.here()
     let page = s.page()
-    if !s.chosen {
-        // No area yet: Space starts one where the cross is, `a` takes everything.
-        match k.ch {
-            ENTER if s.opt_at == 1 => {
-                s.set_area(page)
-                s.chosen = true
-                s.opt_at = 0
-            }
-            ' ' | ENTER | LEFT | RIGHT | UP | DOWN => {
-                s.opt_at = 0
-                let (dx, dy) = (page.w * 0.2, page.h * 0.2)
-                let m = s.cur
-                s.set_area(Box4 { x: m.x - dx, y: m.y - dy, w: dx * 2.0, h: dy * 2.0 }.meet(page))
-                s.chosen = true
-            }
-            'a' | 'V' => {
-                s.set_area(page)
-                s.chosen = true
-            }
-            'c' => s.start_crop()
-            ESC | 'v' => s.mode = .Normal
-            ':' => s.ask(.Command, "")
-            '?' => { s.mode = .Help; s.help_at = 0 }
-            _ => ()
-        }
-        s.clear()
-        return
-    }
     if s.steer(k) { return }
     let a = s.area()
     let e = s.docs[i].edit
     let (ew, eh) = (e.w, e.h)
     match k.ch {
         ESC | 'v' => {
-            if k.ch == ESC { s.chosen = false } else { s.mode = .Normal }
+            s.mode = .Normal
         }
         // The other corner, as in Vim.
         'O' => {
@@ -682,7 +656,7 @@ fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
             s.cur = s.from
             s.from = c
         }
-        'a' | 'V' => s.set_area(page)
+        ' ' | 'a' | 'V' => s.set_area(page)
         ENTER => {
             let does = s.row_key() ?? 'c'
             if does != ENTER { s.in_area(key(does)) }

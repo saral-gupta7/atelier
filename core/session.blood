@@ -45,6 +45,8 @@ pub struct Room {
     /// What is left clear round a picture, and between two of them.
     pub pad: f64 = 10.0
     pub gap: f64 = 6.0
+    /// How tall the line with its name is over each of several.
+    pub cap: f64 = 0.0
 }
 
 /// How a picture sits in its pane when all of it shows: the pixels left clear round it, and how far
@@ -185,6 +187,8 @@ pub struct Session {
     in_view: Vec<u64> = []
     /// Whether the settings changed and are still to be written.
     unkept: bool = false
+    /// Whether a picture throws its light on what is round it.
+    pub glows: bool = true
     /// 0 not asked yet, 1 yes, 2 no.
     pub may_look: u64 = 0
     pub welcomed: bool = false
@@ -336,9 +340,16 @@ pub fn Session.places(s: Session) -> Vec<Placed> {
     if s.adapts() {
         let shape: Vec<f64> = []
         for p in s.panes { shape.push(if p.doc < s.docs.len() && s.docs[p.doc].known() { s.docs[p.doc].edit.w / s.docs[p.doc].edit.h } else { 1.4 }) }
-        return s.splits.fit(inner, s.room.gap, shape)
+        return under(s.splits.fit(inner, s.room.gap, shape, s.room.cap), s.room.cap)
     }
-    s.splits.place(inner, s.room.gap)
+    under(s.splits.place(inner, s.room.gap), s.room.cap)
+}
+
+/// Leaves room for a name over each of them.
+fn under(all: Vec<Placed>, cap: f64) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for p in all { out.push(Placed { pane: p.pane, at: Box4 { y: p.at.y + cap, h: std.f64.max(p.at.h - cap, 1.0), ..p.at } }) }
+    out
 }
 
 /// Whether the splits have the shape of their pictures now. While one of them is still being chosen

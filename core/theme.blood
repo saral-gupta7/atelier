@@ -1,9 +1,12 @@
-/// Colours, shared with Hush so that the two sit well beside each other.
+/// Colours: noz's own, and those of places out of stories. Many of them are Hush's as well. Each has a
+/// painting in `assets/art`, which the start page and the list of themes show.
 namespace nz
 
 pub struct Theme {
     pub name: str
     pub id: str
+    /// The story the place is from.
+    pub of: str
     pub light: bool
     pub ground: u32
     pub panel: u32
@@ -17,61 +20,45 @@ pub struct Theme {
 /// The first ones are what the welcome offers.
 pub const FIRST_THEMES: u64 = 15
 
-pub const THEMES: [Theme; 43] = [
-    Theme { name: "Luna", id: "luna", light: false, ground: 0x0c0e14, panel: 0x161923, strong: 0xf4f5ee, text: 0xc8ccd2, muted: 0x7f8593, accent: 0xbfe6c0, warm: 0xffd08a }
-    Theme { name: "Ember", id: "ember", light: false, ground: 0x0f0f11, panel: 0x1a1a1e, strong: 0xf2f0ea, text: 0xc9c7c1, muted: 0x7d7b78, accent: 0xff7a59, warm: 0xf4c26b }
-    Theme { name: "Hush Dark", id: "hush-dark", light: false, ground: 0x111312, panel: 0x191c1a, strong: 0xeceeec, text: 0xd0d4d1, muted: 0x8f9791, accent: 0x8cc9a6, warm: 0xe6b566 }
-    Theme { name: "Vague", id: "vague", light: false, ground: 0x141415, panel: 0x1c1c1e, strong: 0xe4e4e4, text: 0xcdcdcd, muted: 0x878787, accent: 0x7e98e8, warm: 0xe8b589 }
-    Theme { name: "Tokyo Night", id: "tokyo-night", light: false, ground: 0x1a1b26, panel: 0x222436, strong: 0xdce4ff, text: 0xc0caf5, muted: 0x9aa5ce, accent: 0x7aa2f7, warm: 0xbb9af7 }
-    Theme { name: "Rosé Pine", id: "rose-pine", light: false, ground: 0x191724, panel: 0x1f1d2e, strong: 0xf2f0ff, text: 0xe0def4, muted: 0x908caa, accent: 0xebbcba, warm: 0x31748f }
-    Theme { name: "Gruvbox", id: "gruvbox-dark", light: false, ground: 0x282828, panel: 0x32302f, strong: 0xfbf1c7, text: 0xebdbb2, muted: 0xbdae93, accent: 0xfe8019, warm: 0xfb4934 }
-    Theme { name: "Catppuccin", id: "catppuccin", light: false, ground: 0x1e1e2e, panel: 0x282839, strong: 0xe6e9f8, text: 0xcdd6f4, muted: 0x9399b2, accent: 0xcba6f7, warm: 0xfab387 }
-    Theme { name: "Kanagawa", id: "kanagawa", light: false, ground: 0x1f1f28, panel: 0x2a2a37, strong: 0xeee8cc, text: 0xdcd7ba, muted: 0x938f80, accent: 0x7e9cd8, warm: 0xffa066 }
-    Theme { name: "Nord", id: "nord", light: false, ground: 0x2e3440, panel: 0x3b4252, strong: 0xeceff4, text: 0xd8dee9, muted: 0x98a3b8, accent: 0x88c0d0, warm: 0xebcb8b }
-    Theme { name: "Everforest", id: "everforest", light: false, ground: 0x2d353b, panel: 0x363f45, strong: 0xeae3cd, text: 0xd3c6aa, muted: 0x9da9a0, accent: 0xa7c080, warm: 0xe69875 }
-    Theme { name: "Paper", id: "paper", light: true, ground: 0xfaf8f4, panel: 0xf0ece4, strong: 0x1c1a17, text: 0x3f3b36, muted: 0x78726a, accent: 0xd4502c, warm: 0x9a6400 }
-    Theme { name: "Hush Light", id: "hush-light", light: true, ground: 0xfdfdfc, panel: 0xf1f3f1, strong: 0x171a18, text: 0x343a36, muted: 0x646c67, accent: 0x2a7a55, warm: 0xa35a00 }
-    Theme { name: "Rosé Pine Dawn", id: "rose-pine-dawn", light: true, ground: 0xfaf4ed, panel: 0xf2e9e1, strong: 0x3e3a59, text: 0x575279, muted: 0x797593, accent: 0xd7827e, warm: 0x286983 }
-    Theme { name: "Gruvbox Light", id: "gruvbox-light", light: true, ground: 0xfbf1c7, panel: 0xf2e5bc, strong: 0x282828, text: 0x3c3836, muted: 0x665c54, accent: 0xaf3a03, warm: 0x9d0006 }
-    Theme { name: "Dracula", id: "dracula", light: false, ground: 0x282a36, panel: 0x343746, strong: 0xffffff, text: 0xf8f8f2, muted: 0x9aa5ce, accent: 0xbd93f9, warm: 0xffb86c }
-    Theme { name: "One Dark", id: "one-dark", light: false, ground: 0x282c34, panel: 0x31353f, strong: 0xe6e9ef, text: 0xabb2bf, muted: 0x7f8794, accent: 0x61afef, warm: 0xe5c07b }
-    Theme { name: "Solarized Dark", id: "solarized-dark", light: false, ground: 0x002b36, panel: 0x073642, strong: 0xeee8d5, text: 0xa9b7b8, muted: 0x7d9196, accent: 0x2aa198, warm: 0xcb8b16 }
-    Theme { name: "Monokai", id: "monokai", light: false, ground: 0x272822, panel: 0x33342c, strong: 0xffffff, text: 0xf0efe6, muted: 0xa09c86, accent: 0xa6e22e, warm: 0xfd971f }
-    Theme { name: "Night Owl", id: "night-owl", light: false, ground: 0x011627, panel: 0x0b2540, strong: 0xffffff, text: 0xd6deeb, muted: 0x7f95a8, accent: 0x82aaff, warm: 0xecc48d }
-    Theme { name: "Ayu Dark", id: "ayu-dark", light: false, ground: 0x0b0e14, panel: 0x151a23, strong: 0xf3f1ea, text: 0xbfbdb6, muted: 0x7c838d, accent: 0xe6b450, warm: 0xff8f40 }
-    Theme { name: "Ayu Mirage", id: "ayu-mirage", light: false, ground: 0x1f2430, panel: 0x292f3d, strong: 0xf3f1e8, text: 0xcccac2, muted: 0x8a91a0, accent: 0xffcc66, warm: 0xffad66 }
-    Theme { name: "Catppuccin Frappé", id: "catppuccin-frappe", light: false, ground: 0x303446, panel: 0x3b3f54, strong: 0xeaedfb, text: 0xc6d0f5, muted: 0xa5adce, accent: 0x8caaee, warm: 0xef9f76 }
-    Theme { name: "Flexoki", id: "flexoki", light: false, ground: 0x100f0f, panel: 0x1c1b1a, strong: 0xf2f0e5, text: 0xcecdc3, muted: 0x878580, accent: 0x3aa99f, warm: 0xd0a215 }
-    Theme { name: "Oxocarbon", id: "oxocarbon", light: false, ground: 0x161616, panel: 0x262626, strong: 0xffffff, text: 0xdde1e6, muted: 0x8d9299, accent: 0xff7eb6, warm: 0x3ddbd9 }
-    Theme { name: "Synthwave", id: "synthwave", light: false, ground: 0x241b2f, panel: 0x30243f, strong: 0xffffff, text: 0xe6dff2, muted: 0x9c8fb4, accent: 0xff7edb, warm: 0xfede5d }
-    Theme { name: "Palenight", id: "palenight", light: false, ground: 0x292d3e, panel: 0x34394e, strong: 0xeef0fb, text: 0xbfc7d5, muted: 0x8b92b3, accent: 0xc792ea, warm: 0xffcb6b }
-    Theme { name: "Horizon", id: "horizon", light: false, ground: 0x1c1e26, panel: 0x272a35, strong: 0xfdf0ed, text: 0xd5d8da, muted: 0x868a98, accent: 0xe95678, warm: 0xfab795 }
-    Theme { name: "Cobalt", id: "cobalt", light: false, ground: 0x193549, panel: 0x1f4662, strong: 0xffffff, text: 0xe1efff, muted: 0x8fb0c9, accent: 0xffc600, warm: 0xff9d00 }
-    Theme { name: "Zenburn", id: "zenburn", light: false, ground: 0x3f3f3f, panel: 0x4a4a4a, strong: 0xf5f5ec, text: 0xdcdccc, muted: 0xa9b0a0, accent: 0xf0dfaf, warm: 0xdfaf8f }
-    Theme { name: "Iceberg", id: "iceberg", light: false, ground: 0x161821, panel: 0x1e2132, strong: 0xe8eaf3, text: 0xc6c8d1, muted: 0x7c829b, accent: 0x84a0c6, warm: 0xe2a478 }
-    Theme { name: "Vesper", id: "vesper", light: false, ground: 0x101010, panel: 0x1c1c1c, strong: 0xffffff, text: 0xd6d6d6, muted: 0x8b8b8b, accent: 0xffc799, warm: 0x99ffe4 }
-    Theme { name: "Poimandres", id: "poimandres", light: false, ground: 0x1b1e28, panel: 0x252a38, strong: 0xffffff, text: 0xe4f0fb, muted: 0x868cad, accent: 0x5de4c7, warm: 0xfffac2 }
-    Theme { name: "GitHub Dark", id: "github-dark", light: false, ground: 0x0d1117, panel: 0x161b22, strong: 0xf0f6fc, text: 0xc9d1d9, muted: 0x8b949e, accent: 0x58a6ff, warm: 0xd29922 }
-    Theme { name: "Phosphor", id: "phosphor", light: false, ground: 0x050a06, panel: 0x0c160e, strong: 0xc9ffd2, text: 0x8fe39d, muted: 0x5a9a66, accent: 0x3cff6b, warm: 0xe2ff6b }
-    Theme { name: "Black", id: "black", light: false, ground: 0x000000, panel: 0x121212, strong: 0xffffff, text: 0xcfcfcf, muted: 0x858585, accent: 0xffffff, warm: 0xffc46b }
-    Theme { name: "Solarized Light", id: "solarized-light", light: true, ground: 0xfdf6e3, panel: 0xeee8d5, strong: 0x073642, text: 0x4b6067, muted: 0x6d7f84, accent: 0x268bd2, warm: 0xcb4b16 }
-    Theme { name: "Catppuccin Latte", id: "catppuccin-latte", light: true, ground: 0xeff1f5, panel: 0xe3e6ed, strong: 0x32354d, text: 0x4c4f69, muted: 0x6c6f85, accent: 0x8839ef, warm: 0xd9560b }
-    Theme { name: "Ayu Light", id: "ayu-light", light: true, ground: 0xfcfcfc, panel: 0xf0f1f2, strong: 0x24292f, text: 0x53585e, muted: 0x757b81, accent: 0xd9730d, warm: 0x399ee6 }
-    Theme { name: "Flexoki Light", id: "flexoki-light", light: true, ground: 0xfffcf0, panel: 0xf2f0e5, strong: 0x100f0f, text: 0x403e3c, muted: 0x6f6e69, accent: 0x24837b, warm: 0xad8301 }
-    Theme { name: "GitHub Light", id: "github-light", light: true, ground: 0xffffff, panel: 0xf3f5f8, strong: 0x1f2328, text: 0x3b424a, muted: 0x656d76, accent: 0x0969da, warm: 0x9a6700 }
-    Theme { name: "Sakura", id: "sakura", light: true, ground: 0xfdf5f6, panel: 0xf6e8eb, strong: 0x3b2229, text: 0x5a3e47, muted: 0x896a74, accent: 0xc9476d, warm: 0x7a6cc0 }
-    Theme { name: "Tokyo Day", id: "tokyo-day", light: true, ground: 0xe6e7ed, panel: 0xd8dae4, strong: 0x232a47, text: 0x343b58, muted: 0x5d6484, accent: 0x2e5fc4, warm: 0x8f5e15 }
+pub const THEMES: [Theme; 28] = [
+    Theme { name: "noz", id: "noz", of: "", light: false, ground: 0x0d0f11, panel: 0x17191c, strong: 0xf4f6f1, text: 0xcaced0, muted: 0x868c93, accent: 0xbfe6c0, warm: 0xffd08a }
+    Theme { name: "Comet Fall", id: "comet", of: "Your Name", light: false, ground: 0x101530, panel: 0x1a2042, strong: 0xf3f1fb, text: 0xcbcce4, muted: 0x9094ba, accent: 0xf5a3b7, warm: 0x7fd0f5 }
+    Theme { name: "Gargantua", id: "gargantua", of: "Interstellar", light: false, ground: 0x0c0e13, panel: 0x161920, strong: 0xf3efe8, text: 0xcecbc6, muted: 0x8f9099, accent: 0xf2a65e, warm: 0x8fb4e8 }
+    Theme { name: "Hollow Kingdom", id: "hollow", of: "Hollow Knight", light: false, ground: 0x0c1424, panel: 0x162036, strong: 0xf0f6fc, text: 0xc6d3e4, muted: 0x8493ac, accent: 0xa9dcf5, warm: 0xe6d3a0 }
+    Theme { name: "Arrakis", id: "arrakis", of: "Dune", light: true, ground: 0xfaf0e0, panel: 0xfff8ec, strong: 0x33251a, text: 0x4f3e30, muted: 0x7a6450, accent: 0xa84b12, warm: 0x2f6c8f }
+    Theme { name: "Off-World", id: "offworld", of: "Blade Runner", light: false, ground: 0x15100f, panel: 0x211917, strong: 0xf6ebdd, text: 0xd4c3b2, muted: 0x9c8878, accent: 0xf0903f, warm: 0x6fc3c9 }
+    Theme { name: "Floating Hills", id: "floating", of: "Avatar", light: false, ground: 0x0b0f26, panel: 0x151b38, strong: 0xeff4ff, text: 0xc4cee8, muted: 0x8490b4, accent: 0x6fe6da, warm: 0xd59bff }
+    Theme { name: "Spirit Railway", id: "railway", of: "Spirited Away", light: true, ground: 0xf3f7f8, panel: 0xffffff, strong: 0x1e2c33, text: 0x3b4b53, muted: 0x5f717a, accent: 0xb8392f, warm: 0x2b7a78 }
+    Theme { name: "Wisteria House", id: "wisteria", of: "Demon Slayer", light: false, ground: 0x14111d, panel: 0x1e1a2b, strong: 0xf2effa, text: 0xcfc9e0, muted: 0x9189a8, accent: 0xb79bff, warm: 0x6fd6d0 }
+    Theme { name: "The Grid", id: "grid", of: "Tron", light: false, ground: 0x05090e, panel: 0x0f161e, strong: 0xeafbff, text: 0xbcd3db, muted: 0x78909b, accent: 0x4fe0f7, warm: 0xff9a45 }
+    Theme { name: "Grand Hotel", id: "hotel", of: "The Grand Budapest Hotel", light: true, ground: 0xfbf1ef, panel: 0xffffff, strong: 0x3a1f2b, text: 0x5c3f4b, muted: 0x85636f, accent: 0xb03b62, warm: 0x7a5aa0 }
+    Theme { name: "Kodama Wood", id: "kodama", of: "Princess Mononoke", light: false, ground: 0x0d1712, panel: 0x17241c, strong: 0xeff6e8, text: 0xc6d5c2, muted: 0x869a86, accent: 0xb9de84, warm: 0xe99a86 }
+    Theme { name: "Winter", id: "winter", of: "Game of Thrones", light: true, ground: 0xf4f7fa, panel: 0xffffff, strong: 0x1b2530, text: 0x394754, muted: 0x5e6e7d, accent: 0x24639a, warm: 0xa8322d }
+    Theme { name: "Neo-Tokyo", id: "neotokyo", of: "Akira", light: false, ground: 0x120c12, panel: 0x1e141c, strong: 0xf8ecec, text: 0xd6c1c6, muted: 0x9e828a, accent: 0xff5550, warm: 0x6fd3e0 }
+    Theme { name: "Great Plateau", id: "plateau", of: "Breath of the Wild", light: true, ground: 0xf6f8ee, panel: 0xffffff, strong: 0x1f2e26, text: 0x3f5147, muted: 0x61736a, accent: 0x2f7a46, warm: 0xb4541f }
+    Theme { name: "Session One", id: "bebop", of: "Cowboy Bebop", light: false, ground: 0x101420, panel: 0x1a2030, strong: 0xf2eee6, text: 0xcdced4, muted: 0x8e95a8, accent: 0xf2894e, warm: 0x5fc4c0 }
+    Theme { name: "The Great Hall", id: "castle", of: "Harry Potter", light: false, ground: 0x11131c, panel: 0x1a1d2a, strong: 0xf1eee4, text: 0xcbcbd0, muted: 0x8d90a4, accent: 0xe8be62, warm: 0x7fa6e8 }
+    Theme { name: "Middle-earth", id: "ring", of: "The Lord of the Rings", light: false, ground: 0x14170f, panel: 0x1f2318, strong: 0xf2efdf, text: 0xcfceb8, muted: 0x959a7e, accent: 0xe3b94f, warm: 0x8cc27a }
+    Theme { name: "Deep City", id: "deep", of: "BioShock", light: false, ground: 0x07181e, panel: 0x10252d, strong: 0xeaf7f4, text: 0xbad3d2, muted: 0x7a979a, accent: 0x4fd6c6, warm: 0xffbc66 }
+    Theme { name: "Edge of Night", id: "edge", of: "Cyberpunk", light: false, ground: 0x120c22, panel: 0x1d1533, strong: 0xfbf3ff, text: 0xd5c8e4, muted: 0x9688b0, accent: 0xffe14a, warm: 0xff5fa8 }
+    Theme { name: "Camphor Tree", id: "camphor", of: "My Neighbor Totoro", light: false, ground: 0x0d1a18, panel: 0x162623, strong: 0xedf5ea, text: 0xc2d3c6, muted: 0x84998d, accent: 0x8ccb7e, warm: 0xf0d27a }
+    Theme { name: "Blue Flowers", id: "flowers", of: "Frieren", light: true, ground: 0xf3f7fb, panel: 0xffffff, strong: 0x1d2b3a, text: 0x3d4e60, muted: 0x5f7183, accent: 0x2f62b0, warm: 0x8a6a1f }
+    Theme { name: "Nevermore", id: "nevermore", of: "Wednesday", light: false, ground: 0x131218, panel: 0x1c1b23, strong: 0xefedf4, text: 0xcbc8d4, muted: 0x8e8a9c, accent: 0xb9a6e8, warm: 0xd9d4e6 }
+    Theme { name: "Dark Knight", id: "knight", of: "Batman", light: false, ground: 0x0e0f12, panel: 0x17191e, strong: 0xececea, text: 0xc6c7c8, muted: 0x878a90, accent: 0xf2c230, warm: 0x9fb4cc }
+    Theme { name: "Twin Suns", id: "twin", of: "Star Wars", light: false, ground: 0x14121a, panel: 0x1f1b26, strong: 0xf6eee4, text: 0xd5cac4, muted: 0x9c8f92, accent: 0xffb066, warm: 0x7cc4e8 }
+    Theme { name: "Undercity", id: "undercity", of: "Arcane", light: false, ground: 0x0a1514, panel: 0x14211f, strong: 0xeaf6f0, text: 0xbdd2c9, muted: 0x7f988f, accent: 0x3fd9a6, warm: 0xf08ac6 }
+    Theme { name: "Air Temple", id: "airtemple", of: "Avatar: The Last Airbender", light: true, ground: 0xf5f8f4, panel: 0xffffff, strong: 0x21302f, text: 0x435452, muted: 0x637573, accent: 0x1f7672, warm: 0xa8540f }
+    Theme { name: "The Construct", id: "construct", of: "The Matrix", light: false, ground: 0x07120d, panel: 0x0f1e16, strong: 0xe4f7ea, text: 0xb6d6c1, muted: 0x75967f, accent: 0x3fdb82, warm: 0xc9f26b }
 ]
 
 /// The theme called `name`, by its name or id, however it is written.
 pub fn theme_at(name: str) -> Option<u64> {
     let want = name.trim().lower()
-    // What it was called at first.
-    if want == "nozoku" { return theme_at("ember") }
     if want.is_empty() { return .None }
     for i in 0..THEMES.len() {
         if THEMES[i].id == want || THEMES[i].name.lower() == want { return .Some(i) }
     }
+    for i in 0..THEMES.len() { if THEMES[i].of.lower() == want { return .Some(i) } }
     for i in 0..THEMES.len() { if THEMES[i].id.starts_with(want) { return .Some(i) } }
     .None
 }

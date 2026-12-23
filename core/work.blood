@@ -41,7 +41,7 @@ pub struct Done {
     gone: bool = false
 }
 
-const CAPS: image.Caps = image.Caps { max_pixels: 120_000_000, max_chunks: 65536 }
+pub const CAPS: image.Caps = image.Caps { max_pixels: 120_000_000, max_chunks: 65536 }
 
 /// Does one job. Never touches anything but files.
 pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
@@ -209,17 +209,17 @@ fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
         return .None
     }
     // Small ones, those in view before those to come.
-    if sheet && !s.compact {
+    if sheet {
         let ts = s.tiles()
         s.in_view.clear()
         for t in ts { s.in_view.push(t.doc) }
-        for t in ts { if s.want_thumb(t.doc, t.at.w * s.room.fine) is .Some(j) { return .Some(move j) } }
+        for t in ts { if s.want_thumb(t.doc, (if s.compact { LINE_PIC } else { t.at.w }) * s.room.fine) is .Some(j) { return .Some(move j) } }
         if ts.len() > 0 {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
-                if s.want_thumb(all[i], ts[0].at.w * s.room.fine) is .Some(j) { return .Some(move j) }
+                if s.want_thumb(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
             }
         }
     }

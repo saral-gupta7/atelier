@@ -17,6 +17,9 @@ cp "$work/noz" "$app/Contents/MacOS/noz"
 strip -x "$app/Contents/MacOS/noz"
 cp assets/noz.icns "$app/Contents/Resources/noz.icns"
 cp assets/fonts/* "$app/Contents/Resources/fonts/"
+mkdir -p "$app/Contents/Resources/art/small"
+cp assets/art/*.jpg "$app/Contents/Resources/art/"
+cp assets/art/small/*.jpg "$app/Contents/Resources/art/small/"
 cp LICENSE "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

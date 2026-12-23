@@ -250,7 +250,11 @@ test "arrows, words, an area and moving a mark" {
         assert s.edit().marks[1].words == "hi"
         s.type("mx")
         assert s.edit().marks.len() == 1
+        // Space takes all of it, and without it the middle is chosen.
         s.type("^v ")
+        assert s.chosen && s.area().w == 40.0
+        s.type("^v")
+        assert s.chosen && s.area().w < 40.0
         s.type("c")
         assert s.edit().w < 40.0
         s.type(":reset~")
@@ -546,7 +550,7 @@ test "splits that fit leave nothing over between pictures" {
     sp.cut(1, 2, true)
     let shape: Vec<f64> = [1.5, 0.75, 2.0]
     let room = Box4 { x: 10.0, y: 10.0, w: 1000.0, h: 700.0 }
-    let all = sp.fit(room, 6.0, shape)
+    let all = sp.fit(room, 6.0, shape, 0.0)
     assert all.len() == 3
     for p in all {
         // Every pane has the shape of its picture, to the last bit, and is inside the room.

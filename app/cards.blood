@@ -208,11 +208,21 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         let mid = y + (h - 2.0) * 0.5
         y += h
         if r.kind is .Act {
-            // The one that ends the work stands out; the others are quiet.
+            // The one that ends the work stands out; the others are a quiet list.
             let main = r.key == nz.ENTER
+            if !main {
+                let b = box(line.x, line.y, line.w, 34.0)
+                y -= 4.0
+                if on { f.slide_fill("opt", b, Fill { tint: nz.between(th.panel, th.text, 0.09), corner: 9.0 }) } else if f.hover(b) { f.fill(b, Fill { tint: nz.between(th.panel, th.text, 0.045), corner: 9.0 }) }
+                let ink = if on || f.hover(b) { th.strong } else { nz.between(th.panel, th.text, 0.85) }
+                f.icon(mut sh, r.icon, box(b.x + 11.0, b.y + 9.0, 16.0, 16.0), ink)
+                let _ = f.words(sh, b.x + 38.0, b.y + 17.0, b.w - 50.0, r.name, 12.5, if on { MEDIUM } else { SANS }, ink)
+                f.zone(b, .Opt(i))
+                continue
+            }
             let b = box(line.x + 3.0, line.y + 2.0, line.w - 6.0, 34.0)
             let over = f.hover(b)
-            let ground = if main { if over || on { nz.between(th.accent, 0xffffff, 0.12) } else { th.accent } } else { nz.between(th.panel, th.text, if on { 0.17 } else if over { 0.12 } else { 0.06 }) }
+            let ground = if main { if over || on { nz.between(th.accent, 0xffffff, 0.12) } else { th.accent } } else { th.panel }
             f.fill(b, Fill { tint: ground, corner: 9.0 })
             f.words_mid(sh, b.x + b.w * 0.5, b.y + 17.0, b.w - 20.0, r.name, 12.5, if main { BOLD } else { MEDIUM }, if !main { if on || over { th.strong } else { th.text } } else if nz.pale(th.accent) { 0x12140f } else { 0xffffff })
             f.zone(b, .Opt(i))
@@ -406,12 +416,12 @@ fn Face.gallery(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     let step = 190.0
     let w = cols.to_f64() * step + 20.0
     let face = if folders { 112.0 } else { 74.0 }
-    let each = if folders { face + 58.0 } else { face + 40.0 }
+    let each = face + 58.0
     let n = f.s.items.len()
     let top = if empty { std.f64.max(f.h * 0.27, 190.0) } else { std.f64.max((f.h * 0.1).round(), 44.0) }
     let most = std.num.max(((f.h - top - 80.0) / each).to_u64(), 1)
     let need = std.num.max((n + cols - 1) / cols, 1)
-    let rows = std.num.min(need, std.num.min(most, if folders { 3 } else { 5 }))
+    let rows = std.num.min(need, std.num.min(most, if folders { 3 } else { 4 }))
     let h = 46.0 + 10.0 + rows.to_f64() * each + 10.0
     let at = box(((f.w - w) * 0.5).round(), top, w, h)
     if !empty { f.shade() }
@@ -448,7 +458,7 @@ fn Face.gallery(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
             // A soft ground under all of it, name and picture.
             if on { f.slide_fill("choice", cell.grow(0.0 - 1.0), Fill { tint: nz.between(th.panel, th.accent, 0.2), corner: 13.0 }) } else if over { f.fill(cell.grow(0.0 - 1.0), Fill { tint: nz.between(th.panel, th.text, 0.05), corner: 13.0 }) }
             let b = box(cell.x + 8.0, cell.y + (if folders { 11.0 } else { 8.0 }), step - 16.0, face)
-            if folders { f.folder_tile(mut sh, i, b, on, over) } else { f.theme_tile(sh, i, b, on) }
+            if folders { f.folder_tile(mut sh, i, b, on, over) } else { f.theme_tile(mut sh, i, b, on) }
             f.zone(cell, .Row(i))
         }
     }
@@ -486,25 +496,23 @@ fn Face.folder_tile(mut f: Face, mut sh: ui.Window, i: u64, b: nz.Box4, on: bool
 }
 
 /// A theme as a tiny window in its own colours.
-fn Face.theme_tile(mut f: Face, sh: ui.Window, i: u64, b: nz.Box4, on: bool) needs { ui.WindowHost } {
+fn Face.theme_tile(mut f: Face, mut sh: ui.Window, i: u64, b: nz.Box4, on: bool) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
-    f.little(nz.THEMES[f.s.items[i].doc_at()], b, 0.16)
-    let _ = f.name(sh, b.x + 2.0, b.y + b.h + 15.0, b.w - 40.0, i, 12.0, on)
-    let n = f.s.items[i].note.clone()
-    let _ = f.words(sh, b.x + b.w - 2.0 - wide(sh, n, 11.0, SANS), b.y + b.h + 15.0, 40.0, n, 11.0, SANS, th.muted)
+    let k = f.s.items[i].doc_at()
+    f.little(mut sh, k, b)
+    let _ = f.name(sh, b.x + 2.0, b.y + b.h + 14.0, b.w - 4.0, i, 12.5, on)
+    let of = f.s.items[i].note.clone()
+    let _ = f.words(sh, b.x + 2.0, b.y + b.h + 30.0, b.w - 4.0, if of.is_empty() { "The one noz comes with" } else { of }, 11.0, SANS, th.muted)
 }
 
-fn Face.little(mut f: Face, t: nz.Theme, b: nz.Box4, edge: f64) {
-    f.fill(b, Fill { tint: t.ground, corner: 9.0, edge: .Some(nz.between(t.ground, t.text, edge)) })
-    let k = b.h / 74.0
-    f.fill(box(b.x + 10.0 * k, b.y + 10.0 * k, b.w * 0.42, b.h - 20.0 * k), Fill { tint: t.panel, corner: 5.0 })
-    f.fill(box(b.x + 10.0 * k + 8.0 * k, b.y + b.h - 26.0 * k, 9.0 * k, 9.0 * k), Fill { tint: t.accent, corner: 4.5 * k })
-    f.fill(box(b.x + 10.0 * k + 21.0 * k, b.y + b.h - 26.0 * k, 9.0 * k, 9.0 * k), Fill { tint: t.warm, corner: 4.5 * k })
-    let x = b.x + b.w * 0.42 + 22.0 * k
-    f.fill(box(x, b.y + 15.0 * k, b.w * 0.34, 3.5 * k), Fill { tint: t.strong, corner: 1.75 })
-    f.fill(box(x, b.y + 25.0 * k, b.w * 0.27, 3.0 * k), Fill { tint: t.text, corner: 1.5 })
-    f.fill(box(x, b.y + 34.0 * k, b.w * 0.2, 3.0 * k), Fill { tint: t.muted, corner: 1.5 })
-    f.fill(box(x, b.y + b.h - 25.0 * k, b.w * 0.2, 8.0 * k), Fill { tint: t.accent, corner: 4.0 * k })
+/// A theme as its painting, with its colours in the corner.
+fn Face.little(mut f: Face, mut sh: ui.Window, i: u64, b: nz.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
+    let t = nz.THEMES[i]
+    if i < f.arts.len() { f.pic(mut sh, 600 + i, b, 8.0, 1, .Art(i)) } else { f.fill(b, Fill { tint: t.ground, corner: 8.0 }) }
+    let c = box(b.x + 6.0, b.y + b.h - 22.0, 40.0, 16.0)
+    f.fill(c, Fill { tint: t.panel, corner: 8.0 })
+    let dots: [u32; 3] = [t.strong, t.accent, t.warm]
+    for k in 0..3u64 { f.fill(box(c.x + 4.0 + 12.0 * k.to_f64(), c.y + 4.0, 8.0, 8.0), Fill { tint: dots[k], corner: 4.0 }) }
 }
 
 /// A command, or a name.
@@ -747,9 +755,35 @@ fn Face.stars(mut f: Face) {
     }
 }
 
+/// The painting of the theme, over the whole window.
+fn Face.scene(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    if !(f.art is .Some(_)) { f.stars(); return }
+    let slot: u64 = 5
+    let mark = std.hash.xxh64(f.art_of, 3)
+    let had: Option<u64> = .None
+    for i in 0..f.tex.len() { if f.tex[i].slot == slot { had = .Some(i) } }
+    if f.art is .Some(p) {
+        let (w, h) = (p.w.to_u64(), p.h.to_u64())
+        if had is .Some(i) {
+            if f.tex[i].stamp != mark { f.tex[i].id = sh.replace_image(f.tex[i].id, p.pixels, w, h); f.tex[i].stamp = mark; f.tex[i].w = w; f.tex[i].h = h }
+        } else {
+            f.tex.push(Tex { slot, stamp: mark, id: sh.upload_image(p.pixels, w, h), seen: true, w, h, born: f.now })
+            had = .Some(f.tex.len() - 1)
+        }
+    }
+    let .Some(i) = had else { return }
+    f.tex[i].seen = true
+    let age = f.now - std.num.min(f.tex[i].born, f.now)
+    let see = if f.still || !f.s.moves { 1.0 } else { std.f64.min(age.to_f64() / 420_000_000.0, 1.0) }
+    if see < 1.0 { f.more = true }
+    let (a, b) = (f.tex[i].w.to_f64(), f.tex[i].h.to_f64())
+    let k = std.f64.max(f.w / a, f.h / b)
+    f.pieces.push(Piece { at: box(0.0, 0.0, f.w, f.h), kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: std.f64.max(see * (2.0 - see), 0.02), w: a * k, h: b * k }, layer: f.layer })
+}
+
 fn Face.start(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
-    f.stars()
+    f.scene(mut sh)
     let cx = f.w * 0.5
     let listed = f.s.mode is .Find
     let y = if listed { std.f64.max(f.h * 0.27, 190.0) - 148.0 } else { f.h * 0.5 - 150.0 }
@@ -764,9 +798,17 @@ fn Face.start(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
 
 fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
-    f.stars()
+    f.scene(mut sh)
     let cx = f.w * 0.5
     let mid = f.h * 0.5
+    // Small words need a quieter ground than a painting.
+    let cols = std.num.min(std.num.max(((f.w - 40.0) / 124.0).to_u64(), 1), 5)
+    let rows = std.num.min(std.num.max(((f.h - 210.0) / 88.0).to_u64(), 1), 3)
+    let less = (3 - rows).to_f64() * 44.0
+    let up: f64 = match f.s.step_at { 1 => 258.0 - less, 2 => 160.0, 3 => 252.0, _ => 0.0 }
+    let tall: f64 = match f.s.step_at { 1 => 500.0 - less * 2.0, 2 => 238.0, 3 => 452.0, _ => 0.0 }
+    let wide_ = std.f64.min(if f.s.step_at == 3 { 480.0 } else if f.s.step_at == 1 { cols.to_f64() * 124.0 + 60.0 } else { 700.0 }, f.w - 24.0)
+    if tall > 0.0 { f.fill(box(cx - wide_ * 0.5, mid - up, wide_, tall), Fill { tint: th.panel, alpha: 0.94, corner: 18.0, edge: .Some(nz.between(th.panel, th.text, 0.12)), lift: 1.0 }) }
     match f.s.step_at {
         0 => {
             f.pic(mut sh, 8, box(cx - 80.0, mid - 218.0, 160.0, 160.0), 0.0, f.s.theme, .Mark)
@@ -775,20 +817,24 @@ fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
             f.ahead(sh, mid + 122.0, "Begin")
         }
         1 => {
-            f.words_mid(sh, cx, mid - 220.0, f.w - 40.0, "Choose your colours", 34.0, SHOW, th.strong)
-            f.words_mid(sh, cx, mid - 182.0, f.w - 40.0, "These are a few of ${nz.THEMES.len()}. ⌘T has them all.", 13.5, SANS, th.muted)
+            f.words_mid(sh, cx, mid - 220.0 + less, f.w - 40.0, "Choose your colours", 34.0, SHOW, th.strong)
+            f.words_mid(sh, cx, mid - 182.0 + less, f.w - 40.0, "These are a few of ${nz.THEMES.len()}. ⌘T has them all.", 13.5, SANS, th.muted)
             let each = 124.0
             let tall = 88.0
-            for i in 0..nz.FIRST_THEMES {
+            // In a small window they come a page at a time.
+            let page = cols * rows
+            let from = if f.s.theme < nz.FIRST_THEMES { f.s.theme / page * page } else { 0 }
+            for i in from..std.num.min(from + page, nz.FIRST_THEMES) {
+                let k = i - from
                 let t = nz.THEMES[i]
-                let b = box(cx - each * 2.5 + (i % 5).to_f64() * each + 7.0, mid - 142.0 + (i / 5).to_f64() * (tall + 22.0), each - 14.0, tall - 22.0)
+                let b = box(cx - each * cols.to_f64() * 0.5 + (k % cols).to_f64() * each + 7.0, mid - 142.0 + less + (k / cols).to_f64() * (tall + 22.0), each - 14.0, tall - 22.0)
                 let on = i == f.s.theme
-                if on { f.slide_fill("dress", b.grow(4.0), Fill { tint: 0, alpha: 0.0, corner: 13.0, edge: .Some(th.accent), edge_w: 2.0 }) }
-                f.little(t, b, 0.2)
+                if on { f.slide_fill("dress", box(b.x - 6.0, b.y - 6.0, b.w + 12.0, b.h + 32.0), Fill { tint: nz.between(th.ground, th.accent, 0.26), corner: 13.0 }) }
+                f.little(mut sh, i, b)
                 f.words_mid(sh, b.x + b.w * 0.5, b.y + b.h + 16.0, each, t.name, 11.5, MEDIUM, if on { th.strong } else { th.muted })
                 f.zone(b.grow(6.0), .Dress(i))
             }
-            f.ahead(sh, mid + 226.0, "This one")
+            f.ahead(sh, mid + 198.0 - less, "This one")
         }
         2 => {
             f.words_mid(sh, cx, mid - 118.0, f.w - 40.0, "Shall noz look for your pictures?", 34.0, SHOW, th.strong)

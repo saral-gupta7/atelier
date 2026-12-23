@@ -144,7 +144,7 @@ test "the bars have a place of their own, and nothing is ever under them" {
         cmd(mut a, '.', false)
         a.f.fit()
         // In the calm mode the picture has the whole window, and the same small space on every side.
-        assert !a.f.barred() && a.f.s.room.h == 700.0 && a.f.s.room.pad == EDGE
+        assert !a.f.barred() && a.f.s.room.h == 700.0 && a.f.s.room.pad == EDGE + 2.0
     }
 }
 
@@ -291,5 +291,27 @@ test "a click tries a filter on, and only a second one or Keep it keeps it" {
         a.take(Msg.Point { how: .Down, x: 750.0, y: 350.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Up, x: 750.0, y: 350.0, clicks: 1, add: false })
         assert a.f.s.docs[0].edit.looks == nz.rack_looks(2) && a.f.s.mode is .Normal
+    }
+}
+
+test "the name over a split goes to it, and its cross closes it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let a = window()?
+        words(mut a, ":vs")
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.f.fit()
+        let one = a.f.s.focus
+        let all = a.f.s.places()
+        assert all.len() == 2 && a.f.s.room.cap > 0.0
+        let other = if all[0].pane == one { all[1].pane } else { all[0].pane }
+        a.f.zones.push(Zone { at: nz.Box4 { x: 100.0, y: 50.0, w: 100.0, h: 20.0 }, hit: .Pane(other), layer: 0 })
+        a.f.zones.push(Zone { at: nz.Box4 { x: 300.0, y: 50.0, w: 20.0, h: 20.0 }, hit: .Shut(other), layer: 0 })
+        a.take(Msg.Point { how: .Down, x: 150.0, y: 60.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Up, x: 150.0, y: 60.0, clicks: 1, add: false })
+        assert a.f.s.focus == other && a.f.s.open_panes() == 2
+        a.f.s.look_at(one)
+        a.take(Msg.Point { how: .Down, x: 310.0, y: 60.0, clicks: 1, add: false })
+        a.take(Msg.Point { how: .Up, x: 310.0, y: 60.0, clicks: 1, add: false })
+        assert a.f.s.focus == one && a.f.s.open_panes() == 1
     }
 }

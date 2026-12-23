@@ -28,7 +28,7 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "j k  h l", does: "The tools, then a tool’s rows" }
     Hint { keys: "Enter", does: "Open the tool" }
     Hint { keys: "c", does: "Crop: arrows move it, Shift with them sizes it" }
-    Hint { keys: "v", does: "Choose a part, to crop, copy, blur or hide" }
+    Hint { keys: "v", does: "Select a part; Space takes all of it" }
     Hint { keys: "p  A  s", does: "Pen, arrow, frame" }
     Hint { keys: "i", does: "Words. Esc when you are done" }
     Hint { keys: "m  x", does: "Pick up a mark; take off the last one" }

@@ -172,14 +172,15 @@ fn Session.list_again(mut s: Session) needs { std.sys.Fs } {
 
 fn themes_for(want: str) -> Vec<Item> {
     let names: Vec<str> = []
-    for t in THEMES { names.push(t.name.clone()) }
+    // The story counts as well as the name.
+    for t in THEMES { names.push("${t.name} ${t.of}") }
     let out: Vec<Item> = []
     if want.trim().is_empty() {
-        for i in 0..names.len() { out.push(Item { label: names[i].clone(), note: if THEMES[i].light { "light" } else { "dark" }, doc: i }) }
+        for i in 0..names.len() { out.push(Item { label: THEMES[i].name.clone(), note: THEMES[i].of.clone(), doc: i }) }
         return out
     }
     let m = fuzzy.Matcher.new(.Smart)
-    for r in m.rank_lines(want, names, 40, .Fuzzy) { out.push(Item { label: names[r.index].clone(), note: if THEMES[r.index].light { "light" } else { "dark" }, doc: r.index }) }
+    for r in m.rank_lines(want, names, 40, .Fuzzy) { out.push(Item { label: THEMES[r.index].name.clone(), note: THEMES[r.index].of.clone(), doc: r.index }) }
     out
 }
 

@@ -5,7 +5,7 @@ namespace nz
 pub fn Session.mode_word(s: Session) -> str {
     match s.mode {
         .Normal => if s.before { "Before" } else if s.editing { "Editing" } else { "" }
-        .Area => "Choose a part"
+        .Area => "Select"
         .Crop => "Crop"
         .Pen => "Pen"
         .Shape => match s.shape { .Arrow => "Arrow", .Line => "Line", .Frame => "Frame", .Ring => "Ring", .Glow => "Marker", .Blur => "Blur", _ => "Draw" }
@@ -141,7 +141,13 @@ pub fn icon(name: str, side: u64, tint: u32) -> image.Image {
         "text" => [[5.5, 8.0, 5.5, 5.5, 18.5, 5.5, 18.5, 8.0], [12.0, 5.5, 12.0, 18.5], [9.6, 18.5, 14.4, 18.5]]
         "undo" => [[8.5, 5.0, 4.5, 9.0, 8.5, 13.0], [4.5, 9.0, 14.5, 9.0, 16.6, 9.4, 18.3, 10.5, 19.3, 12.1, 19.5, 13.8, 19.1, 15.6, 18.0, 17.1, 16.4, 18.1, 14.5, 18.5, 10.0, 18.5]]
         "copy" => [[8.5, 8.5, 19.0, 8.5, 19.5, 9.0, 19.5, 19.0, 19.0, 19.5, 9.0, 19.5, 8.5, 19.0, 8.5, 8.5], [15.5, 8.0, 15.5, 5.0, 15.0, 4.5, 5.0, 4.5, 4.5, 5.0, 4.5, 15.0, 5.0, 15.5, 8.0, 15.5]]
-        "settings" => [[12.0, 12.0, 3.0], [12.0, 3.8, 12.0, 6.2], [12.0, 17.8, 12.0, 20.2], [3.8, 12.0, 6.2, 12.0], [17.8, 12.0, 20.2, 12.0], [6.2, 6.2, 7.9, 7.9], [16.1, 16.1, 17.8, 17.8], [6.2, 17.8, 7.9, 16.1], [16.1, 7.9, 17.8, 6.2]]
+        "settings" => [[9.5, 5.8, 10.4, 5.5, 10.7, 3.5, 13.3, 3.5, 13.6, 5.5, 14.6, 5.8, 15.5, 6.3, 17.1, 5.0, 19.0, 6.9, 17.7, 8.5, 18.2, 9.5, 18.5, 10.4, 20.5, 10.7, 20.5, 13.3, 18.5, 13.6, 18.2, 14.6, 17.7, 15.5, 19.0, 17.1, 17.1, 19.0, 15.5, 17.7, 14.5, 18.2, 13.6, 18.5, 13.3, 20.5, 10.7, 20.5, 10.4, 18.5, 9.4, 18.2, 8.5, 17.7, 6.9, 19.0, 5.0, 17.1, 6.3, 15.5, 5.8, 14.5, 5.5, 13.6, 3.5, 13.3, 3.5, 10.7, 5.5, 10.4, 5.8, 9.4, 6.3, 8.5, 5.0, 6.9, 6.9, 5.0, 8.5, 6.3, 9.5, 5.8], [12.0, 12.0, 2.7]]
+        "pixels" => [[4.5, 4.5, 19.5, 4.5, 19.5, 19.5, 4.5, 19.5, 4.5, 4.5], [12.0, 4.5, 12.0, 19.5], [4.5, 12.0, 19.5, 12.0]]
+        "blur" => [[12.0, 3.8, 16.4, 9.4, 17.6, 12.4, 17.5, 15.0, 16.2, 17.6, 14.2, 19.2, 12.0, 19.7, 9.8, 19.2, 7.8, 17.6, 6.5, 15.0, 6.4, 12.4, 7.6, 9.4, 12.0, 3.8]]
+        "ring" => [[12.0, 12.0, 7.6]]
+        "marker" => [[4.5, 19.5, 19.5, 19.5], [8.0, 15.5, 16.0, 7.5]]
+        "beside" => [[4.5, 5.5, 19.5, 5.5, 19.5, 18.5, 4.5, 18.5, 4.5, 5.5], [12.0, 5.5, 12.0, 18.5]]
+        "mark" => [[5.5, 18.5, 18.5, 5.5]]
         "screen" => [[4.0, 5.0, 20.0, 5.0, 20.0, 16.0, 4.0, 16.0, 4.0, 5.0], [12.0, 16.0, 12.0, 19.5], [8.5, 19.5, 15.5, 19.5]]
         "more" => [[12.0, 6.0, 12.0, 18.0], [6.0, 12.0, 18.0, 12.0]]
         "less" => [[6.0, 12.0, 18.0, 12.0]]
@@ -188,4 +194,96 @@ pub fn Session.choose(mut s: Session, i: u64) {
     s.item = .Some(i)
     if s.mode is .Find && s.list is .Themes { s.theme = s.items[i].doc }
     if s.mode is .Command { s.line = Line.of(s.items[i].value.clone()) }
+}
+
+/// How many places the light of a picture is taken from.
+pub const GLOW_W: u64 = 6
+pub const GLOW_H: u64 = 3
+
+/// The colours of picture `i`, place by place, for the light it throws on what is round it.
+pub fn Session.glow_of(s: Session, i: u64) -> Vec<f64> needs { std.tasks.Tasks } {
+    let out: Vec<f64> = []
+    if i >= s.docs.len() { return out }
+    let t = s.whole_pic(i, 40, 40)
+    let (w, h) = (t.w.to_u64(), t.h.to_u64())
+    if w < 2 || h < 2 { return out }
+    for y in 0..GLOW_H {
+        for x in 0..GLOW_W {
+            let (r, g, b, n) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+            for q in y * h / GLOW_H..std.num.max((y + 1) * h / GLOW_H, y * h / GLOW_H + 1) {
+                for p in x * w / GLOW_W..std.num.max((x + 1) * w / GLOW_W, x * w / GLOW_W + 1) {
+                    let k = (q * w + p) * 4
+                    r += t.pixels[k].to_f64()
+                    g += t.pixels[k + 1].to_f64()
+                    b += t.pixels[k + 2].to_f64()
+                    n += 1.0
+                }
+            }
+            out.push(r / n)
+            out.push(g / n)
+            out.push(b / n)
+        }
+    }
+    out
+}
+
+/// That light, spread smoothly over `w` by `h` pixels.
+pub fn glow_pic(c: Vec<f64>, w: u64, h: u64) -> image.Image {
+    let out = blank(w, h)
+    if c.len() < GLOW_W * GLOW_H * 3 { return out }
+    for y in 0..h {
+        let fy = std.f64.max((y.to_f64() + 0.5) / h.to_f64() * GLOW_H.to_f64() - 0.5, 0.0)
+        let y0 = std.num.min(fy.to_u64(), GLOW_H - 1)
+        let y1 = std.num.min(y0 + 1, GLOW_H - 1)
+        let ty = eased(fy - y0.to_f64())
+        for x in 0..w {
+            let fx = std.f64.max((x.to_f64() + 0.5) / w.to_f64() * GLOW_W.to_f64() - 0.5, 0.0)
+            let x0 = std.num.min(fx.to_u64(), GLOW_W - 1)
+            let x1 = std.num.min(x0 + 1, GLOW_W - 1)
+            let tx = eased(fx - x0.to_f64())
+            let k = (y * w + x) * 4
+            for q in 0..3u64 {
+                let a = c[(y0 * GLOW_W + x0) * 3 + q] * (1.0 - tx) + c[(y0 * GLOW_W + x1) * 3 + q] * tx
+                let b = c[(y1 * GLOW_W + x0) * 3 + q] * (1.0 - tx) + c[(y1 * GLOW_W + x1) * 3 + q] * tx
+                out.pixels[k + q] = clampf(a * (1.0 - ty) + b * ty, 0.0, 255.0).to_u8()
+            }
+            out.pixels[k + 3] = 255
+        }
+    }
+    out
+}
+
+fn eased(t: f64) -> f64 { let q = clampf(t, 0.0, 1.0); q * q * (3.0 - 2.0 * q) }
+
+/// A painting that stands behind words: the ground comes through it, more so at the foot, so that they can be read.
+pub fn quiet_art(mut p: image.Image, ground: u32) {
+    let (w, h) = (p.w.to_u64(), p.h.to_u64())
+    let c: [f64; 3] = [((ground >> 16) & 255).to_f64(), ((ground >> 8) & 255).to_f64(), (ground & 255).to_f64()]
+    for y in 0..h {
+        let v = y.to_f64() / h.to_f64()
+        let t = 0.16 + 0.70 * eased((v - 0.42) / 0.58)
+        for x in 0..w {
+            let k = (y * w + x) * 4
+            for q in 0..3u64 { p.pixels[k + q] = (p.pixels[k + q].to_f64() * (1.0 - t) + c[q] * t).to_u8() }
+        }
+    }
+}
+
+/// What a file is, for a line in the list: how large, which kind, how heavy.
+pub fn Session.brief(s: Session, i: u64) -> str {
+    let d = s.docs[i]
+    let kind = match kind_of(d.name) { "jpg" | "jpeg" => "JPEG".clone(), "tif" => "TIFF".clone(), k => k.upper() }
+    let out = kind.clone()
+    if d.known() { out = "${d.edit.w.round().to_u64()} × ${d.edit.h.round().to_u64()}" }
+    if d.known() && !kind.is_empty() { out = "$out  ·  $kind" }
+    if d.bytes > 0 { out = "$out  ·  ${heavy(d.bytes)}" }
+    if !d.why.is_empty() { out = "Can’t be read" }
+    out
+}
+
+fn heavy(n: u64) -> str {
+    if n < 1000 { return "$n B" }
+    if n < 1_000_000 { return "${n / 1000} KB" }
+    let t = (n + 50_000) / 100_000
+    "${t / 10}.${t % 10} MB"
 }

@@ -64,11 +64,13 @@ priv struct Grid { cols: u64, rows: u64, pad: f64, gap: f64 }
 /// How wide a tile may want to be.
 pub const TILES: [f64; 9] = [104.0, 140.0, 180.0, 236.0, 300.0, 380.0, 490.0, 640.0, 860.0]
 /// How tall a line of the list is.
-const LINE_TALL: f64 = 30.0
+const LINE_TALL: f64 = 52.0
+/// How wide the small picture in it is.
+const LINE_PIC: f64 = 54.0
 
 fn Session.grid(s: Session) -> Grid {
     let r = s.sheet_room()
-    let pad = s.room.pad + (if s.hush { 0.0 } else { 4.0 })
+    let pad = if s.compact { 8.0 } else { s.room.pad + (if s.hush { 0.0 } else { 4.0 }) }
     if s.compact { return Grid { cols: 1, rows: std.f64.max(((r.h - pad * 2.0) / LINE_TALL).floor(), 1.0).to_u64(), pad, gap: 0.0 } }
     let gap = 12.0
     // Three wide to two high, stretched so that they fill the room.
@@ -92,7 +94,7 @@ pub fn Session.tiles(s: Session) -> Vec<Tile> {
         for c in 0..g.cols {
             let i = (s.sheet_top + row) * g.cols + c
             if i < s.shelved.len() {
-                let at = if s.compact { Box4 { x: r.x + g.pad, y: r.y + g.pad + row.to_f64() * LINE_TALL, w: list - g.pad, h: LINE_TALL } } else {
+                let at = if s.compact { Box4 { x: r.x + g.pad, y: r.y + g.pad + row.to_f64() * LINE_TALL, w: list - g.pad * 2.0, h: LINE_TALL } } else {
                     let x0 = g.pad + wide * c.to_f64() / g.cols.to_f64()
                     let x1 = g.pad + wide * (c + 1).to_f64() / g.cols.to_f64() - g.gap
                     let y0 = g.pad + high * row.to_f64() / g.rows.to_f64()
@@ -125,9 +127,9 @@ pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
 }
 
 /// How wide the list is.
-fn Session.list_wide(s: Session) -> f64 {
+pub fn Session.list_wide(s: Session) -> f64 {
     let r = s.sheet_room()
-    if r.w < 560.0 { r.w } else { clampf((r.w * 0.34).round(), 235.0, 400.0) }
+    if r.w < 560.0 { r.w } else { clampf((r.w * 0.27).round(), 250.0, 340.0) }
 }
 
 /// Where the sheet shows the picture the choice rests on, whole.
@@ -138,8 +140,8 @@ pub fn Session.preview(s: Session) -> Option<Box4> {
     let list = s.list_wide()
     if !s.compact || list >= r.w { return .None }
     let g = s.grid()
-    let x = list + g.pad
-    .Some(Box4 { x: r.x + x, y: r.y + g.pad, w: r.w - x - g.pad, h: r.h - g.pad * 2.0 })
+    let pad = 24.0
+    .Some(Box4 { x: r.x + list + pad, y: r.y + pad, w: std.f64.max(r.w - list - pad * 2.0, 40.0), h: std.f64.max(r.h - pad * 2.0, 40.0) })
 }
 
 /// The picture the choice rests on, all of it, in `w` by `h` pixels.
