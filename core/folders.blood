@@ -15,6 +15,7 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
             "compact" => s.compact = rest == "1"
             "look" => s.may_look = std.num.parse_u64(rest) ?? 0
             "size" => s.size = std.num.min(std.num.parse_u64(rest) ?? 3, TILES.len() - 1)
+            "adapt" => s.adapt = rest == "1"
             "fades" => s.fades = rest == "1"
             "moves" => s.moves = rest == "1"
             "names" => s.names = rest == "1"
@@ -32,7 +33,7 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\n"
-    let all: [(str, bool); 7] = [("fades", s.fades), ("moves", s.moves), ("names", s.names), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
+    let all: [(str, bool); 8] = [("adapt", s.adapt), ("fades", s.fades), ("moves", s.moves), ("names", s.names), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
     for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
     for f in s.recent { t = "${t}folder $f\n" }

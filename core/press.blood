@@ -323,7 +323,11 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'q' | 'c' => s.close_pane(false)
             'o' => s.only()
             'z' => s.alone = !s.alone
-            '=' => s.splits.even()
+            'a' => s.set_adapt(!s.adapt)
+            '=' => {
+                s.set_adapt(false)
+                s.splits.even()
+            }
             '>' => s.widen(false, 0.04 * n.to_f64())
             '<' => s.widen(false, 0.0 - 0.04 * n.to_f64())
             '+' => s.widen(true, 0.04 * n.to_f64())
@@ -334,8 +338,16 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
+/// Has splits take the shape of their pictures, or keep to even shares.
+pub fn Session.set_adapt(mut s: Session, on: bool) needs { std.sys.Fs } {
+    s.adapt = on
+    s.keep_state()
+    s.say(if on { "Splits fit their pictures" } else { "Splits share the window evenly" })
+}
+
 /// Makes a split larger by hand, which only means something when they don't fit themselves.
 fn Session.widen(mut s: Session, down: bool, by: f64) needs { std.sys.Fs } {
+    if s.adapt { s.adapt = false; s.keep_state() }
     s.splits.size(s.focus, down, by)
 }
 

@@ -4,7 +4,7 @@ namespace nz
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 65] = [
+pub const HELP: [Hint; 66] = [
     Hint { keys: "", does: "Look" }
     Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
     Hint { keys: "gg  G  7G", does: "First, last, seventh" }
@@ -41,6 +41,7 @@ pub const HELP: [Hint; 65] = [
     Hint { keys: "", does: "Splits, for looking" }
     Hint { keys: "⌘D  ⇧⌘D", does: "Beside, below" }
     Hint { keys: "H J K L", does: "Move between them" }
+    Hint { keys: "^W a", does: "Fit their pictures, or share the window evenly" }
     Hint { keys: "^W > < + -", does: "Wider, narrower, taller, shorter" }
     Hint { keys: "^W z  ^W o", does: "Only this one for now; close the others" }
     Hint { keys: "⌘W", does: "Close this one" }

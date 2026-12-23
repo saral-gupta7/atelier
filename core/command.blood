@@ -3,7 +3,7 @@ namespace nz
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 49] = [
+pub const VERBS: [Verb; 50] = [
     Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
     Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
@@ -47,6 +47,7 @@ pub const VERBS: [Verb; 49] = [
     Verb { name: "redo", args: "", note: "One step on" }
     Verb { name: "reset", args: "[all]", note: "Take everything off this picture, or all of them" }
     Verb { name: "editing", args: "", note: "Start to edit, or stop" }
+    Verb { name: "fit", args: "", note: "Splits that fit their pictures, or even ones" }
     Verb { name: "theme", args: "[name]", note: "Change the colours" }
     Verb { name: "set", args: "scrollbind", note: "Move every pane together" }
     Verb { name: "hush", args: "", note: "Nothing but the picture" }
@@ -59,7 +60,7 @@ pub const VERBS: [Verb; 49] = [
 /// to edit first.
 pub struct Action { pub name: str, pub keys: str, does: str }
 
-pub const ACTIONS: [Action; 41] = [
+pub const ACTIONS: [Action; 42] = [
     Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
     Action { name: "Find a picture", keys: "⌘K", does: ":find" }
     Action { name: "All pictures", keys: "Tab", does: ":sheet" }
@@ -92,6 +93,7 @@ pub const ACTIONS: [Action; 41] = [
     Action { name: "The facts about it", keys: "i", does: ":info" }
     Action { name: "Split to the right", keys: "⌘D", does: ":pick" }
     Action { name: "Split below", keys: "⇧⌘D", does: ":pick below" }
+    Action { name: "Splits that fit their pictures", keys: "^W a", does: ":fit" }
     Action { name: "Close this split", keys: "⌘W", does: ":q" }
     Action { name: "Only this picture", keys: "^W o", does: ":only" }
     Action { name: "Actual size", keys: "z1", does: "z1" }
@@ -519,6 +521,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "redo" | "red" => s.redo(1)
         "reset" => if arg == "all" { s.strip_all() } else { s.strip_these() }
         "editing" => s.toggle_edit()
+        "fit" => s.set_adapt(!s.adapt)
         "larger" => s.resize_tiles(1)
         "smaller" => s.resize_tiles(0 - 1)
         "theme" | "colorscheme" | "colo" => if arg.is_empty() { s.ask_theme() } else if theme_at(arg) is .Some(i) { s.theme = i; s.keep_state() } else { s.warn("There is no theme called “$arg”") }

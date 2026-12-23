@@ -127,6 +127,8 @@ pub struct Session {
     pub size: u64 = 3
     /// The picture the choice rests on has the whole sheet.
     pub peek: bool = false
+    /// Splits take the shape of what is in them.
+    pub adapt: bool = true
     /// How many columns the open list has.
     pub list_cols: u64 = 1
     /// How noz behaves. Lines in the state file change these.
@@ -321,12 +323,26 @@ pub fn Session.places(s: Session) -> Vec<Placed> {
     let all = Box4 { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }
     if s.alone || s.open_panes() < 2 { return [Placed { pane: s.focus, at: all }] }
     let inner = all.grow(0.0 - s.room.pad)
+    if s.adapts() {
+        let shape: Vec<f64> = []
+        for p in s.panes { shape.push(if p.doc < s.docs.len() && s.docs[p.doc].known() { s.docs[p.doc].edit.w / s.docs[p.doc].edit.h } else { 1.4 }) }
+        return s.splits.fit(inner, s.room.gap, shape)
+    }
     s.splits.place(inner, s.room.gap)
+}
+
+/// Whether the splits have the shape of their pictures now. While one of them is still being chosen
+/// for, it needs room to choose in.
+pub fn Session.adapts(s: Session) -> bool {
+    if !s.adapt || s.alone || s.open_panes() < 2 { return false }
+    for p in s.panes { if p.open && p.pick { return false } }
+    true
 }
 
 /// How pictures sit in their panes.
 fn Session.snug(s: Session) -> Snug {
     let f = s.room.fine
+    if s.adapts() { return Snug { pad: 0.0, most: f * 6.0 } }
     Snug { pad: (if s.open_panes() > 1 && !s.alone { 4.0 } else { s.room.pad }) * f, most: std.f64.max(f, 1.0) }
 }
 
@@ -388,7 +404,7 @@ pub fn Session.stamp(s: Session, pane: u64, w: u64, h: u64) -> u64 {
     let mine = pane == s.focus
     let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].thumb_w} ${if s.docs[doc].pic is .Some(q) { q.levels[0].w } else { 0 }}" } else { "" }
     let look = if mine && s.mode is .Looks { s.look + 1 } else { 0 }
-    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }}"
+    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if s.adapts() { 1u64 } else { 0u64 }}"
     std.hash.xxh64(t, 0)
 }
 

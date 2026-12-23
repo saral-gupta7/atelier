@@ -92,6 +92,50 @@ pub fn Splits.place(s: Splits, r: Box4, gap: f64) -> Vec<Placed> {
     out
 }
 
+/// How tall something is for its width: `tall * width + plus`.
+@derive(Copy)
+priv struct Lean { tall: f64, plus: f64 }
+
+/// Panes of the shape of their pictures, side by side with nothing left over between them. `shape`
+/// has the width to the height of what each pane shows.
+pub fn Splits.fit(s: Splits, r: Box4, gap: f64, shape: Vec<f64>) -> Vec<Placed> {
+    let all = lean_of(s, s.root, gap, shape)
+    // As wide as the room, or as tall.
+    let w = std.f64.min(r.w, (r.h - all.plus) / all.tall)
+    let h = all.tall * w + all.plus
+    let out: Vec<Placed> = []
+    fit_in(s, s.root, Box4 { x: r.x + (r.w - w) * 0.5, y: r.y + (r.h - h) * 0.5, w, h }, gap, shape, mut out)
+    out
+}
+
+priv fn lean_of(s: Splits, i: u64, gap: f64, shape: Vec<f64>) -> Lean {
+    let n = s.nodes[i]
+    if n.pane is .Some(p) { return Lean { tall: 1.0 / clampf(if p < shape.len() { shape[p] } else { 1.0 }, 0.3, 3.4), plus: 0.0 } }
+    let a = lean_of(s, n.a, gap, shape)
+    let b = lean_of(s, n.b, gap, shape)
+    if n.down { return Lean { tall: a.tall + b.tall, plus: a.plus + b.plus + gap } }
+    let k = 1.0 / a.tall + 1.0 / b.tall
+    Lean { tall: 1.0 / k, plus: (a.plus / a.tall + b.plus / b.tall - gap) / k }
+}
+
+priv fn fit_in(s: Splits, i: u64, r: Box4, gap: f64, shape: Vec<f64>, mut out: Vec<Placed>) {
+    let n = s.nodes[i]
+    if n.pane is .Some(p) {
+        out.push(Placed { pane: p, at: Box4 { w: std.f64.max(r.w, 0.0), h: std.f64.max(r.h, 0.0), ..r } })
+        return
+    }
+    let a = lean_of(s, n.a, gap, shape)
+    if n.down {
+        let h = a.tall * r.w + a.plus
+        fit_in(s, n.a, Box4 { h, ..r }, gap, shape, mut out)
+        fit_in(s, n.b, Box4 { y: r.y + h + gap, h: r.h - h - gap, ..r }, gap, shape, mut out)
+    } else {
+        let w = (r.h - a.plus) / a.tall
+        fit_in(s, n.a, Box4 { w, ..r }, gap, shape, mut out)
+        fit_in(s, n.b, Box4 { x: r.x + w + gap, w: r.w - w - gap, ..r }, gap, shape, mut out)
+    }
+}
+
 priv fn put(s: Splits, i: u64, r: Box4, gap: f64, mut out: Vec<Placed>) {
     let n = s.nodes[i]
     if n.pane is .Some(p) {

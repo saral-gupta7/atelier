@@ -309,7 +309,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
     a.turned = a.stirred
     while !a.f.s.quit {
         // A window nobody can see gets no frames, and must not spin while it waits for one.
-        let wait: u64 = if a.f.s.rev != drawn || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
+        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
         let open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
             sh.poll_inputs(wait, mut into, mut sc, mut a, text)
@@ -368,7 +368,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             themed = a.f.s.theme
             let _ = sh.set_theme(if nz.THEMES[themed].light { .Light } else { .Dark })
         }
-        if a.f.s.rev != drawn {
+        if a.f.s.rev != drawn || a.f.moving() || a.f.ghosts.len() > 0 {
             a.know()
             a.f.lay(mut sh)
             drawn = a.f.s.rev

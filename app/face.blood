@@ -8,6 +8,8 @@ pub const HEAD: f64 = 42.0
 pub const FOOT: f64 = 60.0
 /// How wide the card at the right is.
 pub const SIDE: f64 = 264.0
+/// How long a split takes to come, go, or make room.
+const SHIFT_NS: u64 = 190_000_000
 
 /// Faces, in the order they are given to the window.
 pub const SANS: u8 = 16
@@ -54,6 +56,14 @@ pub const GOES: [nz.Tool; 6] = [
 
 struct Tex { slot: u64, stamp: u64, id: ui.ImageId, seen: bool }
 
+/// Where a pane's picture was.
+@derive(Copy)
+struct Spot { pane: u64, at: nz.Box4 }
+
+/// A picture whose split has gone, on its way out.
+@derive(Copy)
+struct Ghost { id: ui.ImageId, at: nz.Box4, corner: f64 }
+
 pub struct Face {
     pub s: nz.Session
     pub w: f64 = 1200.0
@@ -82,6 +92,14 @@ pub struct Face {
     pieces: Vec<Piece> = []
     layer: u64 = 0
     tex: Vec<Tex> = []
+    spots: Vec<Spot> = []
+    from: Vec<Spot> = []
+    ghosts: Vec<Ghost> = []
+    /// How the panes were cut when they were last drawn.
+    cut_as: str = ""
+    began: u64 = 0
+    /// Whether the panes were on the screen the last time.
+    had_panes: bool = false
 }
 
 fn box(x: f64, y: f64, w: f64, h: f64) -> nz.Box4 { nz.Box4 { x, y, w, h } }
@@ -227,8 +245,9 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     for i in 0..f.tex.len() { f.tex[i].seen = false }
     f.fit()
     f.zones.clear()
+    let panes = false
     if f.s.mode is .Welcome { f.welcome(mut sh) } else {
-        if f.s.docs.len() == 0 { f.start(mut sh) } else if f.s.sheet_whole() { f.sheet(mut sh) } else { f.panes(mut sh) }
+        if f.s.docs.len() == 0 { f.start(mut sh) } else if f.s.sheet_whole() { f.sheet(mut sh) } else { f.panes(mut sh); panes = true }
         if f.s.docs.len() > 0 && !f.bare() { f.bars(mut sh) }
         f.layer = CARDS
         match f.s.mode {
@@ -248,12 +267,37 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         }
         f.toast(sh)
     }
+    if !panes { f.spots.clear(); f.cut_as = "" }
+    f.had_panes = panes
     let i: u64 = 0
     while i < f.tex.len() {
         if f.tex[i].seen { i += 1; continue }
-        sh.release_image(f.tex[i].id)
+        let slot = f.tex[i].slot
+        // The picture of a split that has just closed stays until it has faded.
+        let pane = if slot >= 10 && slot < 40 { slot - 10 } else { 99 }
+        let kept = false
+        if panes && !f.still && f.s.moves && pane < f.s.panes.len() && !f.s.panes[pane].open {
+            for q in f.from { if q.pane == pane { f.ghosts.push(Ghost { id: f.tex[i].id, at: q.at, corner: 8.0 }); kept = true } }
+        }
+        if !kept { sh.release_image(f.tex[i].id) }
         let _ = f.tex.try_remove(i)
     }
+    // Everything is where it goes.
+    if !f.moving() {
+        for g in f.ghosts { sh.release_image(g.id) }
+        f.ghosts.clear()
+        f.from.clear()
+    }
+}
+
+/// Whether something is still on its way.
+pub fn Face.moving(f: Face) -> bool { f.began > 0 && !f.still && f.s.moves && f.now < f.began + SHIFT_NS }
+
+/// How far along that is, slowing down towards the end.
+fn Face.along(f: Face) -> f64 {
+    if !f.moving() { return 1.0 }
+    let t = 1.0 - (f.now - f.began).to_f64() / SHIFT_NS.to_f64()
+    1.0 - t * t * t
 }
 
 fn Face.hover(f: Face, at: nz.Box4) -> bool { at.holds(f.at) && !f.busy }
@@ -497,16 +541,40 @@ fn Face.toast(mut f: Face, sh: ui.Window) needs { ui.WindowHost } {
 /// Where a pane is in the window.
 pub fn Face.canvas(f: Face, p: nz.Placed) -> nz.Box4 { nz.Box4 { y: p.at.y + f.top(), ..p.at } }
 
+fn mixed(a: nz.Box4, b: nz.Box4, t: f64) -> nz.Box4 { box(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t) }
+
+/// Where something that is at `at` when everything has settled is now.
+fn Face.on_way(f: Face, pane: u64, at: nz.Box4, t: f64) -> nz.Box4 {
+    if t >= 1.0 { return at }
+    for q in f.from { if q.pane == pane { return mixed(q.at, at, t) } }
+    // One that has just come grows into its place.
+    mixed(at.grow(0.0 - std.f64.min(at.w, at.h) * 0.04), at, t)
+}
+
 fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
     let many = f.s.open_panes() > 1 && !f.s.alone
+    let snug = f.s.adapts()
+    let cuts = "${f.top()} ${f.carded()} ${f.strip()} ${f.s.editing} $snug"
+    for p in f.s.places() { cuts = "$cuts ${p.pane}" }
+    if cuts != f.cut_as {
+        // The panes were cut differently a moment ago: they go from there to here.
+        if !f.cut_as.is_empty() && f.had_panes && !f.still && f.s.moves {
+            f.from = f.spots.clone()
+            f.began = f.now
+        }
+        f.cut_as = cuts
+    }
+    let t = f.along()
+    for g in f.ghosts { f.pieces.push(Piece { at: g.at.grow(0.0 - std.f64.min(g.at.w, g.at.h) * 0.05 * t), kind: .Pic { id: g.id, corner: g.corner, alpha: 1.0 - t }, layer: 0 }) }
+    let spots: Vec<Spot> = []
     for p in f.s.places() {
         let at = f.canvas(p)
         let d = f.s.panes[p.pane].doc
         let mine = p.pane == f.s.focus
         let pick = f.s.panes[p.pane].pick
         if many {
-            f.fill(at, Fill { tint: nz.between(th.ground, th.panel, 0.4), corner: 9.0 })
+            if !snug { f.fill(at, Fill { tint: nz.between(th.ground, th.panel, 0.4), corner: 9.0 }) }
             if mine && !f.s.sheeted() { f.slide_fill("pane", at.grow(2.0), Fill { tint: th.accent, alpha: 0.0, corner: 10.0, edge: .Some(th.accent), edge_w: 1.25, edge_alpha: 0.75 }) }
         }
         if pick {
@@ -516,13 +584,18 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             let h = (at.h * f.scale).round().to_u64()
             let r = f.s.frame(p.pane, w, h)
             let on = box(at.x + r.x / f.scale, at.y + r.y / f.scale, r.w / f.scale, r.h / f.scale)
-            f.pic_on(mut sh, 10 + p.pane, on, on, if many { 8.0 } else { 4.0 }, 1.0, f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
-            if mine { f.over(at, on) }
+            let known = false
+            for q in f.from { if q.pane == p.pane { known = true } }
+            let now = f.on_way(p.pane, on, t)
+            f.pic_on(mut sh, 10 + p.pane, on, now, if many { 8.0 } else { 4.0 }, if known || t >= 1.0 { 1.0 } else { t }, f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
+            spots.push(Spot { pane: p.pane, at: now })
+            if mine && t >= 1.0 { f.over(at, on) }
         } else {
             let why = f.s.docs[d].why.clone()
             f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w - 40.0, why, 13.0, SANS, th.muted)
         }
     }
+    f.spots = move spots
 }
 
 /// A box on the page of the picture in focus, in the window.
