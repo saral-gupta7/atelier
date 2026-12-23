@@ -4,12 +4,23 @@ namespace nz
 pub struct Doc {
     pub path: str
     pub name: str
+    /// Where its pixels are read from: the file, or the original noz kept when it wrote over it.
+    source: str = ""
     pub pic: Option<Pic> = .None
     pub thumb: Option<image.Image> = .None
+    /// The change of the picture the small one was made after.
+    thumb_rev: u64 = 0
+    thumb_used: u64 = 0
+    /// How large the small one had to be.
+    thumb_w: u64 = 0
     pub tried: bool = false
+    /// Something is reading it now.
+    asked: bool = false
+    asked_thumb: bool = false
     /// Why it could not be read.
     pub why: str = ""
     pub bytes: u64 = 0
+    modified: i64 = 0
     /// How the file asks to be shown, before anything was done to it.
     base: Edit = Edit {}
     pub edit: Edit = Edit {}
@@ -18,21 +29,35 @@ pub struct Doc {
     tag: u64 = 0
     pub rev: u64 = 1
     saved: u64 = 1
+    /// How many steps had been taken when it was last saved; none can bring it back once they are gone.
+    saved_at: u64 = 0
     used: u64 = 0
+    /// Chosen in the sheet.
+    pub picked: bool = false
+    /// Only here so far: there is no file of it yet.
+    pub made: bool = false
 }
 
 pub fn Doc.at(path: str) -> Doc {
     let name = std.path.file_name(path) ?? path.clone()
-    Doc { path: path.clone(), name }
+    Doc { path: path.clone(), name, source: path.clone() }
 }
 
-pub fn Doc.changed(d: Doc) -> bool { d.rev != d.saved && d.undo.len() > 0 }
+pub fn Doc.changed(d: Doc) -> bool { d.made || d.rev != d.saved && (d.undo.len() > 0 || d.redo.len() > 0) }
+
+/// Whether it has ever been read.
+pub fn Doc.known(d: Doc) -> bool { d.pic is .Some(_) || d.edit.w > 1.0 || d.edit.h > 1.0 }
 
 /// Remembers the picture as it is. Steps with the same `tag` in a row undo together.
 fn Doc.keep(mut d: Doc, tag: u64) {
     if tag == 0 || tag != d.tag || d.undo.len() == 0 {
+        // A new way forward from before the save: the saved steps are gone.
+        if d.saved_at > d.undo.len() { d.saved_at = 1_000_000 }
         d.undo.push(d.edit.clone())
-        if d.undo.len() > 200 { let _ = try d.undo.remove(0) }
+        if d.undo.len() > 200 {
+            let _ = try d.undo.remove(0)
+            d.saved_at = if d.saved_at == 0 { 1_000_000 } else { d.saved_at - 1 }
+        }
     }
     d.tag = tag
     d.redo.clear()
@@ -45,6 +70,7 @@ fn Doc.back(mut d: Doc) -> bool {
     d.redo.push(move now)
     d.tag = 0
     d.rev += 1
+    d.settle()
     true
 }
 
@@ -54,7 +80,18 @@ fn Doc.forth(mut d: Doc) -> bool {
     d.undo.push(move now)
     d.tag = 0
     d.rev += 1
+    d.settle()
     true
+}
+
+/// Coming back to what the file holds is not a change.
+fn Doc.settle(mut d: Doc) { if d.undo.len() == d.saved_at { d.saved = d.rev } }
+
+/// The file now holds the picture as it stands.
+fn Doc.keep_saved(mut d: Doc) {
+    d.saved = d.rev
+    d.saved_at = d.undo.len()
+    d.tag = 0
 }
 
 pub const KINDS: [str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "qoi", "ppm", "pgm", "jfif"]
@@ -108,33 +145,82 @@ pub fn pictures_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// The way up a camera wrote into a JPEG, 1 to 8.
-fn camera_way(b: [u8]) -> u64 {
-    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 { return 1 }
+/// What a camera wrote into a JPEG.
+pub struct Exif { way: u64 = 1, make: str = "", model: str = "", lens: str = "", taken: str = "", iso: u64 = 0, stop: f64 = 0.0, open: f64 = 0.0, focal: f64 = 0.0, lat: f64 = 0.0, lon: f64 = 0.0, placed: bool = false }
+
+/// Where the block of tags starts, or nothing.
+fn tags_at(b: [u8]) -> Option<u64> {
+    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 { return .None }
     let at: u64 = 2
     while at + 4 < b.len() && b[at] == 0xff {
         let size = (b[at + 2].to_u64() << 8) | b[at + 3].to_u64()
-        if b[at + 1] == 0xda { return 1 }
-        if b[at + 1] == 0xe1 && at + 4 + 14 < b.len() && b[at + 4] == 'E' && b[at + 5] == 'x' && b[at + 6] == 'i' && b[at + 7] == 'f' {
-            let t = at + 10
-            let small = b[t] == 'I'
-            let dir = t + num(b, t + 4, 4, small)
-            let n = num(b, dir, 2, small)
-            for i in 0..n {
-                let e = dir + 2 + i * 12
-                if num(b, e, 2, small) == 0x0112 {
-                    let v = num(b, e + 8, 2, small)
-                    return if v >= 1 && v <= 8 { v } else { 1 }
-                }
-            }
-            return 1
-        }
+        if b[at + 1] == 0xda { return .None }
+        if b[at + 1] == 0xe1 && at + 18 < b.len() && b[at + 4] == 'E' && b[at + 5] == 'x' && b[at + 6] == 'i' && b[at + 7] == 'f' { return .Some(at + 10) }
         at += 2 + size
     }
-    1
+    .None
 }
 
-priv fn num(b: [u8], at: u64, n: u64, small: bool) -> u64 {
+pub fn exif_of(b: [u8]) -> Exif {
+    let out = Exif {}
+    let .Some(t) = tags_at(b) else { return out }
+    let small = b[t] == 'I'
+    let todo: Vec<u64> = [t + num(b, t + 4, 4, small)]
+    let seen: u64 = 0
+    let south = false
+    let west = false
+    while todo.try_pop() is .Some(dir) {
+        seen += 1
+        if seen > 4 { break }
+        let n = std.num.min(num(b, dir, 2, small), 200)
+        for i in 0..n {
+            let e = dir + 2 + i * 12
+            let kind = num(b, e + 2, 2, small)
+            let many = num(b, e + 4, 4, small)
+            let v = num(b, e + 8, 4, small)
+            match num(b, e, 2, small) {
+                0x0112 => {
+                    let w = num(b, e + 8, 2, small)
+                    if w >= 1 && w <= 8 { out.way = w }
+                }
+                0x010f => out.make = letters(b, t, e, many, small)
+                0x0110 => out.model = letters(b, t, e, many, small)
+                0xa434 => out.lens = letters(b, t, e, many, small)
+                0x9003 => out.taken = letters(b, t, e, many, small)
+                0x8827 => out.iso = if kind == 3 { num(b, e + 8, 2, small) } else { v }
+                0x829a => out.open = share(b, t + v, small)
+                0x829d => out.stop = share(b, t + v, small)
+                0x920a => out.focal = share(b, t + v, small)
+                0x8769 | 0x8825 => todo.push(t + v)
+                0x0001 => south = e + 8 < b.len() && b[e + 8] == 'S'
+                0x0003 => west = e + 8 < b.len() && b[e + 8] == 'W'
+                0x0002 => if kind == 5 && many == 3 { out.lat = degrees(b, t + v, small); out.placed = true }
+                0x0004 => if kind == 5 && many == 3 { out.lon = degrees(b, t + v, small) }
+                _ => ()
+            }
+        }
+    }
+    if south { out.lat = 0.0 - out.lat }
+    if west { out.lon = 0.0 - out.lon }
+    out
+}
+
+priv fn degrees(b: [u8], at: u64, small: bool) -> f64 { share(b, at, small) + share(b, at + 8, small) / 60.0 + share(b, at + 16, small) / 3600.0 }
+
+priv fn share(b: [u8], at: u64, small: bool) -> f64 {
+    let d = num(b, at + 4, 4, small)
+    if d == 0 { 0.0 } else { num(b, at, 4, small).to_f64() / d.to_f64() }
+}
+
+priv fn letters(b: [u8], t: u64, e: u64, many: u64, small: bool) -> str {
+    let at = if many <= 4 { e + 8 } else { t + num(b, e + 8, 4, small) }
+    let end = at
+    while end < b.len() && end < at + many && b[end] != 0 { end += 1 }
+    if end <= at { return "" }
+    std.text.from_utf8_lossy(b[at..end]).trim()
+}
+
+fn num(b: [u8], at: u64, n: u64, small: bool) -> u64 {
     if at + n > b.len() { return 0 }
     let v: u64 = 0
     for i in 0..n { v = (v << 8) | b[if small { at + n - 1 - i } else { at + i }].to_u64() }
@@ -152,30 +238,6 @@ fn stand_up(mut e: Edit, way: u64) {
         8 => e.turn(3)
         _ => ()
     }
-}
-
-/// Reads and decodes the file if that hasn't been done.
-pub fn Doc.load(mut d: Doc) needs { std.sys.Fs } {
-    if d.pic is .Some(_) || d.tried { return }
-    d.tried = true
-    let got = try {
-        let bytes = std.sys.Fs.read(d.path)?
-        d.bytes = bytes.len()
-        let way = camera_way(bytes)
-        let i = image.decode(bytes, image.Caps { max_pixels: 67_000_000, max_chunks: 65536 })?
-        let e = Edit.fresh(i.w, i.h)
-        stand_up(mut e, way)
-        if d.undo.len() == 0 && d.redo.len() == 0 { d.edit = e.clone() }
-        d.base = move e
-        d.pic = .Some(Pic.of(move i))
-        ""
-    } catch {
-        std.sys.IoError { .. } => "There is no file here that can be read"
-        image.Error.PixelLimit { w, h } => "$w × $h is larger than noz can open"
-        image.Error.Unsupported => "This kind of picture isn’t one noz can read"
-        image.Error.Malformed => "The file is damaged, or isn’t a picture"
-    }
-    d.why = got
 }
 
 /// Turns a picture into a file of the kind its name asks for.

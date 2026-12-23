@@ -1,25 +1,53 @@
 /// From a file's pixels and an edit to the pixels on the screen, or in the file that is saved.
 namespace nz
 
-/// A picture and smaller copies of it, each half the one before.
-pub struct Pic { pub levels: Vec<image.Image> }
+/// A picture, and smaller copies of it. The first may itself be smaller than the file: a copy the
+/// size of the screen is enough until somebody looks closer.
+pub struct Pic {
+    pub levels: Vec<image.Image>
+    /// The size of the file's own picture.
+    pub fw: u32
+    pub fh: u32
+    /// Nothing in it lets the ground through.
+    pub solid: bool = false
+}
 
-pub fn Pic.w(p: Pic) -> u32 { p.levels[0].w }
-pub fn Pic.h(p: Pic) -> u32 { p.levels[0].h }
+pub fn Pic.w(p: Pic) -> u32 { p.fw }
+pub fn Pic.h(p: Pic) -> u32 { p.fh }
+
+/// Whether every pixel of the file is here.
+pub fn Pic.whole(p: Pic) -> bool { p.levels[0].w == p.fw && p.levels[0].h == p.fh }
+
+/// How many bytes it takes up.
+pub fn Pic.bytes(p: Pic) -> u64 {
+    let n: u64 = 0
+    for l in p.levels { n += l.pixels.len() }
+    n
+}
 
 pub fn Pic.of(move i: image.Image) -> Pic {
+    let fw = i.w
+    let fh = i.h
+    Pic.part(move i, fw, fh)
+}
+
+/// A copy of a file `fw` by `fh`.
+pub fn Pic.part(move i: image.Image, fw: u32, fh: u32) -> Pic {
+    let solid = is_solid(i)
     let levels: Vec<image.Image> = []
     levels.push(move i)
-    loop {
-        let last = levels.len() - 1
-        let w = levels[last].w
-        let h = levels[last].h
-        if w < 400 || h < 400 { break }
-        let half = (try image.resample(levels[last], w / 2, h / 2, .Box)).ok()
-        let .Some(next) = move half else { break }
-        levels.push(move next)
+    Pic { levels, fw, fh, solid }
+}
+
+fn is_solid(i: image.Image) -> bool {
+    let s: [u8] = i.pixels
+    let n = s.len()
+    let at: u64 = 3
+    while at < n {
+        if s[at] != 255 { return false }
+        at += 4
     }
-    Pic { levels }
+    true
 }
 
 pub fn blank(w: u64, h: u64) -> image.Image {
@@ -38,7 +66,130 @@ priv fn cut(i: image.Image, x: u64, y: u64, w: u64, h: u64) -> image.Image {
     image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }
 }
 
-/// Shrinking without a tilt: Lanczos, straight from the nearest copy at least twice the size.
+/// How much each pixel of a line gives to each pixel of a shorter one.
+priv struct Taps { from: Vec<u32>, share: Vec<f32>, n: u64 }
+
+/// `out` pixels from `size` pixels that start at `from`, with a three-lobed Lanczos.
+priv fn taps(from: f64, size: f64, out: u64, most: u64) -> Taps {
+    let step = size / out.to_f64()
+    let wide = std.f64.max(step, 1.0)
+    let reach = 3.0 * wide
+    let n = std.num.min((reach.ceil() * 2.0).to_u64() + 1, most)
+    let at: Vec<u32> = Vec.with_capacity(out)
+    let share: Vec<f32> = Vec.filled(out * n, 0.0)
+    for i in 0..out {
+        let c = from + (i.to_f64() + 0.5) * step
+        let first = clampi((c - reach).floor().to_i64(), 0, (most - n).to_i64())
+        let sum = 0.0
+        for k in 0..n {
+            let d = ((first + k.to_i64()).to_f64() + 0.5 - c) / wide
+            let v = if d.abs() < 0.000001 { 1.0 } else if d.abs() >= 3.0 { 0.0 } else {
+                let q = d * std.f64.PI
+                q.sin() / q * ((q / 3.0).sin() / (q / 3.0))
+            }
+            share[i * n + k] = v.to_f32()
+            sum += v
+        }
+        if sum != 0.0 { for k in 0..n { share[i * n + k] = share[i * n + k] / sum.to_f32() } }
+        at.push(first.to_u32())
+    }
+    Taps { from: at, share, n }
+}
+
+/// The box `(x, y, w, h)` of `i` as a picture `dw` by `dh`, on every core there is.
+fn fold(i: image.Image, x: f64, y: f64, w: f64, h: f64, dw: u64, dh: u64, solid: bool) -> image.Image needs { std.tasks.Tasks } {
+    let iw = i.w.to_u64()
+    let ih = i.h.to_u64()
+    let out = blank(dw, dh)
+    if dw == 0 || dh == 0 { return out }
+    let src: [u8] = i.pixels
+    if dw == w.round().to_u64() && dh == h.round().to_u64() && x == x.floor() && y == y.floor() {
+        // The same size: nothing to work out.
+        let x0 = x.to_u64()
+        let y0 = y.to_u64()
+        std.tasks.par_for_chunks_mut(mut out.pixels, dw * 4) { n, row =>
+            let at = ((y0 + n) * iw + x0) * 4
+            let _ = std.slice.copy_bytes(mut row, src[at..at + dw * 4])
+        }
+        return out
+    }
+    let across = taps(x, w, dw, iw)
+    let down = taps(y, h, dh, ih)
+    // Only the columns that are used.
+    let c0 = across.from[0].to_u64()
+    let c1 = across.from[dw - 1].to_u64() + across.n
+    let cols = c1 - c0
+    std.tasks.par_for_chunks_mut(mut out.pixels, dw * 4) { n, row =>
+        let line: Vec<f32> = Vec.filled(cols * 4, 0.0)
+        let first = down.from[n].to_u64()
+        for k in 0..down.n {
+            let s = down.share[n * down.n + k]
+            if s != 0.0 {
+                let at = ((first + k) * iw + c0) * 4
+                gather(mut line, src[at..at + cols * 4], s, solid)
+            }
+        }
+        squeeze(mut row, line, across, c0, dw, solid)
+    }
+    out
+}
+
+/// Adds a share of one row to a line of sums.
+priv fn gather(mut line: [f32], from: [u8], s: f32, solid: bool) {
+    if solid {
+        for i in 0..std.num.min(line.len(), from.len()) { line[i] = line[i] + from[i].to_f32() * s }
+        return
+    }
+    let n = std.num.min(line.len(), from.len()) / 4
+    for i in 0..n {
+        let o = i * 4
+        let a = from[o + 3].to_f32() * s
+        let q = a / 255.0
+        line[o] = line[o] + from[o].to_f32() * q
+        line[o + 1] = line[o + 1] + from[o + 1].to_f32() * q
+        line[o + 2] = line[o + 2] + from[o + 2].to_f32() * q
+        line[o + 3] = line[o + 3] + a
+    }
+}
+
+@inline
+priv fn level(x: f32) -> u8 { std.f32.max(0.0, std.f32.min(255.0, x + 0.5)).to_u8() }
+
+priv fn squeeze(mut row: [u8], line: [f32], t: Taps, c0: u64, dw: u64, solid: bool) {
+    let from: [u32] = t.from
+    let share: [f32] = t.share
+    for x in 0..dw {
+        let at = (from[x].to_u64() - c0) * 4
+        let sh = x * t.n
+        let r: f32 = 0.0
+        let g: f32 = 0.0
+        let b: f32 = 0.0
+        let a: f32 = 0.0
+        for k in 0..t.n {
+            let s = share[sh + k]
+            let o = at + k * 4
+            r += line[o] * s
+            g += line[o + 1] * s
+            b += line[o + 2] * s
+            a += line[o + 3] * s
+        }
+        let o = x * 4
+        if solid {
+            row[o] = level(r)
+            row[o + 1] = level(g)
+            row[o + 2] = level(b)
+            row[o + 3] = 255
+        } else if a > 0.25 {
+            let u = 255.0 / a
+            row[o] = level(r * u)
+            row[o + 1] = level(g * u)
+            row[o + 2] = level(b * u)
+            row[o + 3] = level(a)
+        }
+    }
+}
+
+/// Shrinking without a tilt, from the smallest copy that still has enough in it.
 priv fn shrink(p: Pic, t: Affine, show: Box4, mut out: image.Image) -> bool needs { std.tasks.Tasks } {
     let page = Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() }
     let sw = p.w().to_f64()
@@ -47,11 +198,8 @@ priv fn shrink(p: Pic, t: Affine, show: Box4, mut out: image.Image) -> bool need
     if see.w < 0.5 || see.h < 0.5 { return true }
     let k = t.scale()
     let l: u64 = 0
-    let left = k
-    while l + 1 < p.levels.len() && left * 2.0 <= 0.5 {
-        l += 1
-        left *= 2.0
-    }
+    while l + 1 < p.levels.len() && p.levels[l + 1].w.to_f64() / sw >= k * 1.4 { l += 1 }
+    if p.levels[l].w.to_f64() / sw < k * 0.995 { return false }
     let lw = p.levels[l].w.to_f64()
     let lh = p.levels[l].h.to_f64()
     let from = t.back().cover(see)
@@ -67,16 +215,9 @@ priv fn shrink(p: Pic, t: Affine, show: Box4, mut out: image.Image) -> bool need
     let dw = std.num.max((to.x + to.w).round().to_i64() - dx, 1)
     let dh = std.num.max((to.y + to.h).round().to_i64() - dy, 1)
     let across = t.b.abs() < t.a.abs()
-    let piece = if x0 == 0.0 && y0 == 0.0 && x1 == lw && y1 == lh { Option<image.Image>.None } else {
-        Option.Some(cut(p.levels[l], x0.to_u64(), y0.to_u64(), (x1 - x0).to_u64(), (y1 - y0).to_u64()))
-    }
-    let uw = (if across { dw } else { dh }).to_u32()
-    let uh = (if across { dh } else { dw }).to_u32()
-    let small = match piece {
-        .Some(c) => (try image.resample(c, uw, uh, .Lanczos)).ok()
-        .None => (try image.resample(p.levels[l], uw, uh, .Lanczos)).ok()
-    }
-    let .Some(s) = move small else { return false }
+    let uw = (if across { dw } else { dh }).to_u64()
+    let uh = (if across { dh } else { dw }).to_u64()
+    let s = fold(p.levels[l], x0, y0, x1 - x0, y1 - y0, uw, uh, p.solid)
     let src: [u8] = s.pixels
     let wide = out.w.to_u64()
     let clip = Box4 { x: show.x.round(), y: show.y.round(), w: show.w.round(), h: show.h.round() }.meet(page)
@@ -87,10 +228,19 @@ priv fn shrink(p: Pic, t: Affine, show: Box4, mut out: image.Image) -> bool need
     let stride = uw.to_i64()
     let left_x = if dx > cx0 { dx } else { cx0 }
     let right_x = if dx + dw < cx1 { dx + dw } else { cx1 }
+    if right_x <= left_x { return true }
+    let plain = across && t.a > 0.0 && t.d > 0.0
     std.tasks.par_for_chunks_mut(mut out.pixels, wide * 4) { n, row =>
         let y = n.to_i64()
         if y >= dy && y < dy + dh && y >= cy0 && y < cy1 {
             let v = y - dy
+            if plain {
+                let at = ((v * stride + left_x - dx) * 4).to_u64()
+                let some = ((right_x - left_x) * 4).to_u64()
+                let o = left_x.to_u64() * 4
+                let _ = std.slice.copy_bytes(mut row[o..o + some], src[at..at + some])
+                return
+            }
             for x in left_x..right_x {
                 let u = x - dx
                 let (i, j) = if across {
@@ -143,12 +293,9 @@ priv fn soft(s: [u8], w: i64, h: i64, x: f64, y: f64, p: Px, k: f32) -> Px {
 priv fn sample(p: Pic, t: Affine, view: Affine, e: Edit, show: Box4, mut out: image.Image) needs { std.tasks.Tasks } {
     let k = t.scale()
     let l: u64 = 0
-    let left = k
-    while l + 1 < p.levels.len() && left * 2.0 <= 1.0 {
-        l += 1
-        left *= 2.0
-    }
+    while l + 1 < p.levels.len() && p.levels[l + 1].w.to_f64() / p.w().to_f64() >= k { l += 1 }
     let lev = p.levels[l]
+    let left = k * p.w().to_f64() / lev.w.to_f64()
     let lw = lev.w.to_i64()
     let lh = lev.h.to_i64()
     let sw = p.w().to_f64()
@@ -157,7 +304,7 @@ priv fn sample(p: Pic, t: Affine, view: Affine, e: Edit, show: Box4, mut out: im
     let ky = lh.to_f64() / sh
     let back = t.back()
     let src: [u8] = lev.pixels
-    let hard = k >= 6.0
+    let hard = left >= 6.0
     let twice = left < 0.95
     let wide = out.w.to_u64()
     let vk = view.scale()
@@ -175,8 +322,8 @@ priv fn sample(p: Pic, t: Affine, view: Affine, e: Edit, show: Box4, mut out: im
                 if es > 0.0 && !inside {
                     let c = Px {}
                     if hard {
-                        let ix = clampi(q.x.floor().to_i64(), 0, lw - 1)
-                        let iy = clampi(q.y.floor().to_i64(), 0, lh - 1)
+                        let ix = clampi((q.x * kx).floor().to_i64(), 0, lw - 1)
+                        let iy = clampi((q.y * ky).floor().to_i64(), 0, lh - 1)
                         c = add(c, src, ((iy * lw + ix) * 4).to_u64(), 1.0)
                     } else if twice {
                         for s in 0..4u64 {
@@ -274,10 +421,33 @@ fn soften(mut i: image.Image, reach: f64) needs { std.tasks.Tasks } {
     }
 }
 
+/// Pulls each pixel away from the ones round it.
+priv fn crispen(mut i: image.Image, by: f32) needs { std.tasks.Tasks } {
+    let w = i.w.to_u64()
+    let h = i.h.to_u64()
+    if w < 3 || h < 3 { return }
+    let was: Vec<u8> = i.pixels.clone()
+    let s: [u8] = was
+    std.tasks.par_for_chunks_mut(mut i.pixels, w * 4) { y, row =>
+        if y > 0 && y + 1 < h {
+            for x in 1..w - 1 {
+                let at = (y * w + x) * 4
+                if s[at + 3] == 255 && s[at - 1] == 255 && s[at + 7] == 255 && s[at - w * 4 + 3] == 255 && s[at + w * 4 + 3] == 255 {
+                    for c in 0..3u64 {
+                        let mid = s[at + c].to_f32()
+                        let round = (s[at + c - 4].to_f32() + s[at + c + 4].to_f32() + s[at + c - w * 4].to_f32() + s[at + c + w * 4].to_f32()) * 0.25
+                        row[x * 4 + c] = level(mid + (mid - round) * by * 2.2)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The page `e` describes, seen through `view` on `w` by `h` pixels. Clear where there is no picture.
 pub fn draw(p: Pic, e: Edit, view: Affine, w: u64, h: u64, f: Font) -> image.Image needs { std.tasks.Tasks } {
     let k = view.scale()
-    let reach = e.reach(e.blur) * k
+    let reach = e.reach(e.dial[BLUR]) * k
     // Blurs look past the edge of the screen, so they are drawn on a larger page and cut.
     let most = 0.0
     for m in e.marks { if m.kind is .Blur { most = std.f64.max(most, e.reach(m.size.to_i64()) * k) } }
@@ -302,9 +472,24 @@ priv fn paint(p: Pic, e: Edit, view: Affine, w: u64, h: u64, f: Font) -> image.I
     let k = t.scale()
     let done = t.square() && k < 0.999 && shrink(p, t, show, mut out)
     if !done { sample(p, t, view, e, show, mut out) }
-    soften(mut out, e.reach(e.blur) * view.scale())
-    if e.toned() { std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { _, row => tone_row(e, mut row) } }
+    soften(mut out, e.reach(e.dial[BLUR]) * view.scale())
+    if e.dial[SHARPEN] != 0 { crispen(mut out, e.dial[SHARPEN].to_f32() / 100.0) }
+    if e.toned() {
+        let tone = e.tone()
+        std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { n, row => tone_row(e, tone, view, n.to_f64() + 0.5, mut row) }
+    }
     for m in e.marks { put_mark(mut out, m, e, t, show, f) }
+    out
+}
+
+/// Only the picture, turned and cut, with nothing done to its colours.
+fn lay_down(p: Pic, e: Edit, view: Affine, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    let out = blank(w, h)
+    if w == 0 || h == 0 { return out }
+    let t = e.place.then(view)
+    let show = view.cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
+    let done = t.square() && t.scale() < 0.999 && shrink(p, t, show, mut out)
+    if !done { sample(p, t, view, e, show, mut out) }
     out
 }
 

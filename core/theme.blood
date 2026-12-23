@@ -14,8 +14,9 @@ pub struct Theme {
     pub warm: u32
 }
 
-pub const THEMES: [Theme; 14] = [
-    Theme { name: "Nozoku", id: "nozoku", light: false, ground: 0x0f0f11, panel: 0x1a1a1e, strong: 0xf2f0ea, text: 0xc9c7c1, muted: 0x7d7b78, accent: 0xff7a59, warm: 0xf4c26b }
+pub const THEMES: [Theme; 15] = [
+    Theme { name: "Luna", id: "luna", light: false, ground: 0x0c0e14, panel: 0x161923, strong: 0xf4f5ee, text: 0xc8ccd2, muted: 0x7f8593, accent: 0xbfe6c0, warm: 0xffd08a }
+    Theme { name: "Ember", id: "ember", light: false, ground: 0x0f0f11, panel: 0x1a1a1e, strong: 0xf2f0ea, text: 0xc9c7c1, muted: 0x7d7b78, accent: 0xff7a59, warm: 0xf4c26b }
     Theme { name: "Hush Dark", id: "hush-dark", light: false, ground: 0x111312, panel: 0x191c1a, strong: 0xeceeec, text: 0xd0d4d1, muted: 0x8f9791, accent: 0x8cc9a6, warm: 0xe6b566 }
     Theme { name: "Vague", id: "vague", light: false, ground: 0x141415, panel: 0x1c1c1e, strong: 0xe4e4e4, text: 0xcdcdcd, muted: 0x878787, accent: 0x7e98e8, warm: 0xe8b589 }
     Theme { name: "Tokyo Night", id: "tokyo-night", light: false, ground: 0x1a1b26, panel: 0x222436, strong: 0xdce4ff, text: 0xc0caf5, muted: 0x9aa5ce, accent: 0x7aa2f7, warm: 0xbb9af7 }
@@ -34,6 +35,8 @@ pub const THEMES: [Theme; 14] = [
 /// The theme called `name`, by its name or id, however it is written.
 pub fn theme_at(name: str) -> Option<u64> {
     let want = name.trim().lower()
+    // What it was called at first.
+    if want == "nozoku" { return theme_at("ember") }
     if want.is_empty() { return .None }
     for i in 0..THEMES.len() {
         if THEMES[i].id == want || THEMES[i].name.lower() == want { return .Some(i) }

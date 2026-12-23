@@ -1,0 +1,19 @@
+/// Keeping what noz holds in memory small.
+namespace nz
+
+/// On a Mac, freed room for whole pictures stays with the program unless it was started with this
+/// set, and a folder of large photos leaves hundreds of megabytes behind. Starts the program over,
+/// once, with it set; everything else about it stays the same.
+pub fn start_small() needs { std.sys.Host, std.sys.ProcSys } {
+    if std.os.target_os() != 1 { return }
+    let env = std.sys.Env.snapshot()
+    if env.get("MallocLargeCache") is .Some(_) { return }
+    let me: str = std.sys.Process.self_path() ?? ""
+    if me.is_empty() { return }
+    let line: Vec<str> = [me.clone()]
+    for a in std.os.args() { line.push(a.clone()) }
+    let _ = (try {
+        let next = std.sys.EnvMap.set(move env, "MallocLargeCache", "0")?
+        std.sys.exec_replace(me, line, next)?
+    }).ok()
+}

@@ -3,47 +3,106 @@ namespace nz
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 34] = [
-    Verb { name: "w", args: "[name]", note: "Save a copy, beside the picture" }
-    Verb { name: "wq", args: "[name]", note: "Save a copy and close" }
+pub const VERBS: [Verb; 48] = [
+    Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
+    Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
     Verb { name: "qa", args: "", note: "Leave" }
     Verb { name: "e", args: "file", note: "Open a picture or a folder" }
+    Verb { name: "folder", args: "[path]", note: "Go to another folder" }
     Verb { name: "vs", args: "[file]", note: "Split, side by side" }
     Verb { name: "sp", args: "[file]", note: "Split, one above the other" }
     Verb { name: "only", args: "", note: "Keep only this pane" }
+    Verb { name: "rename", args: "name", note: "Give the file another name" }
+    Verb { name: "trash", args: "", note: "Move the file to the bin" }
     Verb { name: "filter", args: "name", note: "Put a filter on, or take it off" }
     Verb { name: "rotate", args: "degrees", note: "Turn by any number of degrees" }
     Verb { name: "flip", args: "h | v", note: "Mirror it" }
     Verb { name: "crop", args: "16:9 | 800x600+0+0", note: "Cut it to a shape or an area" }
-    Verb { name: "blur", args: "0-100", note: "Soften the whole picture" }
-    Verb { name: "opacity", args: "0-100", note: "Let what is behind it through" }
     Verb { name: "light", args: "-100-100", note: "Brighter or darker" }
     Verb { name: "contrast", args: "-100-100", note: "Harder or softer" }
+    Verb { name: "highlights", args: "-100-100", note: "Only the bright parts" }
+    Verb { name: "shadows", args: "-100-100", note: "Only the dark parts" }
+    Verb { name: "fade", args: "0-100", note: "Left in the sun" }
     Verb { name: "colour", args: "-100-100", note: "More colour, or none" }
+    Verb { name: "vibrance", args: "-100-100", note: "More of the pale colours" }
     Verb { name: "warmth", args: "-100-100", note: "Toward amber, or blue" }
+    Verb { name: "tint", args: "-100-100", note: "Toward pink, or green" }
+    Verb { name: "hue", args: "-100-100", note: "Every colour round the wheel" }
+    Verb { name: "sharpen", args: "0-100", note: "Crisper edges" }
+    Verb { name: "blur", args: "0-100", note: "Soften the whole picture" }
+    Verb { name: "grain", args: "0-100", note: "Specks, as on film" }
+    Verb { name: "vignette", args: "0-100", note: "Darker toward the corners" }
+    Verb { name: "opacity", args: "0-100", note: "Let what is behind it through" }
     Verb { name: "text", args: "words", note: "Write in the middle of the view" }
     Verb { name: "pen", args: "", note: "Draw" }
     Verb { name: "arrow", args: "", note: "Point at something" }
     Verb { name: "zoom", args: "percent | fit | fill", note: "How large it is shown" }
     Verb { name: "next", args: "", note: "The next picture" }
     Verb { name: "prev", args: "", note: "The picture before" }
-    Verb { name: "sheet", args: "", note: "All of them, small" }
+    Verb { name: "sheet", args: "", note: "All of them" }
     Verb { name: "copy", args: "", note: "Copy the picture as it is now" }
-    Verb { name: "info", args: "", note: "Where it is and how large" }
+    Verb { name: "info", args: "", note: "The facts about it" }
     Verb { name: "undo", args: "", note: "One step back" }
     Verb { name: "redo", args: "", note: "One step on" }
     Verb { name: "reset", args: "", note: "As it was when it was opened" }
-    Verb { name: "theme", args: "name", note: "Change the colours" }
+    Verb { name: "theme", args: "[name]", note: "Change the colours" }
     Verb { name: "set", args: "scrollbind", note: "Move every pane together" }
-    Verb { name: "browse", args: "", note: "Choose files in a window" }
+    Verb { name: "hush", args: "", note: "Nothing but the picture" }
+    Verb { name: "browse", args: "", note: "Choose files in the system’s window" }
+    Verb { name: "welcome", args: "", note: "The first steps, again" }
     Verb { name: "help", args: "", note: "Every key" }
 ]
 
+/// Things to do, by name. Those that start with `:` are commands, the rest are keys.
+pub struct Action { pub name: str, pub keys: str, does: str }
+
+pub const ACTIONS: [Action; 41] = [
+    Action { name: "Open a folder", keys: "gf", does: ":folder" }
+    Action { name: "Find a picture", keys: "Space", does: ":find" }
+    Action { name: "All pictures", keys: "Tab", does: ":sheet" }
+    Action { name: "Save", keys: "w", does: ":w" }
+    Action { name: "Save a copy", keys: "W", does: "W" }
+    Action { name: "Undo", keys: "u", does: ":undo" }
+    Action { name: "Redo", keys: "^R", does: ":redo" }
+    Action { name: "Back to the start", keys: ":reset", does: ":reset" }
+    Action { name: "Crop", keys: "c", does: "c" }
+    Action { name: "Choose an area", keys: "v", does: "v" }
+    Action { name: "Adjust light and colour", keys: "a", does: "a" }
+    Action { name: "Filters", keys: "e", does: "e" }
+    Action { name: "Turn right", keys: "r", does: "r" }
+    Action { name: "Turn left", keys: "R", does: "R" }
+    Action { name: "Flip side to side", keys: "f", does: "f" }
+    Action { name: "Flip top to bottom", keys: "F", does: "F" }
+    Action { name: "Draw with the pen", keys: "p", does: "p" }
+    Action { name: "Draw an arrow", keys: "A", does: "A" }
+    Action { name: "Draw a frame", keys: "s", does: "s" }
+    Action { name: "Draw a ring", keys: "s o", does: "so" }
+    Action { name: "Highlight", keys: "s g", does: "sg" }
+    Action { name: "Blur a part", keys: "s b", does: "sb" }
+    Action { name: "Write on it", keys: "i", does: "i" }
+    Action { name: "Pick up a mark", keys: "m", does: "m" }
+    Action { name: "Copy the picture", keys: "y", does: ":copy" }
+    Action { name: "Copy its path", keys: ":path", does: ":path" }
+    Action { name: "Rename the file", keys: ":rename", does: ":rename" }
+    Action { name: "Move it to the bin", keys: ":trash", does: ":trash" }
+    Action { name: "Show it in its folder", keys: ":reveal", does: ":reveal" }
+    Action { name: "The facts about it", keys: "I", does: ":info" }
+    Action { name: "Split to the right", keys: "^W v", does: ":pick" }
+    Action { name: "Split below", keys: "^W s", does: ":pick below" }
+    Action { name: "Close this pane", keys: "^W q", does: ":q" }
+    Action { name: "Only this pane", keys: "^W o", does: ":only" }
+    Action { name: "Actual size", keys: "z1", does: "z1" }
+    Action { name: "Fit the window", keys: "0", does: "0" }
+    Action { name: "Before and after", keys: "\\", does: "\\" }
+    Action { name: "Nothing but the picture", keys: "gq", does: ":hush" }
+    Action { name: "Theme", keys: ":theme", does: ":theme" }
+    Action { name: "The first steps, again", keys: ":welcome", does: ":welcome" }
+    Action { name: "Every key", keys: "?", does: ":help" }
+]
+
 fn Session.ask(mut s: Session, m: Mode, text: str) needs { std.sys.Fs } {
-    if m is .Command { s.kept_theme = s.theme }
-    let sheet = s.mode is .Sheet && m is .Search
-    s.sheet_search = sheet
+    s.kept_theme = s.theme
     s.mode = m
     s.line = Line.of(text.clone())
     s.typed = text.clone()
@@ -73,11 +132,78 @@ fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
             s.items = s.offers(s.line.text)
             s.theme = s.kept_theme
         }
-        .Find => {
-            s.items = s.found(s.line.text)
-            if s.items.len() > 0 { s.item = .Some(0) }
+        .Find => s.list_again()
+        // The sheet follows what is typed.
+        .Search => if s.sheeted() {
+            s.sift = s.line.text.clone()
+            s.shelf_old = true
+            s.sheet_top = 0
+            s.sheet_keep()
         }
         _ => ()
+    }
+}
+
+/// Fills the open list for what has been typed.
+fn Session.list_again(mut s: Session) needs { std.sys.Fs } {
+    let want = s.line.text.clone()
+    let had = s.item ?? 0
+    let same = s.typed == want
+    s.items = match s.list {
+        .Pictures => s.found(want)
+        .Folders => s.folders_for(want)
+        .Themes => themes_for(want)
+        .Actions => s.actions_for(want)
+    }
+    s.item = if s.items.len() > 0 { .Some(if same { std.num.min(had, s.items.len() - 1) } else { 0 }) } else { .None }
+    if s.list is .Themes && want.is_empty() && !same { s.item = .Some(s.theme) }
+}
+
+fn themes_for(want: str) -> Vec<Item> {
+    let names: Vec<str> = []
+    for t in THEMES { names.push(t.name.clone()) }
+    let out: Vec<Item> = []
+    if want.trim().is_empty() {
+        for i in 0..names.len() { out.push(Item { label: names[i].clone(), note: if THEMES[i].light { "light" } else { "dark" }, doc: i }) }
+        return out
+    }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(want, names, 40, .Fuzzy) { out.push(Item { label: names[r.index].clone(), note: if THEMES[r.index].light { "light" } else { "dark" }, doc: r.index }) }
+    out
+}
+
+fn Session.actions_for(s: Session, want: str) -> Vec<Item> {
+    let names: Vec<str> = []
+    for a in ACTIONS { names.push(a.name.clone()) }
+    let out: Vec<Item> = []
+    if want.trim().is_empty() {
+        for a in ACTIONS { out.push(Item { label: a.name.clone(), note: a.keys.clone(), value: a.does.clone() }) }
+        return out
+    }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(want, names, 40, .Fuzzy) { out.push(Item { label: names[r.index].clone(), note: ACTIONS[r.index].keys.clone(), value: ACTIONS[r.index].does.clone() }) }
+    out
+}
+
+/// Opens the list of everything there is to do.
+pub fn Session.ask_action(mut s: Session) needs { std.sys.Fs } {
+    s.list = .Actions
+    s.ask(.Find, "")
+}
+
+pub fn Session.ask_theme(mut s: Session) needs { std.sys.Fs } {
+    s.list = .Themes
+    s.ask(.Find, "")
+    s.item = .Some(s.theme)
+}
+
+/// What the finder says before anything is typed.
+pub fn Session.find_hint(s: Session) -> str {
+    match s.list {
+        .Pictures => "Find a picture"
+        .Folders => "Open a folder, or type a path"
+        .Themes => "Choose a theme"
+        .Actions => "What would you like to do?"
     }
 }
 
@@ -127,7 +253,7 @@ fn Session.offers(s: Session, text: str) -> Vec<Item> needs { std.sys.Fs } {
         "zoom" => for w in ["fit", "fill", "100", "200"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "zoom $w" }) } }
         "crop" => for w in ["1:1", "4:3", "3:2", "16:9", "9:16", "21:9"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "crop $w" }) } }
         "set" => for w in ["scrollbind", "noscrollbind"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "set $w" }) } }
-        "e" | "edit" | "vs" | "vsplit" | "sp" | "split" => {
+        "e" | "edit" | "vs" | "vsplit" | "sp" | "split" | "folder" | "cd" => {
             let cut: u64 = 0
             for i in 0..rest.len() { if rest.byte(i) == '/' { cut = i + 1 } }
             let dir = rest[..cut].clone()
@@ -153,6 +279,13 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
     let down = k.ch == TAB || (k.ctrl && (k.ch == 'n' || k.ch == 'j'))
     let up = k.ch == BACK_TAB || (k.ctrl && (k.ch == 'p' || k.ch == 'k'))
     let listed = s.mode is .Find
+    // On a folder, Tab goes into it.
+    if listed && s.list is .Folders && k.ch == TAB && s.item is .Some(_) {
+        let i = s.item ?? 0
+        s.line = Line.of("${s.short(s.items[i].value)}/")
+        s.typed_more()
+        return
+    }
     if down || up || listed && (k.ch == UP || k.ch == DOWN) {
         if n == 0 { return }
         let go_up = up || k.ch == UP
@@ -160,6 +293,7 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
             if go_up { if i == 0 { n - 1 } else { i - 1 } } else { (i + 1) % n }
         } else if go_up { n - 1 } else { 0 }
         s.item = .Some(at)
+        if s.mode is .Find && s.list is .Themes { s.theme = s.items[at].doc }
         if s.mode is .Command {
             s.line = Line.of(s.items[at].value.clone())
             s.try_theme()
@@ -167,9 +301,12 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
         return
     }
     if k.ch == ESC || k.ctrl && (k.ch == 'c' || k.ch == '[') || k.ch == RUBOUT && s.line.text.is_empty() {
-        let back = s.sheet_search
+        if s.mode is .Search && s.sheeted() {
+            s.sift = ""
+            s.shelf_old = true
+        }
         s.quiet()
-        if back { s.mode = .Sheet }
+        if s.sheeted() { s.sheet_keep() }
         return
     }
     if s.mode is .Command && (k.ch == UP || k.ch == DOWN) {
@@ -179,12 +316,20 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
         s.item = .None
         return
     }
-    if listed && k.ctrl && (k.ch == 'v' || k.ch == 's' || k.ch == 'x') {
+    if s.mode is .Search && s.sheeted() && (k.ch == UP || k.ch == DOWN) {
+        let line = Line { text: s.line.text.clone(), at: s.line.at }
+        s.in_sheet(k)
+        s.line = move line
+        return
+    }
+    if listed && s.list is .Pictures && k.ctrl && (k.ch == 'v' || k.ch == 's' || k.ch == 'x') {
         if s.item is .Some(i) {
             let d = s.items[i].doc
             s.quiet()
+            s.close_sheet()
+            let had = s.open_panes()
             s.cut(k.ch != 'v')
-            s.show(d)
+            if s.open_panes() > had { s.show(d) }
         }
         return
     }
@@ -213,27 +358,50 @@ fn Session.enter(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
         s.line.at = s.line.text.len()
         return
     }
-    let picked: Option<u64> = if s.item is .Some(i) { if m is .Find { .Some(s.items[i].doc) } else { .None } } else { .None }
-    let sheet = s.sheet_search
+    let list = s.list
+    let picked: Option<(u64, str)> = if s.item is .Some(i) { if m is .Find { .Some((s.items[i].doc, s.items[i].value.clone())) } else { .None } } else { .None }
+    if m is .Find && picked is .None { return }
+    let theme = s.theme
     s.quiet()
     match m {
         .Command => {
             if !text.trim().is_empty() { s.past.push(text.clone()) }
             s.run(text)
         }
-        .Search => {
+        .Search => if s.sheeted() { s.sheet_keep() } else {
             s.seek = text.trim()
-            if sheet { s.mode = .Sheet }
             if !s.seek.is_empty() {
-                if s.find_from(1) is .Some(i) {
-                    if sheet { s.sheet_at = i } else { s.show(i) }
-                } else { s.warn("No name has “${s.seek}” in it") }
+                if s.find_from(1) is .Some(i) { s.show(i) } else { s.warn("No name has “${s.seek}” in it") }
             }
         }
         .Save => { let _ = s.write(text, false) }
-        .Find => if picked is .Some(d) { s.show(d) }
+        .Rename => s.rename(text)
+        .Find => if picked is .Some((d, value)) {
+            match list {
+                .Pictures => {
+                    s.close_sheet()
+                    s.show(d)
+                }
+                .Folders => s.move_to(value)
+                .Themes => {
+                    s.theme = if text.is_empty() { theme } else { d }
+                    s.keep_state()
+                }
+                .Actions => s.do_action(value)
+            }
+        }
         _ => ()
     }
+}
+
+fn Session.do_action(mut s: Session, does: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    if does.starts_with(":") {
+        s.run(does[1..].clone())
+        return
+    }
+    // These keys are for one picture.
+    if s.sheeted() { s.open_choice() }
+    for i in 0..does.len() { s.press(key(does.byte(i).to_u32())) }
 }
 
 /// Runs a `:` command.
@@ -250,19 +418,38 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
     let arg: str = if gap < line.len() { line[gap + 1..].clone().trim() } else { "" }
     let force = word.ends_with("!")
     let verb: str = if force { word[..word.len() - 1].clone() } else { word.clone() }
+    if s.docs.len() == 0 {
+        let free = match verb { "q" | "quit" | "close" | "clo" | "qa" | "qall" | "wq" | "x" | "e" | "edit" | "o" | "open" | "folder" | "cd" | "hush" | "quiet" | "zen" | "welcome" | "theme" | "colorscheme" | "colo" | "set" | "h" | "help" => true, _ => false }
+        if !free {
+            let _ = s.need()
+            return
+        }
+    }
     match verb {
-        "w" | "write" | "sav" | "saveas" => if arg.is_empty() && !force { if s.need() { s.ask_name() } } else { let _ = s.write(arg, force) }
-        "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].changed() && arg.is_empty() || s.write(arg, force) { s.close_pane(true) }
+        "w" | "write" => if s.need() { let _ = if arg.is_empty() { s.save() } else { s.write(arg, force) } }
+        "sav" | "saveas" => if s.need() { if arg.is_empty() { s.ask_name() } else { let _ = s.write(arg, force) } }
+        "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].changed() && arg.is_empty() || (if arg.is_empty() { s.save() } else { s.write(arg, force) }) { s.close_pane(true) }
         "q" | "quit" | "close" | "clo" => s.close_pane(force)
         "qa" | "qall" => s.leave(force)
         "e" | "edit" | "o" | "open" => if arg.is_empty() { s.reload(force) } else { s.open([s.meant(arg)]) }
-        "vs" | "vsp" | "vsplit" | "vnew" => {
-            s.cut(false)
+        "vs" | "vsp" | "vsplit" | "vnew" | "sp" | "split" | "new" => {
+            let down = verb.starts_with("s") || verb == "new"
+            s.close_sheet()
+            s.cut(down)
             if !arg.is_empty() { s.open([s.meant(arg)]) }
         }
-        "sp" | "split" | "new" => {
-            s.cut(true)
-            if !arg.is_empty() { s.open([s.meant(arg)]) }
+        "pick" => s.split_open(arg == "below")
+        "folder" | "cd" => if arg.is_empty() { s.ask_folder() } else { s.move_to(s.expand(arg)) }
+        "find" => s.find_picture()
+        "rename" | "mv" => if s.docs.len() > 0 { if arg.is_empty() { s.ask_rename() } else { s.rename(arg) } }
+        "trash" | "rm" | "delete" => if s.docs.len() > 0 { s.mode = .Sure }
+        "reveal" => if s.docs.len() > 0 { s.asks.push(.Reveal(s.docs[s.sheet_or_here()].path.clone())) }
+        "hush" | "quiet" | "zen" => s.hush = !s.hush
+        "welcome" => s.greet()
+        "tiles" | "list" => {
+            s.compact = verb == "list"
+            s.keep_state()
+            s.open_sheet()
         }
         "only" | "on" => s.only()
         "n" | "next" | "bn" | "bnext" => s.step(1)
@@ -273,24 +460,23 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
             s.seek = arg.clone()
             s.next_found(1)
         }
-        "ls" | "buffers" | "files" | "sheet" => s.mode = .Sheet
+        "ls" | "buffers" | "files" | "sheet" => if s.docs.len() > 0 { s.open_sheet() }
         "filter" | "look" => s.wear(arg)
         "rotate" | "turn" | "rot" => {
             let n = whole(arg) ?? 90
             if s.need() { if n % 90 == 0 { s.act(.Turn(n / 90)) } else { s.act(.Lean(n)) } }
         }
         "flip" | "mirror" => s.act(.Flip(arg.starts_with("v")))
-        "blur" => s.set_slide(0, arg, 10)
-        "opacity" => s.set_slide(1, arg, 100)
-        "light" | "brightness" | "bright" => s.set_slide(2, arg, 0)
-        "contrast" => s.set_slide(3, arg, 0)
-        "colour" | "color" | "saturation" => s.set_slide(4, arg, 0)
-        "warmth" | "warm" => s.set_slide(5, arg, 0)
-        "crop" => if s.need() { if arg.is_empty() { s.normal(key('v')) } else { s.crop_to(arg) } }
+        "opacity" => s.set_slide(OPACITY, arg, 100)
+        "brightness" | "bright" => s.set_slide(LIGHT, arg, 0)
+        "color" | "saturation" => s.set_slide(COLOUR, arg, 0)
+        "warm" | "temperature" => s.set_slide(WARMTH, arg, 0)
+        "crop" => if s.need() { if arg.is_empty() { s.start_crop() } else { s.crop_to(arg) } }
         "text" => if s.need() {
             s.aim()
             if arg.is_empty() { s.start_words() } else {
                 let tall = s.letter()
+                s.wide = 0.0
                 let wide = s.font.measure(arg) * tall
                 let m = s.words_mark(p2(s.cur.x - wide * 0.5, s.cur.y), tall, arg)
                 s.put(move m)
@@ -309,8 +495,8 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
             _ => if whole(arg.trim_matches("%")) is .Some(n) { if n > 0 { s.set_zoom(n.to_f64() / 100.0) } }
         }
         "copy" | "y" | "yank" => if s.need() { s.yank() }
-        "path" => if s.docs.len() > 0 { s.asks.push(.CopyText(s.docs[s.here()].path.clone())) }
-        "info" | "f" | "file" => s.tell()
+        "path" => if s.docs.len() > 0 { s.asks.push(.CopyText(s.docs[s.sheet_or_here()].path.clone())) }
+        "info" | "f" | "file" => s.show_info()
         "undo" | "u" => s.undo(1)
         "redo" | "red" => s.redo(1)
         "reset" => if s.need() {
@@ -320,7 +506,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
             s.set_zoom(0.0)
             s.say("Back to how it was")
         }
-        "theme" | "colorscheme" | "colo" => if theme_at(arg) is .Some(i) { s.theme = i } else { s.warn("There is no theme called “$arg”") }
+        "theme" | "colorscheme" | "colo" => if arg.is_empty() { s.ask_theme() } else if theme_at(arg) is .Some(i) { s.theme = i; s.keep_state() } else { s.warn("There is no theme called “$arg”") }
         "set" => match arg {
             "scrollbind" | "scb" => {
                 s.bind = true
@@ -336,7 +522,10 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         }
         "noh" | "nohl" | "nohlsearch" => s.seek = ""
         "marks" => s.normal(key('m'))
-        _ => s.warn("There is no :$verb. Tab shows what there is")
+        _ => {
+            for i in 0..SLIDERS.len() { if SLIDERS[i].name.lower() == verb { s.set_slide(i, arg, if i == BLUR { 10 } else { SLIDERS[i].rest }); return } }
+            s.warn("There is no :$verb. Tab shows what there is")
+        }
     }
 }
 
@@ -353,7 +542,7 @@ fn Session.reload(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tas
     s.show(i)
 }
 
-fn Session.wear(mut s: Session, name: str) {
+fn Session.wear(mut s: Session, name: str) needs { std.sys.Fs, std.tasks.Tasks } {
     if !s.need() { return }
     if name.is_empty() {
         s.mode = .Looks
@@ -377,12 +566,12 @@ fn Session.wear(mut s: Session, name: str) {
 }
 
 /// `blur 20` sets it, `blur +5` and `blur -5` change it.
-fn Session.set_slide(mut s: Session, i: u64, arg: str, bare: i64) {
+fn Session.set_slide(mut s: Session, i: u64, arg: str, bare: i64) needs { std.sys.Fs, std.tasks.Tasks } {
     if !s.need() { return }
     let now = s.slide(i)
     let v = whole(arg.trim_matches("%")) ?? bare
     let by = if arg.starts_with("+") || arg.starts_with("-") && SLIDERS[i].lo == 0 { v } else { v - now }
-    s.act(slide_op(i, by))
+    s.act(.Dial(i, by))
 }
 
 /// `16:9` cuts the middle to a shape; `800x600+10+20` cuts an area.

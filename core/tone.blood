@@ -63,36 +63,107 @@ priv fn wear(p: Rgb, l: Look) -> Rgb {
     }
 }
 
-/// Runs a row of straight RGBA through an edit's colours.
-fn tone_row(e: Edit, mut row: [u8]) {
-    let light = e.light.to_f32() / 100.0
-    let con = e.contrast.to_f32() / 100.0
-    let k = if con >= 0.0 { 1.0 + con * 1.6 } else { 1.0 + con * 0.85 }
-    let sat = 1.0 + e.colour.to_f32() / 100.0
-    let warm = e.warmth.to_f32() / 100.0 * 0.16
-    let fade = e.opacity.to_f32() / 100.0
-    let basic = e.light != 0 || e.contrast != 0 || e.colour != 0 || e.warmth != 0
+/// What a row needs to know about the whole page, worked out once.
+struct Tone { light: f32, lit: bool, k: f32, high: f32, low: f32, fade: f32, sat: f32, vib: f32, warm: f32, tint: f32, spin: [f32; 9], turn: bool, grain: f32, edge: f32, alpha: f32, basic: bool }
+
+fn Edit.tone(e: Edit) -> Tone {
+    let con = part_of(e, CONTRAST)
+    let hue = e.dial[HUE].to_f64() / 100.0 * std.f64.PI
+    let c = hue.cos().to_f32()
+    let s = hue.sin().to_f32()
+    let basic = false
+    for i in 0..BLUR { if i != SHARPEN && e.dial[i] != 0 { basic = true } }
+    Tone {
+        // Bends the scale instead of moving it, so that white stays white and nothing is lost.
+        light: 1.0 / (0.5 + part_of(e, LIGHT) * 0.34) - 2.0
+        lit: e.dial[LIGHT] != 0
+        k: if con >= 0.0 { 1.0 + con * 1.6 } else { 1.0 + con * 0.85 }
+        high: part_of(e, HIGHLIGHTS) * 0.42
+        low: part_of(e, SHADOWS) * 0.42
+        fade: part_of(e, FADE)
+        sat: 1.0 + part_of(e, COLOUR)
+        vib: part_of(e, VIBRANCE)
+        warm: part_of(e, WARMTH) * 0.16
+        tint: part_of(e, TINT) * 0.12
+        // Round the grey line, which leaves how light a colour is alone.
+        spin: [
+            0.2126 + c * 0.7874 - s * 0.2126, 0.7152 - c * 0.7152 - s * 0.7152, 0.0722 - c * 0.0722 + s * 0.9278
+            0.2126 - c * 0.2126 + s * 0.143, 0.7152 + c * 0.2848 + s * 0.140, 0.0722 - c * 0.0722 - s * 0.283
+            0.2126 - c * 0.2126 - s * 0.7874, 0.7152 - c * 0.7152 + s * 0.7152, 0.0722 + c * 0.9278 + s * 0.0722
+        ]
+        turn: e.dial[HUE] != 0
+        grain: part_of(e, GRAIN) * 0.30
+        edge: part_of(e, VIGNETTE)
+        alpha: part_of(e, OPACITY)
+        basic
+    }
+}
+
+priv fn part_of(e: Edit, i: u64) -> f32 { e.dial[i].to_f32() / 100.0 }
+
+/// A steady speck for a place on the page, from -1 to 1.
+priv fn speck(x: i64, y: i64) -> f32 {
+    let n = ((x & 0xffff).to_u64() * 374761393 + (y & 0xffff).to_u64() * 668265263) & 0xffffffff
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xffffffff
+    n = n ^ (n >> 16)
+    (n & 1023).to_f32() / 511.5 - 1.0
+}
+
+/// Runs a row of straight RGBA through an edit's colours. `view` goes from the page to the row's pixels.
+fn tone_row(e: Edit, t: Tone, view: Affine, y: f64, mut row: [u8]) {
     let n = row.len() / 4
+    let inv = 1.0 / view.a
+    let cell = std.f64.max(std.f64.max(e.w, e.h) / 1500.0, 1.0)
+    let py = (y - view.f) / view.d
+    let vy = (py / e.h - 0.5) * 2.0
+    let gy = (py / cell).floor().to_i64()
     for i in 0..n {
         let o = i * 4
         let al = row[o + 3]
         if al != 0 {
             let p = Rgb { r: row[o].to_f32() / 255.0, g: row[o + 1].to_f32() / 255.0, b: row[o + 2].to_f32() / 255.0 }
-            if basic {
-                p = Rgb { r: p.r + warm, g: p.g + warm * 0.2, b: p.b - warm }
-                let y = grey(p)
-                let lift = light * 0.6
-                p = Rgb {
-                    r: unit((y + (p.r - y) * sat - 0.5) * k + 0.5 + lift)
-                    g: unit((y + (p.g - y) * sat - 0.5) * k + 0.5 + lift)
-                    b: unit((y + (p.b - y) * sat - 0.5) * k + 0.5 + lift)
+            if t.basic {
+                p = Rgb { r: p.r + t.warm + t.tint * 0.6, g: p.g + t.warm * 0.2 - t.tint, b: p.b - t.warm + t.tint * 0.6 }
+                if t.turn {
+                    let m = t.spin
+                    p = Rgb { r: p.r * m[0] + p.g * m[1] + p.b * m[2], g: p.r * m[3] + p.g * m[4] + p.b * m[5], b: p.r * m[6] + p.g * m[7] + p.b * m[8] }
                 }
+                let y0 = grey(p)
+                let sat = t.sat
+                if t.vib != 0.0 {
+                    // Colours that are already strong are left more or less alone.
+                    let hi = std.f32.max(p.r, std.f32.max(p.g, p.b))
+                    let lo = std.f32.min(p.r, std.f32.min(p.g, p.b))
+                    sat *= 1.0 + t.vib * (1.0 - unit(hi - lo)) * 0.9
+                }
+                let u = unit(y0)
+                let lift = t.high * u * u * (1.2 - u * 0.4) + t.low * (1.0 - u) * (1.0 - u) * u * 3.4
+                p = Rgb {
+                    r: unit((y0 + (p.r - y0) * sat - 0.5) * t.k + 0.5 + lift)
+                    g: unit((y0 + (p.g - y0) * sat - 0.5) * t.k + 0.5 + lift)
+                    b: unit((y0 + (p.b - y0) * sat - 0.5) * t.k + 0.5 + lift)
+                }
+                if t.lit { p = Rgb { r: p.r / (t.light * (1.0 - p.r) + 1.0), g: p.g / (t.light * (1.0 - p.g) + 1.0), b: p.b / (t.light * (1.0 - p.b) + 1.0) } }
+                if t.fade > 0.0 { p = Rgb { r: mix(p.r, p.r * 0.72 + 0.15, t.fade), g: mix(p.g, p.g * 0.72 + 0.145, t.fade), b: mix(p.b, p.b * 0.72 + 0.16, t.fade) } }
             }
             for l in e.looks { p = wear(p, l) }
+            if t.edge > 0.0 || t.grain > 0.0 {
+                let px = (i.to_f64() + 0.5 - view.e) * inv
+                if t.edge > 0.0 {
+                    let vx = (px / e.w - 0.5) * 2.0
+                    let d = ((vx * vx + vy * vy) * 0.5).to_f32()
+                    let k = 1.0 - t.edge * curve((d - 0.12) * 1.25) * 0.92
+                    p = Rgb { r: p.r * k, g: p.g * k, b: p.b * k }
+                }
+                if t.grain > 0.0 {
+                    let g = speck((px / cell).floor().to_i64(), gy) * t.grain * (1.0 - (grey(p) - 0.5).abs())
+                    p = Rgb { r: p.r + g, g: p.g + g, b: p.b + g }
+                }
+            }
             row[o] = (unit(p.r) * 255.0 + 0.5).to_u8()
             row[o + 1] = (unit(p.g) * 255.0 + 0.5).to_u8()
             row[o + 2] = (unit(p.b) * 255.0 + 0.5).to_u8()
-            row[o + 3] = (al.to_f32() * fade + 0.5).to_u8()
+            row[o + 3] = (al.to_f32() * t.alpha + 0.5).to_u8()
         }
     }
 }

@@ -1,0 +1,101 @@
+/// The facts about a picture.
+namespace nz
+
+pub struct Fact { pub name: str, pub value: str, pub head: bool = false }
+
+/// The way a kind of file is written.
+fn kind_words(b: [u8], path: str) -> str {
+    let h = image.probe(b, CAPS)
+    if h is .Some(p) {
+        return match p.format {
+            .Png => "PNG"
+            .Jpeg => "JPEG"
+            .Webp => "WebP"
+            .Gif => "GIF"
+            .Bmp => "BMP"
+            .Qoi => "QOI"
+            _ => kind_of(path).upper()
+        }
+    }
+    kind_of(path).upper()
+}
+
+fn Session.show_info(mut s: Session) {
+    s.info = !s.info
+    s.facts_of = ""
+    if s.sheeted() { s.sheet_keep() }
+    s.rev += 1
+}
+
+/// Everything worth knowing about the picture in focus.
+pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Clock } {
+    let i = s.sheet_or_here()
+    if i >= s.docs.len() { return [] }
+    let path = s.docs[i].path.clone()
+    let e = s.docs[i].edit
+    let mark = "$path ${s.docs[i].rev} ${s.docs[i].modified} ${e.w} ${e.h}"
+    if s.facts_of == mark { return s.facts.clone() }
+    let out: Vec<Fact> = []
+    out.push(Fact { name: s.docs[i].name.clone(), value: "", head: true })
+    if s.docs[i].made {
+        out.push(Fact { name: "Where", value: "Not saved yet" })
+        out.push(Fact { name: "Size", value: "${e.w.to_u64()} × ${e.h.to_u64()}" })
+        return out
+    }
+    let b: Vec<u8> = std.sys.Fs.read(path) ?? []
+    note_fact(mut out, "Kind", if b.len() == 0 { "" } else { kind_words(b, path) })
+    let head = image.probe(b, CAPS)
+    if head is .Some(p) {
+        let mp = p.w.to_u64() * p.h.to_u64() / 100_000
+        note_fact(mut out, "Pixels", "${p.w} × ${p.h}${if mp >= 10 { "  ·  ${mp / 10}.${mp % 10} MP" } else { "" }}")
+    }
+    note_fact(mut out, "On disk", size_words(b.len()))
+    note_fact(mut out, "Folder", s.short(std.path.parent(path) ?? "."))
+    let st = (try std.sys.Fs.stat(path)).ok()
+    if st is .Some(x) { note_fact(mut out, "Changed", day_words(x.modified)) }
+    let x = exif_of(b)
+    if !x.model.is_empty() || !x.taken.is_empty() { out.push(Fact { name: "Camera", value: "", head: true }) }
+    let made = if x.model.starts_with(x.make) || x.make.is_empty() { x.model.clone() } else { "${x.make} ${x.model}" }
+    note_fact(mut out, "Camera", made)
+    note_fact(mut out, "Lens", x.lens)
+    if x.taken.len() >= 16 { note_fact(mut out, "Taken", "${x.taken[8..10]} ${month(x.taken[5..7])} ${x.taken[0..4]}, ${x.taken[11..16]}") }
+    let how = ""
+    if x.open > 0.0 { how = if x.open >= 0.4 { "${tenth(x.open)} s" } else { "1/${(1.0 / x.open).round().to_u64()} s" } }
+    if x.stop > 0.0 { how = "$how  ƒ/${tenth(x.stop)}" }
+    if x.iso > 0 { how = "$how  ISO ${x.iso}" }
+    if x.focal > 0.0 { how = "$how  ${tenth(x.focal)} mm" }
+    note_fact(mut out, "Exposure", how.trim())
+    if x.placed && (x.lat != 0.0 || x.lon != 0.0) { note_fact(mut out, "Place", "${coord(x.lat)}, ${coord(x.lon)}") }
+    let did = s.changes_of(i)
+    if did.len() > 0 {
+        out.push(Fact { name: if s.docs[i].changed() { "Changes, not saved" } else { "Changes" }, value: "", head: true })
+        for c in did { out.push(Fact { name: "", value: c.clone() }) }
+    }
+    s.facts = out.clone()
+    s.facts_of = mark
+    out
+}
+
+fn note_fact(mut o: Vec<Fact>, n: str, v: str) { if !v.is_empty() { o.push(Fact { name: n.clone(), value: v.clone() }) } }
+
+fn tenth(x: f64) -> str {
+    let n = (x * 10.0).round().to_u64()
+    if n % 10 == 0 { "${n / 10}" } else { "${n / 10}.${n % 10}" }
+}
+
+fn coord(x: f64) -> str {
+    let n = (x.abs() * 10000.0).round().to_u64()
+    let rest = "${10000 + n % 10000}"
+    "${if x < 0.0 { "−" } else { "" }}${n / 10000}.${rest[1..]}"
+}
+
+fn month(n: str) -> str {
+    let all = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let i = std.num.parse_u64(n) ?? 1
+    all[std.num.min(std.num.max(i, 1), 12) - 1].clone()
+}
+
+fn day_words(t: std.time.Timestamp) -> str needs { std.sys.Clock } {
+    let d = (try std.time.local(t)).ok()
+    if d is .Some(x) { std.time.format_civil(x, "%d %b %Y, %H:%M") } else { "" }
+}

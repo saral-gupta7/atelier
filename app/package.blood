@@ -1,7 +1,7 @@
-/// `nozoku`: the same pictures and the same keys, in a window of their own.
+/// The app: the same pictures and the same keys, in a window of their own.
 Package {
-    name: "nozoku"
-    entry: "nozoku.main"
+    name: "nozapp"
+    entry: "nozapp.main"
     deps: [
         Dep { name: "nz" }
         Dep { name: "image", source: .Blood }

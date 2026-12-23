@@ -1,0 +1,190 @@
+/// Boxes with handles: the area, the crop, and marks that are picked up.
+namespace nz
+
+/// Which part of a box is held. `Whole` moves all of it.
+@derive(Copy, Eq)
+pub enum Grip { Whole, North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest }
+
+pub const GRIPS: [Grip; 8] = [.NorthWest, .North, .NorthEast, .East, .SouthEast, .South, .SouthWest, .West]
+
+/// What the pointer went down on, and how the box was then.
+@derive(Copy)
+struct Grab { grip: Grip, was: Box4, at: P2 }
+
+pub struct Shape { pub name: str, pub w: f64, pub h: f64 }
+pub const SHAPES: [Shape; 8] = [
+    Shape { name: "free", w: 0.0, h: 0.0 }
+    Shape { name: "as it is", w: 0.0, h: 0.0 }
+    Shape { name: "1:1", w: 1.0, h: 1.0 }
+    Shape { name: "4:3", w: 4.0, h: 3.0 }
+    Shape { name: "3:2", w: 3.0, h: 2.0 }
+    Shape { name: "16:9", w: 16.0, h: 9.0 }
+    Shape { name: "4:5", w: 4.0, h: 5.0 }
+    Shape { name: "9:16", w: 9.0, h: 16.0 }
+]
+
+/// How far along a box a grip is, from 0 to 1 each way.
+fn grip_part(g: Grip) -> P2 {
+    match g {
+        .NorthWest => p2(0.0, 0.0)
+        .North => p2(0.5, 0.0)
+        .NorthEast => p2(1.0, 0.0)
+        .East => p2(1.0, 0.5)
+        .SouthEast => p2(1.0, 1.0)
+        .South => p2(0.5, 1.0)
+        .SouthWest => p2(0.0, 1.0)
+        .West => p2(0.0, 0.5)
+        .Whole => p2(0.5, 0.5)
+    }
+}
+
+pub fn grip_at(b: Box4, g: Grip) -> P2 {
+    let t = grip_part(g)
+    p2(b.x + b.w * t.x, b.y + b.h * t.y)
+}
+
+/// The grip under `at`, corners before sides, or the whole box; nothing outside it.
+fn grip_under(b: Box4, all: [Grip], at: P2, slack: f64) -> Option<Grip> {
+    let best: Option<Grip> = .None
+    let least = slack
+    for g in all {
+        let t = grip_part(g)
+        let q = grip_at(b, g)
+        // A side can be taken anywhere along it.
+        let far = if t.x == 0.5 && (at.x > b.x && at.x < b.x + b.w) { (at.y - q.y).abs() + 0.01 } else if t.y == 0.5 && (at.y > b.y && at.y < b.y + b.h) { (at.x - q.x).abs() + 0.01 } else { at.gap(q) }
+        if t.x != 0.5 && t.y != 0.5 { far = far * 0.7 }
+        if far < least {
+            least = far
+            best = .Some(g)
+        }
+    }
+    if best is .None { if b.holds(at) { return .Some(.Whole) } }
+    best
+}
+
+/// `b` after grip `g` went `(dx, dy)`, kept on the page, and to `ratio` (width to height) if not 0.
+fn pulled(b: Box4, g: Grip, dx: f64, dy: f64, page: Box4, ratio: f64) -> Box4 {
+    if g is .Whole { return Box4 { x: clampf(b.x + dx, page.x, page.x + page.w - b.w), y: clampf(b.y + dy, page.y, page.y + page.h - b.h), ..b } }
+    let t = grip_part(g)
+    let x0 = b.x
+    let x1 = b.x + b.w
+    let y0 = b.y
+    let y1 = b.y + b.h
+    if t.x == 0.0 { x0 = clampf(x0 + dx, page.x, x1 - 1.0) }
+    if t.x == 1.0 { x1 = clampf(x1 + dx, x0 + 1.0, page.x + page.w) }
+    if t.y == 0.0 { y0 = clampf(y0 + dy, page.y, y1 - 1.0) }
+    if t.y == 1.0 { y1 = clampf(y1 + dy, y0 + 1.0, page.y + page.h) }
+    let r = Box4 { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    if ratio <= 0.0 { return r }
+    // The side across from the grip stays where it is.
+    let f = p2(1.0 - t.x, 1.0 - t.y)
+    let fixed = p2(b.x + b.w * f.x, b.y + b.h * f.y)
+    let w = if t.x == 0.5 { r.h * ratio } else if t.y == 0.5 { r.w } else { std.f64.max(r.w, r.h * ratio) }
+    let left = fixed.x - page.x
+    let right = page.x + page.w - fixed.x
+    let up = fixed.y - page.y
+    let down = page.y + page.h - fixed.y
+    let mx = if f.x == 0.0 { right } else if f.x == 1.0 { left } else { std.f64.min(left, right) * 2.0 }
+    let my = if f.y == 0.0 { down } else if f.y == 1.0 { up } else { std.f64.min(up, down) * 2.0 }
+    w = std.f64.min(w, std.f64.min(mx, my * ratio))
+    let h = w / ratio
+    Box4 { x: fixed.x - w * f.x, y: fixed.y - h * f.y, w, h }
+}
+
+fn Session.page(s: Session) -> Box4 {
+    let e = s.docs[s.here()].edit
+    Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h }
+}
+
+/// How near the pointer has to be to a grip, on the page.
+fn Session.slack(s: Session) -> f64 { 11.0 * s.room.fine / s.lens_here().a }
+
+fn Session.set_area(mut s: Session, b: Box4) {
+    s.from = p2(b.x, b.y)
+    s.cur = p2(b.x + b.w, b.y + b.h)
+}
+
+/// The grip under a place in the pane in focus, for the pointer's shape.
+pub fn Session.grip_near(s: Session, x: f64, y: f64) -> Option<Grip> {
+    if !s.ready() { return .None }
+    let at = s.lens_here().back().at(p2(x, y))
+    match s.mode {
+        .Area | .Crop => if s.chosen { grip_under(s.area(), GRIPS, at, s.slack()) } else { .None }
+        .Move | .Words => {
+            let .Some(b) = s.mark_frame() else { return .None }
+            let gs: Vec<Grip> = if s.mode is .Words { [.East, .West, .NorthWest, .NorthEast, .SouthEast, .SouthWest] } else { grips_of(s.docs[s.here()].edit.marks[s.picked], s.docs[s.here()].edit) }
+            grip_under(b, gs, at, s.slack())
+        }
+        _ => .None
+    }
+}
+
+/// The box of the mark that is picked up or being written, on the page.
+pub fn Session.mark_frame(s: Session) -> Option<Box4> {
+    if !s.ready() { return .None }
+    let e = s.docs[s.here()].edit
+    if s.mode is .Words { if s.draft is .Some(m) { return .Some(mark_box(m, e, s.font)) } }
+    if s.mode is .Move { if s.picked < e.marks.len() { return .Some(mark_box(e.marks[s.picked], e, s.font)) } }
+    .None
+}
+
+/// The grips a mark has.
+pub fn grips_of(m: Mark, e: Edit) -> Vec<Grip> {
+    match m.kind {
+        .Words => [.East, .West, .NorthWest, .NorthEast, .SouthEast, .SouthWest]
+        .Pen => [.NorthWest, .NorthEast, .SouthEast, .SouthWest]
+        // A line is held by its ends.
+        .Line | .Arrow => {
+            let a = e.place.at(m.at[0])
+            let b = e.place.at(m.at[m.at.len() - 1])
+            if (a.x <= b.x) == (a.y <= b.y) { [.NorthWest, .SouthEast] } else { [.NorthEast, .SouthWest] }
+        }
+        _ => [.NorthWest, .North, .NorthEast, .East, .SouthEast, .South, .SouthWest, .West]
+    }
+}
+
+pub fn Session.grips(s: Session) -> Vec<Grip> {
+    if s.mode is .Words { return [.East, .West, .NorthWest, .NorthEast, .SouthEast, .SouthWest] }
+    if s.mode is .Move { if s.picked < s.docs[s.here()].edit.marks.len() { return grips_of(s.docs[s.here()].edit.marks[s.picked], s.docs[s.here()].edit) } }
+    []
+}
+
+/// A mark pulled by a grip from the box `was` to where the pointer took it.
+fn Session.stretch(s: Session, m: Mark, g: Grip, was: Box4, dx: f64, dy: f64) -> Mark {
+    let e = s.docs[s.here()].edit
+    let out = m.clone()
+    let far = Box4 { x: 0.0 - 1.0e7, y: 0.0 - 1.0e7, w: 2.0e7, h: 2.0e7 }
+    let back = e.place.back()
+    let t = grip_part(g)
+    if m.kind is .Words {
+        let k = m.set.then(e.place).scale()
+        if t.y == 0.5 {
+            // A side sets where lines break.
+            let now = pulled(was, g, dx, dy, far, 0.0)
+            let pad = if BACKS[m.back].alpha > 0.0 || BACKS[m.back].edge > 0.0 { PAD_X * 2.0 } else { 0.0 }
+            out.wide = std.f64.max(now.w / k - pad, 1.2)
+            if t.x == 0.0 { out.set = m.set.then(e.place).then(shift(now.x - was.x, 0.0)).then(back) }
+            return out
+        }
+        let b = pulled(was, g, dx, dy, far, was.w / std.f64.max(was.h, 0.001))
+        let r = clampf(b.w / std.f64.max(was.w, 0.001), 0.05, 50.0)
+        let f = p2(was.x + was.w * (1.0 - t.x), was.y + was.h * (1.0 - t.y))
+        let grow = shift(0.0 - f.x, 0.0 - f.y).then(zoomed(r)).then(shift(f.x, f.y))
+        out.set = m.set.then(e.place).then(grow).then(back)
+        out.size = m.size * r
+        return out
+    }
+    if m.kind is .Line | .Arrow {
+        let from = grip_at(was, g)
+        let last = m.at.len() - 1
+        let i = if e.place.at(m.at[0]).gap(from) <= e.place.at(m.at[last]).gap(from) { 0 } else { last }
+        out.at[i] = back.at(p2(from.x + dx, from.y + dy))
+        return out
+    }
+    let b = pulled(was, g, dx, dy, far, 0.0)
+    let kx = b.w / std.f64.max(was.w, 0.001)
+    let ky = b.h / std.f64.max(was.h, 0.001)
+    let change = e.place.then(Affine { a: kx, d: ky, e: b.x - was.x * kx, f: b.y - was.y * ky }).then(back)
+    for i in 0..out.at.len() { out.at[i] = change.at(m.at[i]) }
+    out
+}

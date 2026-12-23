@@ -1,0 +1,145 @@
+/// Folders: the ones opened before, the ones noz finds, and what it remembers between days.
+namespace nz
+
+/// Reads what was kept: `key value` lines.
+pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
+    s.store = dir.clone()
+    let b: Vec<u8> = std.sys.Fs.read("$dir/state") ?? []
+    for l in std.text.from_utf8_lossy(b).split("\n") {
+        let gap = l.find(" ") ?? l.len()
+        let word = l[..gap].clone()
+        let rest: str = if gap < l.len() { l[gap + 1..].clone() } else { "" }
+        match word {
+            "folder" => if !s.recent.contains(rest) { s.recent.push(rest) }
+            "theme" => if theme_at(rest) is .Some(i) { s.theme = i }
+            "compact" => s.compact = rest == "1"
+            "look" => s.may_look = std.num.parse_u64(rest) ?? 0
+            "welcomed" => s.welcomed = true
+            "back" => s.back = std.num.min(std.num.parse_u64(rest) ?? 1, BACKS.len() - 1)
+            _ => ()
+        }
+    }
+}
+
+fn Session.keep_state(s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\n"
+    if s.welcomed { t = "${t}welcomed 1\n" }
+    for f in s.recent { t = "${t}folder $f\n" }
+    let dir = s.store.clone()
+    let _ = (try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic("$dir/state", t)?
+    }).ok()
+}
+
+fn Session.remember(mut s: Session, dir: str) needs { std.sys.Fs } {
+    let full = std.path.normalize(dir)
+    if !full.starts_with("/") {
+        if s.cwd.is_empty() { return }
+        full = if full.is_empty() || full == "." { s.cwd.clone() } else { std.path.normalize(std.path.join(s.cwd, full)) }
+    }
+    let next: Vec<str> = [full.clone()]
+    for f in s.recent { if f != full && next.len() < 24 { next.push(f.clone()) } }
+    s.recent = move next
+    s.keep_state()
+}
+
+/// Opens the list of folders. They are looked for while it is open, if that is all right.
+pub fn Session.ask_folder(mut s: Session) needs { std.sys.Fs } {
+    if s.may_look == 1 && s.folders.len() == 0 && s.scans == 0 && !s.tilde.is_empty() {
+        for d in ["Pictures", "Desktop", "Downloads", "Documents"] { s.to_scan.push("${s.tilde}/$d") }
+        s.scans = 4
+    }
+    s.list = .Folders
+    s.ask(.Find, "")
+}
+
+/// Folders by name: the last ones first, then the ones found. A path lists what is in it.
+fn Session.folders_for(s: Session, want: str) -> Vec<Item> needs { std.sys.Fs } {
+    let out: Vec<Item> = []
+    let t = want.trim()
+    if t.starts_with("/") || t.starts_with("~") || t.starts_with("./") || t.starts_with("..") {
+        let full = s.expand(t)
+        let cut: u64 = 0
+        for i in 0..full.len() { if full.byte(i) == '/' { cut = i + 1 } }
+        let dir = full[..cut].clone()
+        let stem = full[cut..].clone().lower()
+        if stem.is_empty() && is_folder(dir) {
+            let n = pictures_in(dir).len()
+            if n > 0 { out.push(Item { label: "Open ${s.short(std.path.normalize(dir))}", note: many(n), value: std.path.normalize(dir) }) }
+        }
+        let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(if dir.is_empty() { "/" } else { dir }) ?? []
+        found.sort_by { a, b => natural(a.name, b.name) }
+        for f in found { if f.kind is .Dir && !f.name.starts_with(".") && f.name.lower().starts_with(stem) && out.len() < 200 { out.push(Item { label: f.name.clone(), note: s.short(dir), value: "$dir${f.name}" }) } }
+        return out
+    }
+    let paths: Vec<str> = []
+    let notes: Vec<str> = []
+    for f in s.recent { paths.push(f.clone()); notes.push("") }
+    for f in s.folders { if !paths.contains(f.path) { paths.push(f.path.clone()); notes.push(many(f.count)) } }
+    if t.is_empty() {
+        for i in 0..paths.len() { out.push(s.folder_item(paths[i], [], if i == 0 && s.recent.len() > 0 { "last opened" } else { notes[i].clone() })) }
+        return out
+    }
+    let shown: Vec<str> = []
+    for p in paths { shown.push(s.short(p)) }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(t, shown, 60, .Fuzzy) {
+        let name = std.path.file_name(paths[r.index]) ?? paths[r.index].clone()
+        let hits: Vec<u64> = if m.match_indices(t, name) is .Some(h) { h.positions.clone() } else { [] }
+        out.push(s.folder_item(paths[r.index], hits, notes[r.index].clone()))
+    }
+    out
+}
+
+fn many(n: u64) -> str { if n == 1 { "1 picture" } else { "$n pictures" } }
+
+fn Session.folder_item(s: Session, path: str, hits: Vec<u64>, note: str) -> Item {
+    let up = s.short(std.path.parent(path) ?? "/")
+    Item { label: std.path.file_name(path) ?? path.clone(), note: if note.is_empty() { up } else { "$up  ·  $note" }, hits: hits.clone(), value: path.clone() }
+}
+
+// ---------------------------------------------------------------- the first time
+
+pub const WELCOME: u64 = 4
+
+pub fn Session.greet(mut s: Session) {
+    s.mode = .Welcome
+    s.step_at = 0
+    s.rev += 1
+}
+
+/// The first thing to see when nothing was asked for.
+pub fn Session.begin(mut s: Session) needs { std.sys.Fs } { if s.welcomed { s.ask_folder() } else { s.greet() } }
+
+fn Session.in_welcome(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+    let n = THEMES.len()
+    if k.ch == ESC || k.ch == 'q' {
+        s.end_welcome()
+        return
+    }
+    if s.step_at == 1 {
+        match k.ch {
+            'l' | 'j' | RIGHT | DOWN | TAB => { s.theme = (s.theme + 1) % n; return }
+            'h' | 'k' | LEFT | UP | BACK_TAB => { s.theme = (s.theme + n - 1) % n; return }
+            _ => ()
+        }
+    }
+    if s.step_at == 2 {
+        if k.ch == 'n' { s.may_look = 2; s.step_at = 3; return }
+        if k.ch == 'y' || k.ch == ENTER || k.ch == ' ' { s.may_look = 1; s.step_at = 3; return }
+    }
+    match k.ch {
+        ENTER | ' ' | RIGHT | 'l' => if s.step_at + 1 >= WELCOME { s.end_welcome() } else { s.step_at += 1 }
+        RUBOUT | LEFT | 'h' => if s.step_at > 0 { s.step_at -= 1 }
+        _ => ()
+    }
+}
+
+fn Session.end_welcome(mut s: Session) needs { std.sys.Fs } {
+    s.welcomed = true
+    s.mode = s.base()
+    s.keep_state()
+    if s.docs.len() == 0 { s.ask_folder() }
+}

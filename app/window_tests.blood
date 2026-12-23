@@ -1,5 +1,5 @@
 /// That what the window hears reaches the session.
-namespace nozoku
+namespace nozapp
 
 priv fn hear(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.FakeShell, i: ui.Input) {
     sc.input(mut a, i)
@@ -30,4 +30,80 @@ test "keys, words and the pointer all come through" {
     let at = ""
     for m in a.inbox { if m is .Point { how, x, .. } { at = "$at|${match how { .Down => "down", .Up => "up", _ => "move" }} ${x.to_u64()}" } }
     assert at == "|down 300|move 320|up 320"
+}
+
+priv fn shown(w: u64, h: u64) -> Vec<u8> {
+    let i = nz.blank(w, h)
+    for k in 0..w * h { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = (k % 200).to_u8() }
+    image.png_encode(i) ?? []
+}
+
+priv fn cmd(mut a: App, c: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tasks } { a.take(Msg.Cmd { ch: c, shift }) }
+
+priv fn words(mut a: App, t: str) needs { std.sys.Fs, std.tasks.Tasks } { a.take(Msg.Text(t.clone())) }
+
+test "splits, folders, crops and saves by the keys a window has" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("/p/one")?
+        std.sys.Fs.make_dir_all("/p/two")?
+        for n in ["/p/one/a.png", "/p/one/b.png", "/p/two/c.png"] { std.sys.Fs.write(n, shown(400, 200))? }
+        let a = App { f: Face { s: nz.Session { windowed: true, store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        a.f.fit()
+        a.f.s.begin()
+        assert a.f.s.mode is .Find
+        // Esc leaves a way back in.
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        assert a.f.s.mode is .Normal
+        cmd(mut a, 'o', false)
+        assert a.f.s.mode is .Find
+        words(mut a, "/p/one")
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        assert a.f.s.docs.len() == 2 && a.f.s.mode is .Sheet
+        // ? shows the keys here too, and Esc comes back to the same place.
+        words(mut a, "?")
+        assert a.f.s.mode is .Help
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        assert a.f.s.mode is .Sheet
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        assert a.f.s.mode is .Normal
+        a.take(Msg.Key(nz.key(32)))
+        assert a.f.s.mode is .Normal
+        cmd(mut a, 'k', false)
+        assert a.f.s.mode is .Find
+        cmd(mut a, 'k', false)
+        assert a.f.s.mode is .Normal
+        cmd(mut a, 'd', false)
+        assert a.f.s.open_panes() == 2 && a.f.s.mode is .Sheet
+        words(mut a, "l")
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        assert a.f.s.docs[a.f.s.here()].name == "b.png"
+        a.take(Msg.Key(nz.Key { ch: 'h', ctrl: true }))
+        assert a.f.s.docs[a.f.s.here()].name == "a.png"
+        cmd(mut a, 'd', true)
+        assert a.f.s.open_panes() == 3
+        // A split nobody chose a picture for goes away again.
+        a.take(Msg.Key(nz.key(nz.ESC)))
+        assert a.f.s.open_panes() == 2
+        cmd(mut a, 'w', false)
+        assert a.f.s.open_panes() == 1 && !a.f.s.quit
+        cmd(mut a, '.', false)
+        assert a.f.s.hush && a.f.top() == 0.0
+        cmd(mut a, '.', false)
+        // A crop pulled in by its left side with the pointer.
+        words(mut a, "c")
+        a.f.fit()
+        let pane = a.f.here()
+        let all = a.f.on_page(pane, a.f.s.area())
+        a.point(.Down, all.x, all.y + all.h * 0.5, 1, false)
+        a.point(.Move, all.x + all.w * 0.25, all.y + all.h * 0.5, 0, false)
+        a.point(.Up, all.x + all.w * 0.25, all.y + all.h * 0.5, 0, false)
+        a.take(Msg.Key(nz.key(nz.ENTER)))
+        let e = a.f.s.docs[a.f.s.here()].edit
+        assert (e.w - 300.0).abs() < 3.0 && e.h == 200.0
+        cmd(mut a, 's', false)
+        let back = image.decode(std.sys.Fs.read(a.f.s.docs[a.f.s.here()].path)?, image.Caps {})?
+        assert back.w < 304 && back.h == 200
+        cmd(mut a, 'z', false)
+        assert a.f.s.docs[a.f.s.here()].edit.w == 400.0
+    }
 }

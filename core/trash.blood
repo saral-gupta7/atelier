@@ -1,0 +1,53 @@
+/// Putting files where the system keeps what was thrown away, and showing them in their folder.
+namespace nz
+
+/// Moves files to the bin. Says which of them went.
+pub fn throw_away(paths: Vec<str>, tilde: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let gone: Vec<str> = []
+    for p in paths {
+        let ok = if std.os.target_os() == 1 { mac_bin(p) } else { ran(["gio", "trash", "--", p.clone()]) || linux_bin(p, tilde) }
+        if ok && !(std.sys.Fs.exists(p) ?? true) { gone.push(p.clone()) }
+    }
+    gone
+}
+
+priv fn mac_bin(p: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if std.sys.Fs.exists("/usr/bin/trash") ?? false { if ran(["/usr/bin/trash", p.clone()]) { return true } }
+    ran(["osascript", "-e", "on run a", "-e", "tell application \"Finder\" to delete (POSIX file (item 1 of a) as alias)", "-e", "end run", p.clone()])
+}
+
+/// The way desktops on Linux agree on: the file in one folder, where it came from in another.
+priv fn linux_bin(p: str, tilde: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if tilde.is_empty() { return false }
+    let base = "$tilde/.local/share/Trash"
+    let name = std.path.file_name(p) ?? "picture"
+    let to = name.clone()
+    for n in 2..999u64 {
+        if !(std.sys.Fs.exists("$base/files/$to") ?? true) { break }
+        to = "$n $name"
+    }
+    let when = (try std.time.local(std.sys.Clock.wall())).ok()
+    let day = if when is .Some(d) { std.time.format_civil(d, "%Y-%m-%dT%H:%M:%S") } else { "2026-01-01T00:00:00" }
+    try {
+        std.sys.Fs.make_dir_all("$base/files")?
+        std.sys.Fs.make_dir_all("$base/info")?
+        let note = "[Trash Info]\nPath=$p\nDeletionDate=$day\n"
+        std.sys.Fs.write_atomic("$base/info/$to.trashinfo", note)?
+        std.sys.Fs.rename(p, "$base/files/$to")?
+        true
+    } catch { _ => false }
+}
+
+/// Shows a file in its folder.
+pub fn reveal(p: str) -> bool needs { std.sys.Process } { if std.os.target_os() == 1 { ran(["open", "-R", p.clone()]) } else { ran(["xdg-open", std.path.parent(p) ?? "."]) } }
+
+fn ran(line: Vec<str>) -> bool needs { std.sys.Process } {
+    let c = std.sys.command(line[0])
+    for i in 1..line.len() { std.sys.arg(mut c, line[i]) }
+    c.timeout_ns = 8_000_000_000
+    try {
+        let r = std.sys.Process.run(c)?
+        let _ = r
+        true
+    } catch { _ => false }
+}

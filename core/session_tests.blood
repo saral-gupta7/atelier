@@ -34,11 +34,11 @@ test "counts, dot, undo and redo" {
         s.type("3r")
         assert s.edit().w == 20.0
         s.type("5b.")
-        assert s.edit().blur == 10
+        assert s.edit().dial[BLUR] == 10
         s.type("u")
-        assert s.edit().blur == 0
+        assert s.edit().dial[BLUR] == 0
         s.press(Key { ch: 'r', ctrl: true })
-        assert s.edit().blur == 10
+        assert s.edit().dial[BLUR] == 10
         s.type("2G")
         assert s.here() == 1
         s.type("gg")
@@ -50,31 +50,174 @@ test "a recorded macro plays back, with a count" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let s = scene()?
         s.type("qa3bq")
-        assert s.edit().blur == 3
+        assert s.edit().dial[BLUR] == 3
         s.type("2@a")
-        assert s.edit().blur == 9
+        assert s.edit().dial[BLUR] == 9
         s.type("@@")
-        assert s.edit().blur == 12
+        assert s.edit().dial[BLUR] == 12
     }
 }
 
-test "a copy is saved under its own name and the original is never written" {
+test "W saves a copy and leaves the file alone" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let s = scene()?
         let first = std.sys.Fs.read("/pics/p1.png")?
-        s.type("i^:filter invert~:w~")
-        assert s.mode is .Save
-        assert s.line.text == "p1-noz.png"
-        s.type("~")
+        s.type("i^:filter invert~W")
         assert std.sys.Fs.exists("/pics/p1-noz.png")?
         assert !s.docs[0].changed()
-        s.type(":w! p1.png~")
-        assert s.bad
         assert std.sys.Fs.read("/pics/p1.png")? == first
         s.type(":w p1-noz.png~")
         assert s.bad
         assert s.copy_name() == "p1-noz-2.png"
     }
+}
+
+test "w writes the file, and u takes it back, even another day" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        let first = std.sys.Fs.read("/pics/p1.png")?
+        s.type(":filter invert~w")
+        assert !s.bad
+        assert !s.docs[0].changed()
+        assert std.sys.Fs.read("/pics/p1.png")? != first
+        // Undone, it is the original to the last byte.
+        s.type("u")
+        assert s.docs[0].changed()
+        s.type("w")
+        assert std.sys.Fs.read("/pics/p1.png")? == first
+        s.press(Key { ch: 'r', ctrl: true })
+        s.type("w")
+        let second = std.sys.Fs.read("/pics/p1.png")?
+        assert second != first
+        // Another day.
+        let t = Session { store: "/state" }
+        t.resize(Room { w: 100.0, h: 40.0 })
+        t.open(["/pics"])
+        t.type("5b")
+        t.type("w")
+        assert !t.bad
+        t.type("u")
+        assert t.edit().dial[BLUR] == 0
+        t.type("w")
+        assert std.sys.Fs.read("/pics/p1.png")? == second
+        t.type("uw")
+        assert !t.bad
+        assert std.sys.Fs.read("/pics/p1.png")? == first
+    }
+}
+
+test "the sheet: choose, rename, bin, and what comes and goes on the disk" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.press(key(TAB))
+        assert s.mode is .Sheet
+        s.type("?")
+        assert s.mode is .Help
+        s.type("^")
+        assert s.mode is .Sheet
+        s.type("l l ")
+        assert s.picks() == 2
+        s.type("^")
+        assert s.picks() == 0
+        s.type("ggr")
+        assert s.mode is .Rename && s.line.at == 2
+        s.type("x~")
+        assert std.sys.Fs.exists("/pics/p1x.png")?
+        assert s.docs[0].name == "p1x.png"
+        std.sys.Fs.remove("/pics/p2.png")?
+        s.recount("/pics")
+        assert s.docs.len() == 2
+        s.type("dy")
+        assert s.asks.len() == 1
+        s.type("/p3")
+        assert s.shelf().len() == 1
+        s.type("^")
+        assert s.shelf().len() == 2
+        s.type("c")
+        assert s.compact
+    }
+}
+
+test "rows only move when the choice would leave" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        for n in 4..80u64 { s.docs.push(Doc.at("/pics/q$n.png")) }
+        s.shelf_old = true
+        s.press(key(TAB))
+        let g = s.grid()
+        for _ in 1..g.rows { s.type("j") }
+        assert s.sheet_top == 0
+        s.type("j")
+        assert s.sheet_top == 1
+        s.type("k")
+        assert s.sheet_top == 1
+        // The last row ends where the padding starts.
+        let ts = s.tiles()
+        let low = ts[ts.len() - 1].at
+        assert low.y + low.h + 1.0 == s.room.h - 1.0
+    }
+}
+
+test "a split asks what to show, and an area opens beside its picture" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.press(Key { ch: 'w', ctrl: true })
+        s.type("v")
+        assert s.open_panes() == 2 && (s.mode is .Sheet)
+        s.type("^")
+        assert s.open_panes() == 1 && (s.mode is .Normal)
+        s.press(Key { ch: 'w', ctrl: true })
+        s.type("vl~")
+        assert s.here() == 1 && s.open_panes() == 2
+        s.type("H")
+        assert s.here() == 0
+        s.type("v ~")
+        assert s.open_panes() == 3
+        assert s.docs[s.here()].made && s.docs[s.here()].name == "p1-part.png"
+        s.type("w")
+        assert std.sys.Fs.exists("/pics/p1-part.png")?
+        assert !s.docs[s.here()].made
+    }
+}
+
+test "crop keeps its shape and stays on the picture" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("crr")
+        let a = s.area()
+        assert a.w == 20.0 && a.h == 20.0
+        s.type("hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh")
+        assert s.area().x == 0.0
+        s.type("~")
+        assert s.edit().w == 20.0 && s.edit().h == 20.0
+        let page = Box4 { x: 0.0, y: 0.0, w: 100.0, h: 50.0 }
+        let r = pulled(Box4 { x: 10.0, y: 10.0, w: 20.0, h: 20.0 }, .SouthEast, 500.0, 0.0, page, 1.0)
+        assert r.w == 40.0 && r.h == 40.0 && r.x == 10.0
+    }
+}
+
+test "numbers and signs in adjust" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("al")
+        assert s.edit().dial[LIGHT] == 1
+        s.type("5")
+        assert s.edit().dial[LIGHT] == 50
+        s.type("-")
+        assert s.edit().dial[LIGHT] == 0 - 50
+        s.type("x")
+        assert s.edit().dial[LIGHT] == 0
+    }
+}
+
+test "words break at their width and stand on something" {
+    let f = Font.geist()
+    assert lines_of(f, "one two three", 0.0).len() == 1
+    let ls = lines_of(f, "one two three", 3.0)
+    assert ls.len() >= 2
+    assert ls[ls.len() - 1].1 == 13
+    assert lines_of(f, "a\nb\n", 0.0).len() == 3
 }
 
 test "splits open, close, and quit only when nothing would be lost" {
@@ -101,7 +244,7 @@ test "arrows, words, an area and moving a mark" {
         assert s.edit().marks[1].words == "hi"
         s.type("mx")
         assert s.edit().marks.len() == 1
-        s.type("^v")
+        s.type("^v ")
         s.type("c")
         assert s.edit().w < 40.0
         s.type(":reset~")
@@ -146,5 +289,77 @@ test "turning and flipping put every pixel where it should go" {
         e.flip(false)
         let f = finish(p, e, Font.geist())
         assert f.pixels[0] == 80 && f.pixels[8] == 0
+    }
+}
+
+test "a large picture is shown small, and saved whole" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.create_dir("/big")?
+        let i = blank(2400, 1600)
+        for k in 0..2400u64 * 1600 { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = (k % 251).to_u8() }
+        std.sys.Fs.write("/big/a.png", image.png_encode(i)?)?
+        let s = Session { store: "/state" }
+        s.resize(Room { w: 100.0, h: 40.0 })
+        s.open(["/big"])
+        if s.docs[0].pic is .Some(p) { assert !p.whole() && p.w() == 2400 && p.bytes() < 4_000_000 } else { assert false }
+        s.type("v ~")
+        assert s.open_panes() == 2
+        assert s.edit().w > 900.0
+        s.type("w:q~fw")
+        assert !s.bad
+        let back = image.decode(std.sys.Fs.read("/big/a.png")?, CAPS)?
+        assert back.w == 2400 && back.pixels[0] == ((2399u64 % 251).to_u8())
+        if s.docs[s.here()].pic is .Some(p) { assert !p.whole() } else { assert false }
+    }
+}
+
+/// Presses keys and points at random, which must never bring anything down.
+fn monkey(seed: u64, windowed: bool, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
+    let verbs: [str; 16] = ["pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
+    let k = seed * 7919 + 17
+    let s = Session { windowed, store: "/state", tilde: "/m" }
+    s.resize(Room { w: 90.0, h: 40.0 })
+    if open { s.open(["/m/one"]) } else { s.begin() }
+    for _ in 0..260u64 {
+        k = (k * 48271) % 2147483647
+        let r = k % 100
+        let q = k / 100
+        if r < 58 { s.press(key(33 + (q % 94).to_u32())) }
+        else if r < 74 { s.press(key(special[q % 14])) }
+        else if r < 80 { s.press(Key { ch: 97 + (q % 26).to_u32(), ctrl: true }) }
+        else if r < 86 { if !(s.mode is .Welcome) { s.run(verbs[q % 16]) } }
+        else if s.docs.len() > 0 {
+            let how: Poke = match q % 4 { 0 => .Down, 1 => .Drag, 2 => .Up, _ => .Move }
+            let x = (q / 4 % 720).to_f64()
+            let y = (q / 4 % 640).to_f64()
+            if s.mode is .Sheet { s.tap(x / 8.0, y / 16.0, q % 3 == 0) } else {
+                let ps = s.places()
+                s.point(how, ps[q % ps.len()].pane, x, y)
+            }
+        }
+        s.asks.clear()
+        s.work_now()
+        if q % 9 == 0 { s.tend() }
+        let _ = s.hints()
+        let _ = s.keys().len()
+        let _ = s.tiles().len()
+        for p in s.places() { if s.docs.len() > 0 { let c = s.canvas(p.at); let f = s.frame(p.pane, (c.w * 8.0).to_u64(), (c.h * 16.0).to_u64()); let _ = f } }
+        if s.quit { return }
+    }
+}
+
+test "no run of keys brings it down" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        for t in 0..60u64 {
+            std.sys.Fs.make_dir_all("/m/one")?
+            std.sys.Fs.make_dir_all("/m/two")?
+            for n in ["one/a", "one/b", "one/c", "two/d"] {
+                let i = blank(24, 16)
+                for q in 0..24u64 * 16 { i.pixels[q * 4 + 3] = 255 }
+                std.sys.Fs.write("/m/$n.png", image.png_encode(i)?)?
+            }
+            monkey(t, t % 2 == 0, t % 3 != 0)
+        }
     }
 }

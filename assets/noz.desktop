@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=noz
+Comment=Look at pictures, and change them
+Exec=noz-app %F
+Icon=noz
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;
+Terminal=false

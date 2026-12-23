@@ -3,7 +3,11 @@
 namespace nz
 
 @derive(Copy, Eq)
-pub enum Mode { Normal, Area, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Find, Sheet, Help }
+pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Rename, Sure, Find, Sheet, Help, Welcome }
+
+/// What the list to choose from has in it.
+@derive(Copy, Eq)
+pub enum Listing { Pictures, Folders, Themes, Actions }
 
 /// What a key that waits for another is waiting for.
 @derive(Copy, Eq)
@@ -11,21 +15,10 @@ priv enum Wait { None, G, Z, Window, Record, Play, Capital, Mark }
 
 /// Something that can be done again with `.`
 @derive(Copy, Eq)
-pub enum Op {
-    Turn(i64)
-    Flip(bool)
-    Lean(i64)
-    Blur(i64)
-    Opacity(i64)
-    Light(i64)
-    Contrast(i64)
-    Colour(i64)
-    Warmth(i64)
-    Wear(Look)
-}
+pub enum Op { Turn(i64), Flip(bool), Lean(i64), Dial(u64, i64), Wear(Look) }
 
 /// Something only the outside can do.
-pub enum Ask { CopyText(str), CopyPicture(image.Image), Pick }
+pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str) }
 
 pub struct Pane {
     pub doc: u64 = 0
@@ -35,20 +28,12 @@ pub struct Pane {
     pub cx: f64 = 0.5
     pub cy: f64 = 0.5
     pub open: bool = true
+    /// Still choosing what to show.
+    pub pick: bool = false
 }
 
 /// A row in a list to choose from.
-pub struct Item { pub label: str, pub note: str = "", pub hits: Vec<u64> = [], value: str = "", doc: u64 = 0 }
-
-pub struct Slider { pub name: str, pub lo: i64, pub hi: i64, pub rest: i64 }
-pub const SLIDERS: [Slider; 6] = [
-    Slider { name: "Blur", lo: 0, hi: 100, rest: 0 }
-    Slider { name: "Opacity", lo: 0, hi: 100, rest: 100 }
-    Slider { name: "Light", lo: -100, hi: 100, rest: 0 }
-    Slider { name: "Contrast", lo: -100, hi: 100, rest: 0 }
-    Slider { name: "Colour", lo: -100, hi: 100, rest: 0 }
-    Slider { name: "Warmth", lo: -100, hi: 100, rest: 0 }
-]
+pub struct Item { pub label: str, pub note: str = "", pub hits: Vec<u64> = [], pub value: str = "", doc: u64 = 0 }
 
 /// The size of a screen, in the units of whoever is drawing.
 @derive(Copy, Eq)
@@ -80,6 +65,7 @@ pub struct Session {
     wait: Wait = .None
     pub shown_keys: str = ""
     pub line: Line = Line {}
+    pub list: Listing = .Pictures
     pub items: Vec<Item> = []
     pub item: Option<u64> = .None
     typed: str = ""
@@ -91,13 +77,24 @@ pub struct Session {
     /// Where the cross is, on the page of the picture in focus.
     pub cur: P2 = P2 { x: 0.0, y: 0.0 }
     from: P2 = P2 { x: 0.0, y: 0.0 }
-    held: bool = false
+    pub held: bool = false
+    /// There is an area; without one the whole picture waits, dimmed.
+    pub chosen: bool = false
+    grab: Option<Grab> = .None
+    /// The shape a crop keeps, one of `SHAPES`.
+    pub ratio: u64 = 0
     pub shape: MarkKind = .Arrow
     pub tint: u64 = 0
+    /// The colour was chosen, not left to what the words stand on.
+    own_tint: bool = false
+    /// What words stand on, one of `BACKS`.
+    pub back: u64 = 1
+    /// How wide a line of words may get, in letters; 0 for any.
+    wide: f64 = 0.0
     /// How large marks are, 1 to 9.
     pub heft: i64 = 4
     draft: Option<Mark> = .None
-    picked: u64 = 0
+    pub picked: u64 = 0
     pub slider: u64 = 0
     pub look: u64 = 0
     macros: Map<u32, Vec<Key>> = Map.new()
@@ -111,19 +108,65 @@ pub struct Session {
     pub before: bool = false
     pub bind: bool = false
     pub help_at: u64 = 0
+    /// The sheet is open, whatever is on top of it.
+    sheeting: bool = false
+    /// The picture the choice rests on.
     pub sheet_at: u64 = 0
+    /// The first row in view.
+    pub sheet_top: u64 = 0
+    /// A list with the picture beside it, in place of tiles.
+    pub compact: bool = false
+    /// Only names with this in them.
+    pub sift: str = ""
+    shelved: Vec<u64> = []
+    shelf_old: bool = true
+    /// The facts about a picture are out.
+    pub info: bool = false
+    facts: Vec<Fact> = []
+    facts_of: str = ""
+    /// Nothing on the screen but pictures.
+    pub hush: bool = false
     pub quit: bool = false
     pub asks: Vec<Ask> = []
+    /// A picture that has to stay whole for now.
+    needed: Option<u64> = .None
+    /// Nothing is being read, so there is time for what may come next.
+    at_ease: bool = true
     pub font: Font = Font.geist()
     clock: u64 = 0
     /// Goes up whenever anything on the screen may have changed.
     pub rev: u64 = 1
+    /// Goes up when what is being drawn has.
+    wet: u64 = 0
     drag: Option<P2> = .None
-    sheet_search: bool = false
+    /// The mark a grip was taken of, as it was.
+    held_mark: Option<Mark> = .None
+    /// How tall the words being written are, on the page.
+    tall: f64 = 10.0
+    watched: Vec<Watch> = []
+    /// Folders opened before, the last one first.
+    pub recent: Vec<str> = []
+    /// Folders with pictures in them that noz found.
+    folders: Vec<Folder> = []
+    to_scan: Vec<str> = []
+    pub scans: u64 = 0
+    /// The first picture of a folder, small, and how many there are.
+    covers: Vec<Cover> = []
+    /// 0 not asked yet, 1 yes, 2 no.
+    pub may_look: u64 = 0
+    pub welcomed: bool = false
+    /// Which page of the welcome is open.
+    pub step_at: u64 = 0
+    /// Where the originals and the state are kept; nothing is when empty.
+    pub store: str = ""
+    /// Read what is needed as soon as it is needed, on this thread.
+    pub direct: bool = true
     /// Where `:w name` puts a file when the name has no folder; beside the picture when empty.
     pub home: str = ""
     /// The folder `~` stands for.
     pub tilde: str = ""
+    /// The folder noz was started in.
+    pub cwd: str = ""
     /// There is a window to choose files in.
     pub windowed: bool = false
 }
@@ -141,7 +184,8 @@ pub fn Session.open(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tas
                 let i = s.add(q)
                 if first is .None { first = .Some(i) }
             }
-            if first is .None { s.warn("There are no pictures in $p") }
+            if first is .None { s.warn("There are no pictures in ${s.short(p)}") } else { s.remember(p) }
+            s.watch(p)
         } else {
             // A picture on its own brings the rest of its folder along.
             let known = false
@@ -151,7 +195,11 @@ pub fn Session.open(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tas
                 let all = pictures_in(at)
                 let there = false
                 for q in all { if same_file(q, p) { there = true } }
-                if there { for q in all { let _ = s.add(q) } }
+                if there {
+                    for q in all { let _ = s.add(q) }
+                    s.watch(at)
+                    s.remember(at)
+                }
             }
             let i = s.add(p)
             if first is .None { first = .Some(i) }
@@ -159,7 +207,41 @@ pub fn Session.open(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tas
     }
     if s.panes.len() == 0 { s.panes.push(Pane {}) }
     if first is .Some(i) { s.show(i) }
+    s.shelf_old = true
     s.rev += 1
+}
+
+/// Opens a folder in place of what was open, with all of it in view.
+pub fn Session.move_to(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let all = pictures_in(dir)
+    if all.len() == 0 {
+        s.warn("There are no pictures in ${s.short(dir)}")
+        return
+    }
+    // Work that isn't saved stays.
+    let keep: Vec<Option<u64>> = []
+    for i in 0..s.docs.len() { if s.docs[i].changed() || same_file(std.path.parent(s.docs[i].path) ?? "", dir) { keep.push(.Some(i)) } }
+    s.watched.clear()
+    if s.panes.len() == 0 { s.panes.push(Pane {}) }
+    s.only()
+    s.panes[s.focus].pick = false
+    s.rearrange(keep, [])
+    s.sift = ""
+    let first: Option<u64> = .None
+    for q in all {
+        let i = s.add(q)
+        if first is .None { first = .Some(i) }
+    }
+    s.watch(dir)
+    s.remember(dir)
+    s.shelf_old = true
+    if first is .Some(i) {
+        s.panes[s.focus] = Pane { doc: i }
+        s.open_sheet()
+        s.sheet_at = i
+        s.sheet_top = 0
+        s.sheet_keep()
+    }
 }
 
 fn is_folder(p: str) -> bool needs { std.sys.Fs } {
@@ -180,100 +262,22 @@ fn Session.meant(s: Session, arg: str) -> str needs { std.sys.Fs } {
 fn Session.add(mut s: Session, path: str) -> u64 {
     for i in 0..s.docs.len() { if same_file(s.docs[i].path, path) { return i } }
     s.docs.push(Doc.at(path))
+    s.shelf_old = true
     s.docs.len() - 1
 }
 
 /// Puts a picture in the pane in focus.
 pub fn Session.show(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
     if doc >= s.docs.len() { return }
-    s.fetch(doc)
+    if s.panes.len() == 0 { s.panes.push(Pane {}) }
     let p = s.focus
     s.panes[p] = Pane { doc }
-    s.before = false
-    s.rev += 1
-}
-
-fn Session.fetch(mut s: Session, doc: u64) needs { std.sys.Fs } {
     s.clock += 1
     s.docs[doc].used = s.clock
-    s.docs[doc].load()
-    // Pictures nobody has looked at for a while are read again when they are wanted.
-    let kept: u64 = 0
-    let oldest: Option<u64> = .None
-    for i in 0..s.docs.len() {
-        if s.docs[i].pic is .Some(_) {
-            kept += 1
-            let shown = false
-            for p in s.panes { if p.open && p.doc == i { shown = true } }
-            if !shown && i != doc && !(s.docs[i].undo.len() > 0) {
-                if oldest is .Some(o) { if s.docs[i].used < s.docs[o].used { oldest = .Some(i) } } else { oldest = .Some(i) }
-            }
-        }
-    }
-    if kept > 6 { if oldest is .Some(o) {
-        s.docs[o].pic = .None
-        s.docs[o].tried = false
-    } }
-}
-
-/// Work for a quiet moment: one small copy for the sheet, or the picture after this one.
-/// False when there is none left.
-pub fn Session.idle(mut s: Session) -> bool needs { std.sys.Fs } {
-    if s.mode is .Sheet {
-        for t in s.tiles() {
-            if s.docs[t.doc].thumb is .None && s.docs[t.doc].why.is_empty() {
-                s.thumb(t.doc)
-                s.rev += 1
-                return true
-            }
-        }
-        return false
-    }
-    if s.docs.len() == 0 { return false }
-    if s.mode is .Find {
-        if s.item is .Some(i) {
-            let d = s.items[i].doc
-            if s.docs[d].thumb is .None && s.docs[d].why.is_empty() {
-                s.thumb(d)
-                s.rev += 1
-                return true
-            }
-        }
-        return false
-    }
-    let n = s.panes[s.focus].doc + 1
-    if n < s.docs.len() && !s.docs[n].tried && s.count_loaded() < 5 {
-        s.clock += 1
-        s.docs[n].used = s.clock
-        s.docs[n].load()
-        return true
-    }
-    false
-}
-
-fn Session.count_loaded(s: Session) -> u64 {
-    let n: u64 = 0
-    for d in s.docs { if d.pic is .Some(_) { n += 1 } }
-    n
-}
-
-fn Session.thumb(mut s: Session, doc: u64) needs { std.sys.Fs } {
-    let had = s.docs[doc].pic is .Some(_)
-    s.docs[doc].load()
-    let small: Option<image.Image> = .None
-    if s.docs[doc].pic is .Some(p) {
-        let k = std.f64.min(1.0, 640.0 / std.f64.max(p.w().to_f64(), p.h().to_f64()))
-        let w = std.num.max((p.w().to_f64() * k).to_u32(), 1)
-        let h = std.num.max((p.h().to_f64() * k).to_u32(), 1)
-        let l: u64 = 0
-        while l + 1 < p.levels.len() && p.levels[l + 1].w >= w * 2 { l += 1 }
-        small = (try image.resample(p.levels[l], w, h, .Lanczos)).ok()
-    }
-    s.docs[doc].thumb = move small
-    if !had && s.docs[doc].undo.len() == 0 {
-        s.docs[doc].pic = .None
-        if s.docs[doc].why.is_empty() { s.docs[doc].tried = false }
-    }
+    if s.direct { s.fetch(doc) }
+    s.before = false
+    s.trim()
+    s.rev += 1
 }
 
 // ---------------------------------------------------------------- the screen
@@ -281,6 +285,7 @@ fn Session.thumb(mut s: Session, doc: u64) needs { std.sys.Fs } {
 pub fn Session.resize(mut s: Session, r: Room) {
     if s.room != r {
         s.room = r
+        s.sheet_keep()
         s.rev += 1
     }
 }
@@ -308,7 +313,8 @@ pub fn Session.canvas(s: Session, at: Box4) -> Box4 {
     if s.open_panes() > 1 && !s.alone { Box4 { h: std.f64.max(at.h - s.room.foot, 0.0), ..at } } else { at }
 }
 
-fn Session.focus_px(s: Session) -> (f64, f64) {
+/// The size of the pane in focus, in pixels.
+pub fn Session.focus_px(s: Session) -> (f64, f64) {
     for p in s.places() {
         if p.pane == s.focus {
             let c = s.canvas(p.at)
@@ -323,10 +329,10 @@ pub fn Session.doc(s: Session) -> Option<view Doc> {
     s.docs.get_view(s.panes[s.focus].doc)
 }
 
-fn Session.here(s: Session) -> u64 { s.panes[s.focus].doc }
+pub fn Session.here(s: Session) -> u64 { s.panes[s.focus].doc }
 
 fn Session.ready(s: Session) -> bool {
-    if s.docs.len() == 0 { return false }
+    if s.docs.len() == 0 || s.panes[s.focus].pick { return false }
     s.docs[s.here()].pic is .Some(_)
 }
 
@@ -362,7 +368,8 @@ pub fn Session.zoom_of(s: Session, pane: u64) -> f64 {
     1.0
 }
 
-fn Session.lens_here(s: Session) -> Affine {
+/// From the page to the pixels of the pane in focus.
+pub fn Session.lens_here(s: Session) -> Affine {
     let (w, h) = s.focus_px()
     if s.docs.len() == 0 { return Affine {} }
     lens(s.panes[s.focus], s.docs[s.here()].edit, w, h, s.room.fine)
@@ -372,32 +379,74 @@ fn Session.lens_here(s: Session) -> Affine {
 pub fn Session.stamp(s: Session, pane: u64, w: u64, h: u64) -> u64 {
     let p = s.panes[pane]
     let doc = p.doc
-    let busy = pane == s.focus && !(s.mode is .Normal | .Command | .Search | .Save | .Find | .Help | .Adjust)
-    let r = if s.docs.len() > 0 { s.docs[doc].rev * 2 + (if s.docs[doc].pic is .Some(_) { 1 } else { 0 }) } else { 0 }
-    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} ${if s.before { 1u64 } else { 0u64 }} ${if busy { s.rev } else { 0u64 }}"
+    let mine = pane == s.focus
+    // A window lays the cross and the grips over the picture.
+    let busy = mine && !s.windowed && (s.mode is .Area | .Crop | .Pen | .Shape | .Words | .Move)
+    let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].thumb_w} ${if s.docs[doc].pic is .Some(q) { q.levels[0].w } else { 0 }}" } else { "" }
+    let look = if mine && s.mode is .Looks { s.look + 1 } else { 0 }
+    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h ${s.theme} $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if busy { s.rev } else { 0u64 }}"
     std.hash.xxh64(t, 0)
 }
 
-/// What a pane shows, `w` by `h` pixels, clear where the ground shows through.
-pub fn Session.picture(s: Session, pane: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
-    if s.docs.len() == 0 || w == 0 || h == 0 { return blank(w, h) }
+/// The part of a pane its picture covers, in whole pixels of the pane.
+pub fn Session.frame(s: Session, pane: u64, w: u64, h: u64) -> Box4 {
     let p = s.panes[pane]
+    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    if p.doc >= s.docs.len() { return Box4 { w: 0.0, h: 0.0, ..all } }
+    let e = if s.before { s.docs[p.doc].base } else { s.docs[p.doc].edit }
+    let r = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine).cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h }).meet(all)
+    let x = r.x.floor()
+    let y = r.y.floor()
+    Box4 { x, y, w: (r.x + r.w).ceil() - x, h: (r.y + r.h).ceil() - y }
+}
+
+/// Whether there is anything to show in a pane yet.
+pub fn Session.has(s: Session, pane: u64) -> bool {
+    let d = s.panes[pane].doc
+    if d >= s.docs.len() { return false }
+    s.docs[d].pic is .Some(_) || s.docs[d].thumb is .Some(_) && s.docs[d].why.is_empty() && s.docs[d].known()
+}
+
+/// What a pane `w` by `h` pixels shows in `part` of it, clear where the ground shows through.
+pub fn Session.picture(s: Session, pane: u64, w: u64, h: u64, part: Box4) -> image.Image needs { std.tasks.Tasks } {
+    let pw = part.w.to_u64()
+    let ph = part.h.to_u64()
+    let p = s.panes[pane]
+    if p.doc >= s.docs.len() || pw == 0 || ph == 0 { return blank(pw, ph) }
     let d = s.docs[p.doc]
+    let away = shift(0.0 - part.x, 0.0 - part.y)
     if d.pic is .Some(pic) {
         let mine = pane == s.focus
-        if s.before {
-            let v = lens(p, d.base, w.to_f64(), h.to_f64(), s.room.fine)
-            return draw(pic, d.base, v, w, h, s.font)
-        }
+        if s.before { return draw(pic, d.base, lens(p, d.base, w.to_f64(), h.to_f64(), s.room.fine).then(away), pw, ph, s.font) }
         let e = d.edit.clone()
         if mine && s.mode is .Looks { if !e.wears(LOOKS[s.look].look) { e.looks.push(LOOKS[s.look].look) } }
         if mine { if s.draft is .Some(m) { e.marks.push(m.clone()) } }
         let v = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine)
-        let out = draw(pic, e, v, w, h, s.font)
-        if mine { s.over(mut out, e, v) }
+        let out = draw(pic, e, v.then(away), pw, ph, s.font)
+        if mine && !s.windowed { s.over(mut out, e, v.then(away)) }
         return out
     }
-    blank(w, h)
+    // Until it has been read, the small one stands in.
+    if d.thumb is .Some(t) {
+        let e = d.edit
+        let v = lens(p, e, w.to_f64(), h.to_f64(), s.room.fine)
+        let k = std.f64.max(e.w / t.w.to_f64(), e.h / t.h.to_f64())
+        let place = Affine { a: k, d: k, e: (e.w - t.w.to_f64() * k) * 0.5, f: (e.h - t.h.to_f64() * k) * 0.5 }
+        let q = Pic.of(t.clone())
+        return lay_down(q, Edit { place, w: e.w, h: e.h }, v.then(away), pw, ph)
+    }
+    blank(pw, ph)
+}
+
+/// The ends of the caret in the words being written, in the pixels of the pane in focus.
+pub fn Session.caret(s: Session) -> Option<(P2, P2)> {
+    if !(s.mode is .Words) { return .None }
+    let .Some(m) = s.draft else { return .None }
+    let e = s.docs[s.here()].edit
+    let (row, x) = caret_in(s.font, m.words, m.wide, s.line.at)
+    let y = row.to_f64() * LINE
+    let t = m.set.then(e.place).then(s.lens_here())
+    .Some((t.at(p2(x, y - 0.82)), t.at(p2(x, y + 0.20))))
 }
 
 /// What is drawn over a picture while it is worked on: the cross, the chosen area, the caret.
@@ -408,29 +457,40 @@ fn Session.over(s: Session, mut out: image.Image, e: Edit, v: Affine) needs { st
     let u = s.room.fine
     let tone = THEMES[s.theme].accent
     match s.mode {
-        .Area => {
+        .Area | .Crop => {
             let page = v.cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
+            if !s.chosen {
+                let m = Mask.over(all, w, h)
+                m.invert()
+                ink(mut out, m, 0x000000, 0.5, page)
+                return
+            }
             let a = v.cover(s.area())
             let m = Mask.over(all, w, h)
             let es: Vec<Edge> = []
             round_edges(a, 0.0, mut es)
             m.fill(es)
             m.invert()
-            ink(mut out, m, 0x000000, 0.52, page)
-            hoop(mut out, a, 0.0, 0.75 * u, 0xffffff, 0.9)
-            for i in 1..3u64 {
+            ink(mut out, m, 0x000000, 0.55, page)
+            hoop(mut out, a, 0.0, 0.5 * u, 0xffffff, 0.95)
+            if s.mode is .Crop { for i in 1..3u64 {
                 let t = i.to_f64() / 3.0
-                bar(mut out, p2(a.x + a.w * t, a.y), p2(a.x + a.w * t, a.y + a.h), 0.4 * u, 0xffffff, 0.28)
-                bar(mut out, p2(a.x, a.y + a.h * t), p2(a.x + a.w, a.y + a.h * t), 0.4 * u, 0xffffff, 0.28)
-            }
-            let c = std.f64.min(16.0 * u, std.f64.min(a.w, a.h) * 0.4)
+                bar(mut out, p2(a.x + a.w * t, a.y), p2(a.x + a.w * t, a.y + a.h), 0.35 * u, 0xffffff, 0.25)
+                bar(mut out, p2(a.x, a.y + a.h * t), p2(a.x + a.w, a.y + a.h * t), 0.35 * u, 0xffffff, 0.25)
+            } }
+            let c = std.f64.min(14.0 * u, std.f64.min(a.w, a.h) * 0.3)
             for i in 0..4u64 {
                 let x = if i == 0 || i == 3 { a.x } else { a.x + a.w }
                 let y = if i < 2 { a.y } else { a.y + a.h }
                 let dx = if i == 0 || i == 3 { c } else { 0.0 - c }
                 let dy = if i < 2 { c } else { 0.0 - c }
-                bar(mut out, p2(x, y), p2(x + dx, y), 1.6 * u, 0xffffff, 1.0)
-                bar(mut out, p2(x, y), p2(x, y + dy), 1.6 * u, 0xffffff, 1.0)
+                bar(mut out, p2(x, y), p2(x + dx, y), 1.4 * u, 0xffffff, 1.0)
+                bar(mut out, p2(x, y), p2(x, y + dy), 1.4 * u, 0xffffff, 1.0)
+            }
+            let half = c * 0.6
+            for t in [0.0f64, 1.0] {
+                bar(mut out, p2(a.x + a.w * 0.5 - half, a.y + a.h * t), p2(a.x + a.w * 0.5 + half, a.y + a.h * t), 1.4 * u, 0xffffff, 1.0)
+                bar(mut out, p2(a.x + a.w * t, a.y + a.h * 0.5 - half), p2(a.x + a.w * t, a.y + a.h * 0.5 + half), 1.4 * u, 0xffffff, 1.0)
             }
         }
         .Pen | .Shape => {
@@ -447,24 +507,19 @@ fn Session.over(s: Session, mut out: image.Image, e: Edit, v: Affine) needs { st
                 bar(mut out, a, b, 0.9 * u, if s.held { t } else { 0xffffff }, 1.0)
             }
         }
-        .Words => if s.draft is .Some(m) {
-            let head = s.line.text[..s.line.at].clone()
-            let rows: f64 = 0.0
-            let tail: str = ""
-            for l in head.split("\n") {
-                tail = l
-                rows += 1.0
-            }
-            let x = s.font.measure(tail) + 0.03
-            let y = (rows - 1.0) * 1.22
-            let t = m.set.then(e.place).then(v)
-            bar(mut out, t.at(p2(x, y - 0.82)), t.at(p2(x, y + 0.20)), 1.2 * u, tone, 1.0)
+        .Words => if s.caret() is .Some((a, b)) {
+            let back = s.lens_here().back()
+            bar(mut out, v.at(back.at(a)), v.at(back.at(b)), 0.9 * u, tone, 1.0)
         }
         .Move => if s.picked < e.marks.len() {
-            let b = mark_box(e.marks[s.picked], e, s.font).grow(6.0 * u / v.scale())
-            let a = v.cover(b)
-            hoop(mut out, a, 6.0 * u, 1.9 * u, 0x000000, 0.35)
-            hoop(mut out, a, 6.0 * u, 1.0 * u, tone, 1.0)
+            let a = v.cover(mark_box(e.marks[s.picked], e, s.font))
+            hoop(mut out, a, 0.0, 1.2 * u, 0x000000, 0.3)
+            hoop(mut out, a, 0.0, 0.5 * u, tone, 1.0)
+            for g in grips_of(e.marks[s.picked], e) {
+                let q = grip_at(a, g)
+                spot(mut out, q.x, q.y, 3.6 * u, tone, all)
+                spot(mut out, q.x, q.y, 2.6 * u, 0xffffff, all)
+            }
         }
         _ => ()
     }
@@ -489,7 +544,7 @@ pub fn hoop(mut out: image.Image, b: Box4, corner: f64, r: f64, tint: u32, stren
 
 /// The room a mark takes on the page.
 fn mark_box(m: Mark, e: Edit, f: Font) -> Box4 {
-    if m.kind is .Words { return m.set.then(e.place).cover(word_box(f, m.words)) }
+    if m.kind is .Words { return m.set.then(e.place).cover(word_box(f, m)) }
     let lo = e.place.at(m.at[0])
     let hi = lo
     for q in m.at {
@@ -497,94 +552,8 @@ fn mark_box(m: Mark, e: Edit, f: Font) -> Box4 {
         lo = p2(std.f64.min(lo.x, p.x), std.f64.min(lo.y, p.y))
         hi = p2(std.f64.max(hi.x, p.x), std.f64.max(hi.y, p.y))
     }
-    let r = if m.kind is .Blur | .Pixels | .Glow { 0.0 } else { m.size * e.place.scale() }
+    let r = if m.kind is .Pen { m.size * e.place.scale() } else { 0.0 }
     box_of(lo, hi).grow(r)
-}
-
-// ---------------------------------------------------------------- the sheet of small pictures
-
-@derive(Copy)
-pub struct Tile { pub doc: u64, pub at: Box4, pub on: bool }
-
-fn Session.sheet_shape(s: Session) -> (u64, f64, f64, f64) {
-    // Tiles about 250 points wide, three wide to two high, with a line for the name.
-    let want = 250.0 * s.room.fine / s.room.px
-    let cols = clampi(((s.room.w + s.room.gap_x) / want).to_i64(), 2, 8).to_u64()
-    let gap = if s.room.whole { 2.0 } else { 18.0 }
-    let w = (s.room.w - gap * (cols.to_f64() + 1.0)) / cols.to_f64()
-    if s.room.whole { w = w.floor() }
-    let h = w * s.room.px / s.room.py * 0.64
-    if s.room.whole { h = std.f64.max(h.round(), 2.0) }
-    (cols, w, h, gap)
-}
-
-/// The tiles in view, in the screen's units; each has a line free under it.
-pub fn Session.tiles(s: Session) -> Vec<Tile> {
-    let out: Vec<Tile> = []
-    let (cols, w, h, gap) = s.sheet_shape()
-    let line = s.room.foot
-    let step = h + line + (if s.room.whole { 1.0 } else { 16.0 })
-    let top = if s.room.whole { 1.0 } else { 18.0 }
-    let rows = std.f64.max(((s.room.h - top) / step).floor(), 1.0).to_u64()
-    let row = s.sheet_at / cols
-    let all = (s.docs.len() + cols - 1) / cols
-    let first = if row >= rows / 2 { row - rows / 2 } else { 0 }
-    if first + rows > all { first = if all > rows { all - rows } else { 0 } }
-    let used = gap * (cols.to_f64() + 1.0) + w * cols.to_f64()
-    let left = (s.room.w - used) * 0.5
-    if s.room.whole { left = left.floor() }
-    for r in 0..rows {
-        for c in 0..cols {
-            let i = (first + r) * cols + c
-            if i < s.docs.len() {
-                out.push(Tile {
-                    doc: i
-                    at: Box4 { x: left + gap + c.to_f64() * (w + gap), y: top + r.to_f64() * step, w, h }
-                    on: i == s.sheet_at
-                })
-            }
-        }
-    }
-    out
-}
-
-/// The sheet, over the whole screen.
-pub fn Session.sheet(s: Session, w: u64, h: u64) -> image.Image {
-    let out = blank(w, h)
-    let u = s.room.fine
-    let th = THEMES[s.theme]
-    for t in s.tiles() {
-        let r = Box4 { x: t.at.x * s.room.px, y: t.at.y * s.room.py, w: t.at.w * s.room.px, h: t.at.h * s.room.py }
-        let es: Vec<Edge> = []
-        round_edges(r, 7.0 * u, mut es)
-        let m = Mask.over(r, w, h)
-        m.fill(es)
-        ink(mut out, m, th.panel, 1.0, r.grow(2.0))
-        if s.docs[t.doc].thumb is .Some(i) {
-            // Cover the tile, as a photo fills its frame.
-            let k = std.f64.max(r.w / i.w.to_f64(), r.h / i.h.to_f64())
-            let ox = (i.w.to_f64() - r.w / k) * 0.5
-            let oy = (i.h.to_f64() - r.h / k) * 0.5
-            let y0 = r.y.round().to_u64()
-            let x0 = r.x.round().to_u64()
-            let small = (try image.resample(i, std.num.max((i.w.to_f64() * k).ceil().to_u32(), 1), std.num.max((i.h.to_f64() * k).ceil().to_u32(), 1), .Lanczos)).ok()
-            if small is .Some(q) {
-                let qw = q.w.to_u64()
-                for y in 0..std.num.min(r.h.to_u64(), h - std.num.min(y0, h)) {
-                    for x in 0..std.num.min(r.w.to_u64(), w - std.num.min(x0, w)) {
-                        let sx = std.num.min((ox * k).to_u64() + x, qw - 1)
-                        let sy = std.num.min((oy * k).to_u64() + y, q.h.to_u64() - 1)
-                        let at = (sy * qw + sx) * 4
-                        let o = ((y0 + y) * w + x0 + x) * 4
-                        let al = q.pixels[at + 3].to_u32()
-                        for c in 0..3u64 { out.pixels[o + c] = ((q.pixels[at + c].to_u32() * al + out.pixels[o + c].to_u32() * (255 - al)) / 255).to_u8() }
-                    }
-                }
-            }
-        }
-        if t.on { hoop(mut out, r.grow(3.0 * u), 10.0 * u, 1.5 * u, th.accent, 1.0) }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- words back
@@ -610,12 +579,7 @@ pub fn Session.act(mut s: Session, op: Op) {
     let tag: u64 = match op {
         .Turn(_) | .Flip(_) | .Wear(_) => 0
         .Lean(_) => 1
-        .Blur(_) => 2
-        .Opacity(_) => 3
-        .Light(_) => 4
-        .Contrast(_) => 5
-        .Colour(_) => 6
-        .Warmth(_) => 7
+        .Dial(d, _) => 2 + d
     }
     s.docs[i].keep(tag)
     let src = s.file_box(i)
@@ -634,35 +598,10 @@ pub fn Session.act(mut s: Session, op: Op) {
             s.centre()
             s.say("Tilted ${s.docs[i].edit.tilt}°")
         }
-        .Blur(by) => {
-            let v = clampi(s.docs[i].edit.blur + by, 0, 100)
-            s.docs[i].edit.blur = v
-            s.say("Blur $v")
-        }
-        .Opacity(by) => {
-            let v = clampi(s.docs[i].edit.opacity + by, 0, 100)
-            s.docs[i].edit.opacity = v
-            s.say("Opacity $v%")
-        }
-        .Light(by) => {
-            let v = clampi(s.docs[i].edit.light + by, -100, 100)
-            s.docs[i].edit.light = v
-            s.say("Light $v")
-        }
-        .Contrast(by) => {
-            let v = clampi(s.docs[i].edit.contrast + by, -100, 100)
-            s.docs[i].edit.contrast = v
-            s.say("Contrast $v")
-        }
-        .Colour(by) => {
-            let v = clampi(s.docs[i].edit.colour + by, -100, 100)
-            s.docs[i].edit.colour = v
-            s.say("Colour $v")
-        }
-        .Warmth(by) => {
-            let v = clampi(s.docs[i].edit.warmth + by, -100, 100)
-            s.docs[i].edit.warmth = v
-            s.say("Warmth $v")
+        .Dial(d, by) => {
+            let v = clampi(s.docs[i].edit.dial[d] + by, SLIDERS[d].lo, SLIDERS[d].hi)
+            s.docs[i].edit.dial[d] = v
+            s.say("${SLIDERS[d].name} $v")
         }
         .Wear(l) => {
             s.docs[i].edit.toggle(l)
@@ -684,21 +623,16 @@ fn Session.centre(mut s: Session) {
 }
 
 /// Half the width of a line drawn now, on the page.
-fn Session.nib(s: Session) -> f64 {
+pub fn Session.nib(s: Session) -> f64 {
     let e = if s.ready() { std.f64.max(s.docs[s.here()].edit.w, s.docs[s.here()].edit.h) } else { 1000.0 }
-    std.f64.max(e / 1000.0 * s.heft.to_f64() * 0.75, 0.75)
+    std.f64.max(e / 1000.0 * s.heft.to_f64() * 0.45, 0.6)
 }
 
-fn Session.letter(s: Session) -> f64 { s.nib() * 9.0 }
+fn Session.letter(s: Session) -> f64 { s.nib() * 16.0 }
 
 pub fn Session.slide(s: Session, i: u64) -> i64 {
     if !s.ready() { return SLIDERS[i].rest }
-    let e = s.docs[s.here()].edit
-    match i { 0 => e.blur, 1 => e.opacity, 2 => e.light, 3 => e.contrast, 4 => e.colour, _ => e.warmth }
-}
-
-fn slide_op(i: u64, by: i64) -> Op {
-    match i { 0 => .Blur(by), 1 => .Opacity(by), 2 => .Light(by), 3 => .Contrast(by), 4 => .Colour(by), _ => .Warmth(by) }
+    s.docs[s.here()].edit.dial[i]
 }
 
 /// The chosen area, on the page.
@@ -722,8 +656,17 @@ fn Session.mark(s: Session, kind: MarkKind, at: Vec<P2>, size: f64) -> Mark {
 fn Session.words_mark(s: Session, at: P2, tall: f64, words: str) -> Mark {
     let back = s.docs[s.here()].edit.place.back()
     let set = Affine { a: tall, d: tall, e: at.x, f: at.y }.then(back)
-    Mark { kind: .Words, at: [back.at(at)], tint: TINTS[s.tint], size: tall, words: words.clone(), set }
+    let wide = s.wide
+    if wide == 0.0 {
+        // Lines break at the edge of the picture, unless somebody chose where.
+        let most = (s.docs[s.here()].edit.w - at.x) / tall - PAD_X - 0.35
+        for l in lines_of(s.font, words, 0.0) { if most > 3.0 && s.font.measure(words[l.0..l.1].clone()) > most { wide = most } }
+    }
+    Mark { kind: .Words, at: [back.at(at)], tint: s.word_tint(), size: tall, words: words.clone(), set, back: s.back, wide }
 }
+
+/// The colour of words: the one chosen, or the one that goes with what they stand on.
+fn Session.word_tint(s: Session) -> u32 { if s.own_tint { TINTS[s.tint] } else { BACKS[s.back].ink } }
 
 /// Zooms the pane in focus and keeps the point under `(x, y)`, in its pixels, where it is.
 pub fn Session.zoom_at(mut s: Session, by: f64, x: f64, y: f64) {
@@ -798,6 +741,7 @@ fn Session.set_zoom(mut s: Session, k: f64) {
 // ---------------------------------------------------------------- panes
 
 pub fn Session.cut(mut s: Session, down: bool) {
+    if s.docs.len() == 0 || s.panes.len() == 0 { return }
     if s.open_panes() >= 9 {
         s.warn("Nine is as many as fit")
         return
@@ -819,15 +763,22 @@ pub fn Session.cut(mut s: Session, down: bool) {
     s.rev += 1
 }
 
-pub fn Session.close_pane(mut s: Session, force: bool) {
+pub fn Session.close_pane(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     let me = s.focus
     if s.open_panes() > 1 {
+        let d = s.panes[me].doc
+        // A piece that was only looked at goes with its pane.
+        let loose = d < s.docs.len() && s.docs[d].made && s.docs[d].undo.len() == 0 && !s.panes[me].pick
+        for i in 0..s.panes.len() { if i != me && s.panes[i].open && s.panes[i].doc == d { loose = false } }
         let near = s.beside()
         if s.splits.drop(me) {
             s.panes[me].open = false
             s.focus = near
             s.alone = false
-            s.mode = .Normal
+            s.sheeting = false
+            s.draft = .None
+            s.mode = s.base()
+            if loose { s.forget(d) }
         }
         s.rev += 1
         return
@@ -848,7 +799,7 @@ fn Session.leave(mut s: Session, force: bool) {
         for i in 0..s.docs.len() {
             if s.docs[i].changed() {
                 let n = s.docs[i].name.clone()
-                s.warn("$n isn’t saved. :w saves a copy, :q! lets it go")
+                s.warn("$n has changes. w saves them, :q! lets them go")
                 return
             }
         }
@@ -864,7 +815,8 @@ pub fn Session.go(mut s: Session, w: Way) {
 pub fn Session.look_at(mut s: Session, pane: u64) {
     if s.focus == pane { return }
     s.focus = pane
-    s.mode = .Normal
+    s.sheeting = false
+    s.mode = s.base()
     s.draft = .None
     s.held = false
     s.rev += 1
@@ -889,93 +841,19 @@ fn Session.only(mut s: Session) {
     s.rev += 1
 }
 
-// ---------------------------------------------------------------- saving
-
-/// A name for a copy that isn't taken: `sunset-noz.png`, then `sunset-noz-2.png`.
-pub fn Session.copy_name(s: Session) -> str needs { std.sys.Fs } {
-    if s.docs.len() == 0 { return "" }
-    let d = s.docs[s.here()]
-    let kind = kind_of(d.path)
-    let k = if can_write(kind) && kind != "gif" { kind } else { "png" }
-    let stem: str = if d.name.len() > kind.len() + 1 && !kind.is_empty() { d.name[..d.name.len() - kind.len() - 1].clone() } else { d.name.clone() }
-    for n in 1..999u64 {
-        let name = if n == 1 { "$stem-noz.$k" } else { "$stem-noz-$n.$k" }
-        if !(std.sys.Fs.exists(s.where_to(name)) ?? false) { return name }
-    }
-    "$stem-noz.$k"
+/// Opens a pane beside this one, or below it, that asks what to show.
+pub fn Session.split_open(mut s: Session, down: bool) {
+    if s.docs.len() == 0 || s.panes.len() == 0 { return }
+    let n = s.open_panes()
+    let at = s.sheet_or_here()
+    s.sheeting = false
+    s.cut(down)
+    if s.open_panes() == n { return }
+    s.panes[s.focus].pick = true
+    s.sheet_at = at
+    s.mode = .Sheet
+    s.sheet_keep()
 }
 
-/// A bare name goes beside the picture; anything with a folder in it is taken as it stands.
-fn Session.where_to(s: Session, name: str) -> str needs { std.sys.Fs } {
-    if name.contains("/") || name.contains("\\") { return s.expand(name) }
-    let beside = std.path.parent(s.docs[s.here()].path) ?? ""
-    let dir = if s.home.is_empty() { beside } else { s.home.clone() }
-    if dir.is_empty() { name.clone() } else { std.path.join(dir, name) }
-}
-
-/// `~` as the home folder.
-fn Session.expand(s: Session, p: str) -> str {
-    if s.tilde.is_empty() || !(p == "~" || p.starts_with("~/")) { return p.clone() }
-    let rest = p[1..].clone()
-    "${s.tilde}$rest"
-}
-
-/// Saves the picture in focus under a new name. The file it came from is never written.
-pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
-    if !s.ready() {
-        s.warn("There is no picture to save")
-        return false
-    }
-    let i = s.here()
-    let want = name.trim()
-    if want.is_empty() { want = s.copy_name() }
-    let kind = kind_of(want)
-    if kind.is_empty() {
-        let own = kind_of(s.docs[i].path)
-        kind = if can_write(own) && own != "gif" { own } else { "png" }
-        want = "$want.$kind"
-    }
-    if !can_write(kind) {
-        s.warn("noz can’t write .$kind. Try png, jpg, webp, gif, bmp, qoi or ppm")
-        return false
-    }
-    let to = s.where_to(want)
-    if same_place(to, s.docs[i].path) {
-        s.warn("That is the original, which noz never writes over. Give the copy another name")
-        return false
-    }
-    if !force && (std.sys.Fs.exists(to) ?? true) {
-        s.warn("$want is already there. :w! $want writes over it")
-        return false
-    }
-    let .Some(pic) = s.docs[i].pic else { return false }
-    let out = finish(pic, s.docs[i].edit, s.font)
-    let done: Result<u64, str> = try {
-        let bytes = encode(out, kind)?
-        let n = bytes.len()
-        std.sys.Fs.write_atomic(to, bytes)?
-        .Ok(n)
-    } catch {
-        std.sys.IoError { .. } => .Err("$to can’t be written there")
-        _ => .Err(if kind == "gif" { "A gif holds 256 colours and this has more. Try png" } else { "This picture is too large for a .$kind" })
-    }
-    match done {
-        .Ok(n) => {
-            s.docs[i].saved = s.docs[i].rev
-            s.say("Saved $want  ·  ${out.w} × ${out.h}  ·  ${size_words(n)}")
-            true
-        }
-        .Err(why) => {
-            s.warn(why.clone())
-            false
-        }
-    }
-}
-
-fn same_place(a: str, b: str) -> bool needs { std.sys.Fs } {
-    if same_file(a, b) { return true }
-    let x = (try std.sys.Fs.stat(a)).ok()
-    let y = (try std.sys.Fs.stat(b)).ok()
-    if x is .Some(p) { if y is .Some(q) { return p.inode == q.inode && p.dev == q.dev && p.inode != 0 } }
-    false
-}
+/// What is under everything that opens and closes on top.
+fn Session.base(s: Session) -> Mode { if s.sheeting || s.panes.len() > 0 && s.panes[s.focus].pick { .Sheet } else { .Normal } }

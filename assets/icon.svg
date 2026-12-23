@@ -1,19 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset=".06" stop-color="#16245f"/><stop offset=".3" stop-color="#46509e"/><stop offset=".5" stop-color="#c47c94"/><stop offset=".68" stop-color="#ffbd8c"/><stop offset=".8" stop-color="#ffdcae"/></linearGradient>
-    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8f63"/><stop offset="1" stop-color="#fb5a3c"/></linearGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#254c97"/><stop offset="1" stop-color="#101d4d"/></linearGradient>
-    <clipPath id="tile"><rect width="1024" height="1024" rx="236"/></clipPath>
-  </defs>
   <g>
-    <g clip-path="url(#tile)">
-      <rect width="1024" height="1024" fill="url(#sky)"/>
-      <circle cx="590" cy="500" r="268" fill="url(#sun)"/>
-      <circle cx="626" cy="452" r="112" fill="#11132e"/>
-      <circle cx="668" cy="410" r="34" fill="#fff6e6"/>
-      <path d="M-10 1034V655C80 430 240 272 452 250L320 420C360 590 560 760 1034 782V1034Z" fill="url(#sea)"/>
-      <path d="M150 1040C130 820 160 640 236 510M262 1040C226 900 222 740 262 590M392 1040C330 930 304 830 306 700M560 1040C450 970 390 890 366 800M770 1040C640 1000 540 940 480 872" fill="none" stroke="#5b93cc" stroke-width="24" stroke-linecap="round"/>
-      <path d="M-10 640C80 420 236 258 470 236C438 262 424 288 430 322C405 304 384 314 377 340C396 344 408 362 405 388C382 370 361 380 356 404C371 412 379 430 374 452C360 446 352 450 349 462C376 590 580 738 1034 764V794C560 774 330 640 300 478C284 470 278 452 286 434C270 420 272 398 290 388C284 370 296 350 318 346C200 396 84 520 -10 724Z" fill="#fff6e6"/>
-    </g>
+    <rect width="1024" height="1024" rx="231" fill="#151716"/>
+    <rect x="3" y="3" width="1018" height="1018" rx="228" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="6"/>
+    <g transform="translate(512 508) scale(7.400) translate(-50 -52.300)"><path d="M23 43A27 27 0 0 1 77 43A2.300 2.300 0 0 1 74.700 45.300H25.300A2.300 2.300 0 0 1 23 43Z" fill="#ffb27a"/><rect x="13" y="52" width="74" height="8.600" rx="4.300" fill="#eceeea"/><rect x="25" y="66" width="50" height="8.600" rx="4.300" fill="#eceeea"/><rect x="37.5" y="80" width="25" height="8.600" rx="4.300" fill="#eceeea"/></g>
   </g>
 </svg>

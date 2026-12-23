@@ -6,6 +6,7 @@ pub fn Session.mode_word(s: Session) -> str {
     match s.mode {
         .Normal => if s.before { "BEFORE" } else { "NORMAL" }
         .Area => "VISUAL"
+        .Crop => "CROP"
         .Pen => "PEN"
         .Shape => match s.shape { .Arrow => "ARROW", .Line => "LINE", .Frame => "FRAME", .Ring => "RING", .Glow => "HIGHLIGHT", .Blur => "BLUR", _ => "DRAW" }
         .Words => "INSERT"
@@ -15,44 +16,57 @@ pub fn Session.mode_word(s: Session) -> str {
         .Command => "COMMAND"
         .Search => "SEARCH"
         .Save => "SAVE"
-        .Find => "FIND"
-        .Sheet => "SHEET"
+        .Rename => "RENAME"
+        .Sure => "SURE?"
+        .Find => match s.list { .Pictures => "FIND", .Folders => "FOLDERS", .Themes => "THEMES", .Actions => "ACTIONS" }
+        .Sheet => if s.sheeting { if s.compact { "LIST" } else { "SHEET" } } else { "CHOOSE" }
         .Help => "HELP"
+        .Welcome => "WELCOME"
     }
 }
+
+fn hint(keys: str, does: str) -> Hint { Hint { keys: keys.clone(), does: does.clone() } }
 
 /// The few keys worth knowing now.
 pub fn Session.hints(s: Session) -> Vec<Hint> {
     match s.mode {
-        .Normal => if s.docs.len() == 0 { [] } else { [Hint { keys: "e", does: "filters" }, Hint { keys: "a", does: "adjust" }, Hint { keys: "A", does: "arrow" }, Hint { keys: "i", does: "write" }, Hint { keys: ":w", does: "save" }, Hint { keys: "?", does: "keys" }] }
-        .Area => [Hint { keys: "c", does: "crop" }, Hint { keys: "b", does: "blur" }, Hint { keys: "x", does: "hide" }, Hint { keys: "s", does: "frame" }, Hint { keys: "r", does: "ring" }, Hint { keys: "g", does: "highlight" }, Hint { keys: "o", does: "other corner" }]
-        .Pen => [Hint { keys: "Space", does: if s.held { "lift" } else { "draw" } }, Hint { keys: "c", does: "colour" }, Hint { keys: "+ -", does: "weight" }, Hint { keys: "u", does: "undo" }, Hint { keys: "Esc", does: "done" }]
-        .Shape => [Hint { keys: "Space", does: if s.held { "finish" } else { "start" } }, Hint { keys: "a s o n g b", does: "shape" }, Hint { keys: "c", does: "colour" }, Hint { keys: "+ -", does: "weight" }, Hint { keys: "Esc", does: "done" }]
-        .Words => [Hint { keys: "Esc", does: "done" }, Hint { keys: "Tab", does: "colour" }, Hint { keys: "^T ^D", does: "size" }, Hint { keys: "↑ ↓", does: "move" }]
-        .Move => [Hint { keys: "h j k l", does: "move" }, Hint { keys: "+ -", does: "size" }, Hint { keys: "c", does: "colour" }, Hint { keys: "x", does: "delete" }, Hint { keys: "Tab", does: "next" }]
-        .Adjust => [Hint { keys: "j k", does: "choose" }, Hint { keys: "h l", does: "change" }, Hint { keys: "0", does: "reset" }, Hint { keys: "\\", does: "before" }]
-        .Looks => [Hint { keys: "h l", does: "try" }, Hint { keys: "Space", does: "add" }, Hint { keys: "Enter", does: "keep" }, Hint { keys: "x", does: "none" }]
-        .Sheet => [Hint { keys: "Enter", does: "open" }, Hint { keys: "v s", does: "in a split" }, Hint { keys: "/", does: "search" }]
-        .Help => [Hint { keys: "j k", does: "scroll" }, Hint { keys: "Esc", does: "close" }]
-        .Find => [Hint { keys: "Enter", does: "open" }, Hint { keys: "^V ^S", does: "in a split" }]
+        .Normal => if s.docs.len() == 0 { [] } else { [hint("Tab", "all"), hint("e", "filters"), hint("a", "adjust"), hint("c", "crop"), hint("i", "write"), hint("w", "save"), hint("?", "keys")] }
+        .Area => if s.chosen { [hint("Enter", "open beside"), hint("c", "crop"), hint("b", "blur"), hint("x", "hide"), hint("s", "frame"), hint("r", "ring"), hint("g", "highlight"), hint("y", "copy")] } else { [hint("drag", "choose an area"), hint("Space", "start one here"), hint("a", "all of it"), hint("Esc", "leave")] }
+        .Crop => {
+            let a = s.area()
+            [hint("Enter", "crop to ${a.w.round().to_u64()} × ${a.h.round().to_u64()}"), hint("r", SHAPES[s.ratio].name), hint("h j k l", "move"), hint("H J K L", "size"), hint("0", "all"), hint("Esc", "leave")]
+        }
+        .Pen => [hint("Space", if s.held { "lift" } else { "draw" }), hint("c", "colour"), hint("+ -", "weight"), hint("u", "undo"), hint("Esc", "done")]
+        .Shape => [hint("Space", if s.held { "finish" } else { "start" }), hint("a s o n g b", "shape"), hint("c", "colour"), hint("+ -", "weight"), hint("Esc", "done")]
+        .Words => [hint("Esc", "done"), hint("^B", "on ${BACKS[s.back].name}"), hint("Tab", "colour"), hint("^T ^D", "size"), hint("↑ ↓", "move")]
+        .Move => {
+            let words = s.ready() && s.picked < s.docs[s.here()].edit.marks.len() && (s.docs[s.here()].edit.marks[s.picked].kind is .Words)
+            if words { [hint("h j k l", "move"), hint("+ -", "size"), hint("b", "background"), hint("c", "colour"), hint("Enter", "write on"), hint("x", "delete")] } else { [hint("h j k l", "move"), hint("+ -", "size"), hint("c", "colour"), hint("x", "delete"), hint("Tab", "next")] }
+        }
+        .Adjust => [hint("j k", "choose"), hint("h l", "by 1"), hint("H L", "by 10"), hint("5", "to 50"), hint("-", "other way"), hint("x", "reset"), hint("\\", "before")]
+        .Looks => [hint("h l", "try"), hint("Space", "add"), hint("Enter", "keep"), hint("x", "none")]
+        .Sheet => if s.picks() > 0 { [hint("Space", "choose"), hint("Enter", "open them"), hint("d", "bin"), hint("Esc", "let go")] } else { [hint("Enter", "open"), hint("Space", "choose"), hint("i", "info"), hint("r", "rename"), hint("d", "bin"), hint("c", if s.compact { "tiles" } else { "list" }), hint("/", "search"), hint("?", "keys")] }
+        .Sure => [hint("y", "yes"), hint("n", "no")]
+        .Help => [hint("j k", "scroll"), hint("Esc", "close")]
+        .Find => match s.list {
+            .Pictures => [hint("Enter", "open"), hint("^V ^S", "in a split")]
+            .Folders => [hint("Enter", "open"), hint("Tab", "look inside")]
+            _ => [hint("Enter", "choose"), hint("Esc", "leave")]
+        }
         _ => []
     }
 }
 
 /// What has been done to the picture in focus, a word or two each.
-pub fn Session.changes(s: Session) -> Vec<str> {
+pub fn Session.changes(s: Session) -> Vec<str> { if s.docs.len() == 0 { [] } else { s.changes_of(s.here()) } }
+
+fn Session.changes_of(s: Session, i: u64) -> Vec<str> {
     let out: Vec<str> = []
-    if s.docs.len() == 0 { return out }
-    let d = s.docs[s.here()]
+    let d = s.docs[i]
     let e = d.edit
     for l in e.looks { out.push(look_info(l).name.clone()) }
     if e.tilt != 0 { out.push("tilt ${e.tilt}°") }
-    if e.blur != 0 { out.push("blur ${e.blur}") }
-    if e.opacity != 100 { out.push("opacity ${e.opacity}") }
-    if e.light != 0 { out.push("light ${e.light}") }
-    if e.contrast != 0 { out.push("contrast ${e.contrast}") }
-    if e.colour != 0 { out.push("colour ${e.colour}") }
-    if e.warmth != 0 { out.push("warmth ${e.warmth}") }
+    for k in 0..SLIDERS.len() { if e.dial[k] != SLIDERS[k].rest { out.push("${SLIDERS[k].name.lower()} ${e.dial[k]}") } }
     let n = e.marks.len()
     if n == 1 { out.push("1 mark") } else if n > 1 { out.push("$n marks") }
     out
@@ -66,23 +80,13 @@ pub fn Session.look_tile(s: Session, i: u64, w: u64, h: u64) -> image.Image need
         e.marks.clear()
         e.looks.clear()
         e.looks.push(LOOKS[i].look)
-        e.blur = 0
+        e.dial[BLUR] = 0
+        e.dial[SHARPEN] = 0
         let k = std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h)
         let v = Affine { a: k, d: k, e: (w.to_f64() - e.w * k) * 0.5, f: (h.to_f64() - e.h * k) * 0.5 }
         return draw(p, e, v, w, h, s.font)
     }
     blank(w, h)
-}
-
-/// A press on the sheet, in the screen's units: the first chooses a picture, the next opens it.
-pub fn Session.tap(mut s: Session, x: f64, y: f64) needs { std.sys.Fs, std.tasks.Tasks } {
-    for t in s.tiles() {
-        if t.at.holds(p2(x, y)) {
-            if t.on { s.press(key(ENTER)) } else { s.sheet_at = t.doc }
-            s.rev += 1
-            return
-        }
-    }
 }
 
 /// A card for things to sit on: a soft shadow, a hairline, and round corners.
@@ -121,47 +125,31 @@ pub fn slab(mut out: image.Image, r: Box4, corner: f64, tint: u32) {
     ink(mut out, m, tint, 1.0, Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() })
 }
 
-/// The mark: an eye coming up over the water, like the sun.
+/// The mark: a sun going down, with its light on the water. `at` is the square it is drawn in.
 pub fn emblem(w: u64, h: u64, at: Box4, th: Theme) -> image.Image {
     let out = blank(w, h)
     let k = at.w / 100.0
-    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
-    // The sun, down to a little above the water.
-    let steps: u64 = 90
     let sun: Vec<P2> = []
-    for i in 0..=steps {
-        let t = i.to_f64() / steps.to_f64() * std.f64.PI
-        sun.push(on(at, 50.0 - 39.0 * t.cos(), 51.0 - 39.0 * t.sin()))
+    for i in 0..=90u64 {
+        let t = i.to_f64() / 90.0 * std.f64.PI
+        sun.push(p2(at.x + (50.0 - 27.0 * t.cos()) * k, at.y + (43.0 - 27.0 * t.sin()) * k))
     }
-    for i in 0..=steps {
-        let t = i.to_f64() / steps.to_f64() * std.f64.PI
-        let x = 50.0 + 39.0 * t.cos()
-        sun.push(on(at, x, std.f64.min(51.0 + 39.0 * t.sin(), swell(x) - 10.5)))
+    // The lower corners, a little round.
+    for i in 0..=8u64 {
+        let t = i.to_f64() / 16.0 * std.f64.PI
+        sun.push(p2(at.x + (74.7 + 2.3 * t.cos()) * k, at.y + (43.0 + 2.3 * t.sin()) * k))
     }
-    shape(mut out, sun, th.accent, all)
-    spot(mut out, at.x + 54.5 * k, at.y + 43.5 * k, 16.0 * k, th.ground, all)
-    spot(mut out, at.x + 60.5 * k, at.y + 37.5 * k, 5.0 * k, th.strong, all)
-    // The swell, as thick all along as it is at its ends.
-    let sea: Vec<P2> = []
-    for side in 0..2u64 {
-        for i in 0..=steps {
-            let u = i.to_f64() / steps.to_f64()
-            let x = 5.0 + 90.0 * (if side == 0 { u } else { 1.0 - u })
-            let lean = swell(x + 0.5) - swell(x - 0.5)
-            let n = 4.75 / (1.0 + lean * lean).sqrt() * (if side == 0 { 1.0 } else { 0.0 - 1.0 })
-            sea.push(on(at, x + lean * n, swell(x) - n))
-        }
+    for i in 0..=8u64 {
+        let t = i.to_f64() / 16.0 * std.f64.PI
+        sun.push(p2(at.x + (25.3 - 2.3 * t.sin()) * k, at.y + (43.0 + 2.3 * t.cos()) * k))
     }
-    shape(mut out, sea, th.accent, all)
-    for x in [5.0f64, 95.0] { spot(mut out, at.x + x * k, at.y + swell(x) * k, 4.75 * k, th.accent, all) }
+    shape(mut out, sun, th.warm, Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() })
+    let wide: [f64; 3] = [74.0, 50.0, 25.0]
+    for i in 0..3u64 {
+        slab(mut out, Box4 { x: at.x + (50.0 - wide[i] * 0.5) * k, y: at.y + (52.0 + 14.0 * i.to_f64()) * k, w: wide[i] * k, h: 8.6 * k }, 4.3 * k, th.strong)
+    }
     out
 }
-
-/// A place in the mark, which is 100 wide.
-fn on(at: Box4, x: f64, y: f64) -> P2 { p2(at.x + x * at.w / 100.0, at.y + y * at.w / 100.0) }
-
-/// How high the water in the mark stands.
-fn swell(x: f64) -> f64 { 80.0 - 8.0 * ((x - 5.0) / 90.0 * std.f64.PI * 2.0).sin() }
 
 /// Fills the shape that `round` goes around.
 fn shape(mut out: image.Image, round: Vec<P2>, tint: u32, clip: Box4) {
@@ -220,9 +208,6 @@ pub fn inset(mut out: image.Image, i: image.Image, corner: f64) {
     if small is .Some(q) { inlay(mut out, q, Box4 { x: ((w - tw) * 0.5).floor(), y: 0.0, w: tw, h: th }, corner) }
 }
 
-/// The sheet is what `/` was pressed over.
-pub fn Session.sheeted(s: Session) -> bool { s.mode is .Search && s.sheet_search }
-
 pub fn Item.doc_at(i: Item) -> u64 { i.doc }
 
 pub fn Session.splits_even(mut s: Session) { s.splits.even() }
@@ -245,28 +230,44 @@ pub fn Session.read_rc(mut s: Session, config: str) needs { std.sys.Fs, std.task
 pub fn icon(name: str, side: u64, tint: u32) -> image.Image {
     let out = blank(side, side)
     let k = side.to_f64() / 24.0
+    // Three numbers are a ring: its middle and how far it goes.
     let lines: Vec<Vec<f64>> = match name {
-        "find" => [[4.0, 10.5, 4.9, 7.2, 7.2, 4.9, 10.5, 4.0, 13.8, 4.9, 16.1, 7.2, 17.0, 10.5, 16.1, 13.8, 13.8, 16.1, 10.5, 17.0, 7.2, 16.1, 4.9, 13.8, 4.0, 10.5], [15.3, 15.3, 20.0, 20.0]]
-        "sheet" => [[4.0, 4.0, 10.0, 4.0, 10.0, 10.0, 4.0, 10.0, 4.0, 4.0], [14.0, 4.0, 20.0, 4.0, 20.0, 10.0, 14.0, 10.0, 14.0, 4.0], [4.0, 14.0, 10.0, 14.0, 10.0, 20.0, 4.0, 20.0, 4.0, 14.0], [14.0, 14.0, 20.0, 14.0, 20.0, 20.0, 14.0, 20.0, 14.0, 14.0]]
-        "turn" => [[19.0, 12.0, 18.1, 15.5, 15.5, 18.1, 12.0, 19.0, 8.5, 18.1, 5.9, 15.5, 5.0, 12.0, 5.9, 8.5, 8.5, 5.9, 12.0, 5.0, 15.5, 5.9, 18.6, 8.8], [19.0, 4.4, 19.0, 9.0, 14.4, 9.0]]
-        "flip" => [[12.0, 3.5, 12.0, 6.0], [12.0, 9.0, 12.0, 11.0], [12.0, 14.0, 12.0, 16.0], [12.0, 19.0, 12.0, 20.5], [9.0, 6.5, 9.0, 17.5, 3.5, 17.5, 9.0, 6.5], [15.0, 6.5, 15.0, 17.5, 20.5, 17.5, 15.0, 6.5]]
-        "crop" => [[7.0, 3.0, 7.0, 17.0, 21.0, 17.0], [3.0, 7.0, 17.0, 7.0, 17.0, 21.0]]
-        "adjust" => [[4.0, 7.0, 12.4, 7.0], [17.6, 7.0, 20.0, 7.0], [15.0, 4.6, 17.4, 7.0, 15.0, 9.4, 12.6, 7.0, 15.0, 4.6], [4.0, 17.0, 6.4, 17.0], [11.6, 17.0, 20.0, 17.0], [9.0, 14.6, 11.4, 17.0, 9.0, 19.4, 6.6, 17.0, 9.0, 14.6]]
-        "looks" => [[9.0, 4.0, 12.5, 5.0, 15.0, 8.0, 15.0, 12.0, 12.5, 15.0, 9.0, 16.0, 5.5, 15.0, 3.0, 12.0, 3.0, 8.0, 5.5, 5.0, 9.0, 4.0], [15.0, 8.0, 18.5, 9.0, 21.0, 12.0, 21.0, 16.0, 18.5, 19.0, 15.0, 20.0, 11.5, 19.0, 9.0, 16.0]]
-        "pen" => [[4.0, 20.0, 5.2, 15.4, 16.4, 4.2, 19.8, 7.6, 8.6, 18.8, 4.0, 20.0], [13.8, 6.8, 17.2, 10.2]]
-        "arrow" => [[5.0, 19.0, 19.0, 5.0], [9.5, 5.0, 19.0, 5.0, 19.0, 14.5]]
-        "frame" => [[4.0, 6.0, 20.0, 6.0, 20.0, 18.0, 4.0, 18.0, 4.0, 6.0]]
-        "text" => [[5.0, 8.0, 5.0, 5.0, 19.0, 5.0, 19.0, 8.0], [12.0, 5.0, 12.0, 19.0], [9.5, 19.0, 14.5, 19.0]]
-        "undo" => [[8.5, 5.0, 4.5, 9.0, 8.5, 13.0], [4.5, 9.0, 15.0, 9.0, 18.0, 10.2, 19.5, 13.5, 18.0, 16.8, 15.0, 18.0, 10.0, 18.0]]
-        "save" => [[12.0, 4.0, 12.0, 15.0], [7.5, 10.5, 12.0, 15.0, 16.5, 10.5], [4.5, 16.0, 4.5, 19.5, 19.5, 19.5, 19.5, 16.0]]
+        "find" => [[10.8, 10.8, 6.3], [15.4, 15.4, 20.0, 20.0]]
+        "sheet" => [[4.5, 4.5, 10.2, 4.5, 10.2, 10.2, 4.5, 10.2, 4.5, 4.5], [13.8, 4.5, 19.5, 4.5, 19.5, 10.2, 13.8, 10.2, 13.8, 4.5], [4.5, 13.8, 10.2, 13.8, 10.2, 19.5, 4.5, 19.5, 4.5, 13.8], [13.8, 13.8, 19.5, 13.8, 19.5, 19.5, 13.8, 19.5, 13.8, 13.8]]
+        "list" => [[4.5, 6.0, 5.0, 6.0], [9.0, 6.0, 19.5, 6.0], [4.5, 12.0, 5.0, 12.0], [9.0, 12.0, 19.5, 12.0], [4.5, 18.0, 5.0, 18.0], [9.0, 18.0, 19.5, 18.0]]
+        "turn" => [[19.0, 12.5, 18.4, 15.4, 16.9, 17.6, 14.6, 19.0, 12.0, 19.5, 9.4, 19.0, 7.1, 17.6, 5.6, 15.4, 5.0, 12.5, 5.6, 9.7, 7.1, 7.4, 9.4, 6.0, 12.0, 5.5, 18.4, 5.5], [15.6, 2.7, 18.6, 5.5, 15.6, 8.3]]
+        "flip" => [[12.0, 4.0, 12.0, 6.4], [12.0, 9.6, 12.0, 11.0], [12.0, 14.2, 12.0, 15.6], [12.0, 18.2, 12.0, 20.0], [8.8, 6.5, 8.8, 17.5, 3.6, 17.5, 8.8, 6.5], [15.2, 6.5, 15.2, 17.5, 20.4, 17.5, 15.2, 6.5]]
+        "crop" => [[7.0, 3.2, 7.0, 17.0, 20.8, 17.0], [3.2, 7.0, 17.0, 7.0, 17.0, 20.8]]
+        "area" => [[4.5, 8.5, 4.5, 4.5, 8.5, 4.5], [15.5, 4.5, 19.5, 4.5, 19.5, 8.5], [19.5, 15.5, 19.5, 19.5, 15.5, 19.5], [8.5, 19.5, 4.5, 19.5, 4.5, 15.5]]
+        "adjust" => [[4.0, 7.5, 12.6, 7.5], [17.4, 7.5, 20.0, 7.5], [15.0, 7.5, 2.4], [4.0, 16.5, 6.6, 16.5], [11.4, 16.5, 20.0, 16.5], [9.0, 16.5, 2.4]]
+        "looks" => [[9.4, 9.4, 5.4], [14.6, 14.6, 5.4]]
+        "pen" => [[4.2, 19.8, 5.3, 15.4, 16.2, 4.5, 19.5, 7.8, 8.6, 18.7, 4.2, 19.8], [13.7, 7.0, 17.0, 10.3]]
+        "arrow" => [[5.5, 18.5, 18.5, 5.5], [9.5, 5.5, 18.5, 5.5, 18.5, 14.5]]
+        "frame" => [[6.0, 5.5, 18.0, 5.5, 19.1, 5.9, 19.5, 7.0, 19.5, 17.0, 19.1, 18.1, 18.0, 18.5, 6.0, 18.5, 4.9, 18.1, 4.5, 17.0, 4.5, 7.0, 4.9, 5.9, 6.0, 5.5]]
+        "text" => [[5.5, 8.0, 5.5, 5.5, 18.5, 5.5, 18.5, 8.0], [12.0, 5.5, 12.0, 18.5], [9.6, 18.5, 14.4, 18.5]]
+        "undo" => [[8.5, 5.0, 4.5, 9.0, 8.5, 13.0], [4.5, 9.0, 14.5, 9.0, 16.6, 9.4, 18.3, 10.5, 19.3, 12.1, 19.5, 13.8, 19.1, 15.6, 18.0, 17.1, 16.4, 18.1, 14.5, 18.5, 10.0, 18.5]]
+        "save" => [[12.0, 4.0, 12.0, 14.8], [7.6, 10.4, 12.0, 14.8, 16.4, 10.4], [4.5, 15.6, 4.5, 19.5, 19.5, 19.5, 19.5, 15.6]]
+        "folder" => [[4.0, 18.0, 4.0, 6.5, 4.4, 5.6, 5.2, 5.3, 9.4, 5.3, 11.6, 7.8, 18.8, 7.8, 19.7, 8.2, 20.0, 9.0, 20.0, 17.6, 19.6, 18.5, 18.8, 18.8, 4.8, 18.8, 4.0, 18.0]]
+        "info" => [[12.0, 12.0, 7.8], [12.0, 11.4, 12.0, 15.8], [12.0, 8.3, 12.0, 8.35]]
+        "check" => [[5.0, 12.6, 9.8, 17.2, 19.0, 7.2]]
         _ => []
     }
     let all = Box4 { x: 0.0, y: 0.0, w: side.to_f64(), h: side.to_f64() }
     let m = Mask.over(all, side, side)
     for l in lines {
+        if l.len() == 3 {
+            let last = p2((l[0] + l[2]) * k, l[1] * k)
+            for n in 1..=48u64 {
+                let t = n.to_f64() / 24.0 * std.f64.PI
+                let q = p2((l[0] + l[2] * t.cos()) * k, (l[1] + l[2] * t.sin()) * k)
+                m.line(last, q, 0.75 * k)
+                last = q
+            }
+            continue
+        }
         let i: u64 = 0
         while i + 3 < l.len() {
-            m.line(p2(l[i] * k, l[i + 1] * k), p2(l[i + 2] * k, l[i + 3] * k), 0.85 * k)
+            m.line(p2(l[i] * k, l[i + 1] * k), p2(l[i + 2] * k, l[i + 3] * k), 0.75 * k)
             i += 2
         }
     }
@@ -277,7 +278,7 @@ pub fn icon(name: str, side: u64, tint: u32) -> image.Image {
 /// Moves slider `i` to `v`.
 pub fn Session.slide_set(mut s: Session, i: u64, v: i64) {
     let by = v - s.slide(i)
-    if by != 0 { s.act(slide_op(i, by)) }
+    if by != 0 { s.act(.Dial(i, by)) }
     s.note = ""
 }
 
@@ -285,5 +286,6 @@ pub fn Session.slide_set(mut s: Session, i: u64, v: i64) {
 pub fn Session.choose(mut s: Session, i: u64) {
     if i >= s.items.len() { return }
     s.item = .Some(i)
+    if s.mode is .Find && s.list is .Themes { s.theme = s.items[i].doc }
     if s.mode is .Command { s.line = Line.of(s.items[i].value.clone()) }
 }

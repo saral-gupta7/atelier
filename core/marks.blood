@@ -109,26 +109,71 @@ priv fn inside_edges(ps: [P2]) -> Vec<Edge> {
     es
 }
 
-/// The lines of some words, each standing on its own line.
-fn word_edges(f: Font, words: str, set: Affine) -> Vec<Edge> {
+/// How far apart lines of words stand, and the room round them, in letters.
+const LINE: f64 = 1.26
+const PAD_X: f64 = 0.55
+const PAD_Y: f64 = 0.34
+
+/// Words cut into lines no wider than `wide` letters; each is a start and an end in `words`.
+fn lines_of(f: Font, words: str, wide: f64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let n = words.len()
+    loop {
+        let end = from
+        while end < n && words.byte(end) != '\n' { end += 1 }
+        // One line as it was typed, broken after spaces, or anywhere when a word is too long.
+        let at = from
+        while wide > 0.0 && f.measure(words[at..end].clone()) > wide {
+            let stop = at
+            let space: Option<u64> = .None
+            let i = at
+            while i < end {
+                let next = i + 1
+                while next < end && !words.is_char_boundary(next) { next += 1 }
+                if f.measure(words[at..next].clone()) > wide && i > at { break }
+                if words.byte(i) == ' ' { space = .Some(next) }
+                stop = next
+                i = next
+            }
+            if stop >= end { break }
+            if words.byte(stop) == ' ' { stop += 1 } else if space is .Some(k) { stop = k }
+            out.push((at, stop))
+            at = stop
+        }
+        out.push((at, end))
+        if end >= n { return out }
+        from = end + 1
+    }
+}
+
+/// The line a place in the words is on, and how far along it.
+fn caret_in(f: Font, words: str, wide: f64, at: u64) -> (u64, f64) {
+    let ls = lines_of(f, words, wide)
+    let row: u64 = 0
+    for i in 0..ls.len() { if at >= ls[i].0 { row = i } }
+    (row, f.measure(words[ls[row].0..std.num.max(at, ls[row].0)].clone()) + 0.03)
+}
+
+/// The outlines of some words, each standing on its own line.
+fn word_edges(f: Font, words: str, wide: f64, set: Affine) -> Vec<Edge> {
     let es: Vec<Edge> = []
     let y = 0.0
-    for line in words.split("\n") {
-        f.trace(line, shift(0.0, y).then(set), mut es)
-        y += 1.22
+    for l in lines_of(f, words, wide) {
+        f.trace(words[l.0..l.1].clone().replace("\n", ""), shift(0.0, y).then(set), mut es)
+        y += LINE
     }
     es
 }
 
-/// The room some words take, in letters: `y` is above the line they stand on.
-pub fn word_box(f: Font, words: str) -> Box4 {
-    let w: f64 = 0.0
-    let n: f64 = 0.0
-    for line in words.split("\n") {
-        w = std.f64.max(w, f.measure(line))
-        n += 1.0
-    }
-    Box4 { x: 0.0, y: 0.0 - 0.86, w, h: 1.22 * n - 0.1 }
+/// The room a mark's words take, in letters, with what they stand on. `y` is above their first line.
+pub fn word_box(f: Font, m: Mark) -> Box4 {
+    let ls = lines_of(f, m.words, m.wide)
+    let w: f64 = m.wide
+    if w == 0.0 { for l in ls { w = std.f64.max(w, f.measure(m.words[l.0..l.1].clone())) } }
+    let b = Box4 { x: 0.0, y: 0.0 - 0.86, w: std.f64.max(w, 0.3), h: LINE * ls.len().to_f64() - 0.16 }
+    if BACKS[m.back].alpha == 0.0 && BACKS[m.back].edge == 0.0 { return b }
+    Box4 { x: b.x - PAD_X, y: b.y - PAD_Y, w: b.w + PAD_X * 2.0, h: b.h + PAD_Y * 2.0 }
 }
 
 /// Draws one mark. `t` goes from the file's pixels to `out`'s; `clip` is where the picture is.
@@ -176,10 +221,15 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             ink(mut out, mask, m.tint, 1.0, clip)
         }
         .Frame => {
-            let ps = corners(m, t)
-            let mask = Mask.over(span_of(ps).grow(r + 1.0), w, h)
-            for i in 0..4u64 { mask.line(ps[i], ps[(i + 1) % 4], r) }
-            shade(mut out, mask, r * 0.7, clip)
+            // A fine line with barely rounded corners.
+            let b = box_of(m.at[0], m.at[m.at.len() - 1])
+            let c = std.f64.min(m.size * 7.0, std.f64.min(b.w, b.h) * 0.16)
+            let es: Vec<Edge> = []
+            round_edges(b, c, mut es)
+            let thin = std.f64.max(r * 0.62, 0.55)
+            let mask = Mask.over(t.cover(b).grow(thin + 1.0), w, h)
+            for q in es { mask.line(t.at(q.a), t.at(q.b), thin) }
+            shade(mut out, mask, std.f64.max(thin * 1.6, 1.2), clip)
             ink(mut out, mask, m.tint, 1.0, clip)
         }
         .Ring => {
@@ -189,13 +239,14 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             let rx = (b.x - a.x).abs() * 0.5
             let ry = (b.y - a.y).abs() * 0.5
             let ps: Vec<P2> = []
-            for i in 0..=96u64 {
-                let q = i.to_f64() / 96.0 * std.f64.TAU
+            for i in 0..=160u64 {
+                let q = i.to_f64() / 160.0 * std.f64.TAU
                 ps.push(t.at(p2(c.x + rx * q.cos(), c.y + ry * q.sin())))
             }
-            let mask = Mask.over(span_of(ps).grow(r + 1.0), w, h)
-            for i in 1..ps.len() { mask.line(ps[i - 1], ps[i], r) }
-            shade(mut out, mask, r * 0.7, clip)
+            let thin = std.f64.max(r * 0.62, 0.55)
+            let mask = Mask.over(span_of(ps).grow(thin + 1.0), w, h)
+            for i in 1..ps.len() { mask.line(ps[i - 1], ps[i], thin) }
+            shade(mut out, mask, std.f64.max(thin * 1.6, 1.2), clip)
             ink(mut out, mask, m.tint, 1.0, clip)
         }
         .Glow => {
@@ -205,11 +256,33 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             ink(mut out, mask, m.tint, 0.38, clip)
         }
         .Words => {
-            let es = word_edges(f, m.words, m.set.then(t))
+            let to = m.set.then(t)
+            let em = to.scale()
+            let g = BACKS[m.back]
+            if g.alpha > 0.0 || g.edge > 0.0 {
+                let b = word_box(f, m)
+                let round: Vec<Edge> = []
+                round_edges(b, std.f64.min(0.34, b.h * 0.5), mut round)
+                let es: Vec<Edge> = []
+                for q in round { es.push(Edge { a: to.at(q.a), b: to.at(q.b) }) }
+                let mask = Mask.over(to.cover(b), w, h)
+                mask.fill(es)
+                if g.alpha > 0.0 {
+                    // Clear ones let what is under them through, out of focus.
+                    if g.soft { lay_over(mut out, mask, clip, em * 0.55, 0.0) } else { shade(mut out, mask, em * 0.16, clip) }
+                    ink(mut out, mask, g.fill, g.alpha, clip)
+                }
+                if g.edge > 0.0 {
+                    let line = Mask.over(to.cover(b).grow(em * g.edge + 1.0), w, h)
+                    for q in es { line.line(q.a, q.b, std.f64.max(em * g.edge * 0.5, 0.5)) }
+                    ink(mut out, line, m.tint, 1.0, clip)
+                }
+            }
+            let es = word_edges(f, m.words, m.wide, to)
             if es.len() == 0 { return }
             let mask = Mask.over(edges_span(es), w, h)
             mask.fill(es)
-            shade(mut out, mask, m.set.scale() * k * 0.10, clip)
+            if g.alpha == 0.0 { shade(mut out, mask, em * 0.10, clip) }
             ink(mut out, mask, m.tint, 1.0, clip)
         }
         .Blur | .Pixels => {
@@ -217,27 +290,35 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             let mask = Mask.over(span_of(ps).meet(clip), w, h)
             if mask.w == 0 || mask.h == 0 { return }
             mask.fill(inside_edges(ps))
-            let far = if m.kind is .Blur { e.reach(m.size.to_i64()) * k } else { 0.0 }
-            let around = Mask.over(span_of(ps).meet(clip).grow(far * 2.0), w, h)
-            let tile = blank(around.w, around.h)
-            for y in 0..around.h {
-                let from = ((y + around.y.to_u64()) * w + around.x.to_u64()) * 4
-                for x in 0..around.w * 4 { tile.pixels[y * around.w * 4 + x] = out.pixels[from + x] }
-            }
-            if m.kind is .Blur { soften(mut tile, far) } else {
-                let side = std.f64.max(std.f64.max(m.size * k, 2.0), 1.0)
-                squares(mut tile, side, mask.x - around.x, mask.y - around.y)
-            }
-            for y in 0..mask.h {
-                for x in 0..mask.w {
-                    let c = mask.on[y * mask.w + x]
-                    if c > 0.0 {
-                        let o = ((y + mask.y.to_u64()) * w + x + mask.x.to_u64()) * 4
-                        let q = ((y + (mask.y - around.y).to_u64()) * around.w + x + (mask.x - around.x).to_u64()) * 4
-                        for i in 0..4u64 {
-                            out.pixels[o + i] = (out.pixels[o + i].to_f32() * (1.0 - c) + tile.pixels[q + i].to_f32() * c + 0.5).to_u8()
-                        }
-                    }
+            if m.kind is .Blur { lay_over(mut out, mask, clip, e.reach(m.size.to_i64()) * k, 0.0) } else { lay_over(mut out, mask, clip, 0.0, std.f64.max(m.size * k, 2.0)) }
+        }
+    }
+}
+
+/// Softens what is under a mask by `far` pixels, or turns it into squares `side` pixels wide.
+priv fn lay_over(mut out: image.Image, mask: Mask, clip: Box4, far: f64, side: f64) needs { std.tasks.Tasks } {
+    let w = out.w.to_u64()
+    let h = out.h.to_u64()
+    if mask.w == 0 || mask.h == 0 { return }
+    let at = Box4 { x: mask.x.to_f64(), y: mask.y.to_f64(), w: mask.w.to_f64(), h: mask.h.to_f64() }
+    let around = Mask.over(at.meet(clip).grow(far * 2.0), w, h)
+    if around.w == 0 || around.h == 0 { return }
+    let tile = blank(around.w, around.h)
+    for y in 0..around.h {
+        let from = ((y + around.y.to_u64()) * w + around.x.to_u64()) * 4
+        tile.pixels.copy_from_slice(y * around.w * 4, out.pixels, from, around.w * 4)
+    }
+    if side > 0.0 { squares(mut tile, side, mask.x - around.x, mask.y - around.y) } else { soften(mut tile, far) }
+    for y in 0..mask.h {
+        let ty = y.to_i64() + mask.y - around.y
+        if ty >= 0 && ty < around.h.to_i64() {
+            for x in 0..mask.w {
+                let c = mask.on[y * mask.w + x]
+                let tx = x.to_i64() + mask.x - around.x
+                if c > 0.0 && tx >= 0 && tx < around.w.to_i64() {
+                    let o = ((y + mask.y.to_u64()) * w + x + mask.x.to_u64()) * 4
+                    let q = (ty.to_u64() * around.w + tx.to_u64()) * 4
+                    for i in 0..4u64 { out.pixels[o + i] = (out.pixels[o + i].to_f32() * (1.0 - c) + tile.pixels[q + i].to_f32() * c + 0.5).to_u8() }
                 }
             }
         }

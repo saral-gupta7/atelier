@@ -1,0 +1,402 @@
+/// Putting pictures back on the disk. Writing over a file keeps the original first, so that any
+/// change can be taken back, today or next month.
+namespace nz
+
+/// A name for a copy that isn't taken: `sunset-noz.png`, then `sunset-noz-2.png`.
+pub fn Session.copy_name(s: Session) -> str needs { std.sys.Fs } {
+    if s.docs.len() == 0 { return "" }
+    s.free_name(s.here(), "noz")
+}
+
+fn Session.free_name(s: Session, doc: u64, tail: str) -> str needs { std.sys.Fs } {
+    let d = s.docs[doc]
+    let kind = kind_of(d.path)
+    let k = if can_write(kind) && kind != "gif" { kind } else { "png" }
+    let stem: str = if d.name.len() > kind.len() + 1 && !kind.is_empty() { d.name[..d.name.len() - kind.len() - 1].clone() } else { d.name.clone() }
+    for n in 1..999u64 {
+        let name = if n == 1 { "$stem-$tail.$k" } else { "$stem-$tail-$n.$k" }
+        let to = s.where_to(name)
+        let taken = std.sys.Fs.exists(to) ?? false
+        for o in s.docs { if o.made && o.path == to { taken = true } }
+        if !taken { return name }
+    }
+    "$stem-$tail.$k"
+}
+
+/// A bare name goes beside the picture; anything with a folder in it is taken as it stands.
+fn Session.where_to(s: Session, name: str) -> str needs { std.sys.Fs } {
+    if name.contains("/") || name.contains("\\") { return s.expand(name) }
+    let beside = std.path.parent(s.docs[s.here()].path) ?? ""
+    let dir = if s.home.is_empty() { beside } else { s.home.clone() }
+    if dir.is_empty() { name.clone() } else { std.path.join(dir, name) }
+}
+
+/// `~` as the home folder.
+fn Session.expand(s: Session, p: str) -> str {
+    if s.tilde.is_empty() || !(p == "~" || p.starts_with("~/")) { return p.clone() }
+    let rest = p[1..].clone()
+    "${s.tilde}$rest"
+}
+
+/// A path as a person writes it.
+pub fn Session.short(s: Session, p: str) -> str {
+    if !s.tilde.is_empty() && p.starts_with(s.tilde) { let rest = p[s.tilde.len()..].clone(); return "~$rest" }
+    p.clone()
+}
+
+/// The whole picture in focus, with everything done to it, or nothing when it can't be read.
+fn Session.finished(mut s: Session, e: Edit) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks } {
+    let i = s.here()
+    s.fetch_all(i)
+    let out: Option<image.Image> = match s.docs[i].pic {
+        .Some(p) => if p.whole() { .Some(finish(p, e, s.font)) } else { .None }
+        .None => .None
+    }
+    s.needed = .None
+    s.trim()
+    out
+}
+
+/// Saves a copy of the picture in focus under a new name. The file it came from is left alone.
+pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if !s.ready() {
+        s.warn("There is no picture to save")
+        return false
+    }
+    let i = s.here()
+    let want = name.trim()
+    if want.is_empty() { want = s.copy_name() }
+    let kind = kind_of(want)
+    if kind.is_empty() {
+        let own = kind_of(s.docs[i].path)
+        kind = if can_write(own) && own != "gif" { own } else { "png" }
+        want = "$want.$kind"
+    }
+    if !can_write(kind) {
+        s.warn("noz can’t write .$kind. Try png, jpg, webp, gif, bmp, qoi or ppm")
+        return false
+    }
+    let to = s.where_to(want)
+    if !s.docs[i].made && same_place(to, s.docs[i].path) { return s.save() }
+    if !force && (std.sys.Fs.exists(to) ?? true) {
+        s.warn("$want is already there. :w! $want writes over it")
+        return false
+    }
+    let e = s.docs[i].edit.clone()
+    let got = s.finished(e)
+    let .Some(out) = move got else {
+        s.warn("The picture can’t be read any more")
+        return false
+    }
+    match s.put_down(out, kind, to) {
+        .Ok(n) => {
+            s.docs[i].keep_saved()
+            s.docs[i].made = false
+            if same_file(to, s.docs[i].path) { s.docs[i].modified = stamp_of(to) }
+            s.say("Saved a copy: $want  ·  ${out.w} × ${out.h}  ·  ${size_words(n)}")
+            true
+        }
+        .Err(why) => {
+            s.warn(why.clone())
+            false
+        }
+    }
+}
+
+/// Encodes and writes, and says how many bytes it came to, or what went wrong.
+fn Session.put_down(s: Session, out: image.Image, kind: str, to: str) -> Result<u64, str> needs { std.sys.Fs } {
+    let source = s.docs[s.here()].source.clone()
+    try {
+        let bytes = encode(out, kind)?
+        let old: Vec<u8> = std.sys.Fs.read(source) ?? []
+        bytes = carry(old, move bytes)
+        let n = bytes.len()
+        std.sys.Fs.write_atomic(to, bytes)?
+        .Ok(n)
+    } catch {
+        std.sys.IoError { .. } => .Err("${s.short(to)} can’t be written there")
+        _ => .Err(if kind == "gif" { "A gif holds 256 colours and this has more. Try png" } else { "This picture is too large for a .$kind" })
+    }
+}
+
+/// Writes the changes into the picture's own file. The original is kept, so `u` still works.
+pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if !s.ready() {
+        s.warn("There is no picture to save")
+        return false
+    }
+    let i = s.here()
+    let path = s.docs[i].path.clone()
+    let name = s.docs[i].name.clone()
+    if s.docs[i].made { return s.write(path, false) }
+    if !s.docs[i].changed() {
+        s.say("Nothing has changed since it was saved")
+        return true
+    }
+    let kind = kind_of(path)
+    if !can_write(kind) || kind == "gif" {
+        s.warn("noz can’t write over a .$kind. W saves a copy as png")
+        return false
+    }
+    // Back to how it was: the original itself, to the last byte.
+    let back = s.docs[i].source != path && s.docs[i].edit.same(s.docs[i].base)
+    let fine = if back {
+        let source = s.docs[i].source.clone()
+        try {
+            let b = std.sys.Fs.read(source)?
+            std.sys.Fs.write_atomic(path, b)?
+            true
+        } catch { _ => false }
+    } else {
+        if moves(path) {
+            s.warn("$name moves, and saving would stop it. W saves a copy of this frame")
+            return false
+        }
+        if s.docs[i].source == path && !s.keep_original(i) {
+            s.warn("There is no room to keep the original of $name, so nothing was written. W saves a copy")
+            return false
+        }
+        let e = s.docs[i].edit.clone()
+        let got = s.finished(e)
+        let .Some(out) = move got else {
+            s.warn("The picture can’t be read any more")
+            return false
+        }
+        match s.put_down(out, kind, path) {
+            .Ok(_) => true
+            .Err(why) => {
+                s.warn(why.clone())
+                return false
+            }
+        }
+    }
+    if !fine {
+        s.warn("$name can’t be written")
+        return false
+    }
+    s.docs[i].keep_saved()
+    let st = (try std.sys.Fs.stat(path)).ok()
+    if st is .Some(x) {
+        s.docs[i].bytes = x.len
+        s.docs[i].modified = x.modified.ns
+        s.note_original(i, x.modified.ns)
+    }
+    s.facts_of = ""
+    for k in 0..s.watched.len() { if same_file(s.watched[k].path, std.path.parent(path) ?? "") { s.watched[k].modified = stamp_of(s.watched[k].path) } }
+    s.say(if back { "$name is the original again" } else { "Saved  ·  u takes it back, even later" })
+    true
+}
+
+/// Whether a file holds more than one frame.
+fn moves(path: str) -> bool needs { std.sys.Fs } {
+    let b: Vec<u8> = std.sys.Fs.read(path) ?? []
+    let n = std.num.min(b.len(), 4096)
+    if n < 40 { return false }
+    let head: [u8] = b[0..n]
+    for i in 8..n - 4 {
+        if head[0] == 0x89 && head[i] == 'a' && head[i + 1] == 'c' && head[i + 2] == 'T' && head[i + 3] == 'L' { return true }
+        if head[0] == 'R' && head[i] == 'A' && head[i + 1] == 'N' && head[i + 2] == 'I' && head[i + 3] == 'M' { return true }
+    }
+    false
+}
+
+// ---------------------------------------------------------------- originals
+
+/// Where the original of `path` is kept.
+fn Session.original_of(s: Session, path: str) -> str {
+    let kind = kind_of(path)
+    "${s.store}/originals/${std.hash.xxh64(std.path.normalize(path), 7)}.$kind"
+}
+
+fn Session.keep_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs } {
+    if s.store.is_empty() {
+        // Without a place of its own it stays in memory only, and that is not enough to write over a file.
+        return false
+    }
+    let path = s.docs[i].path.clone()
+    let to = s.original_of(path)
+    let known = s.has_original(path)
+    let ok = known || try {
+        std.sys.Fs.make_dir_all("${s.store}/originals")?
+        let b = std.sys.Fs.read(path)?
+        std.sys.Fs.write_atomic(to, b)?
+        true
+    } catch { _ => false }
+    if !ok { return false }
+    if known {
+        // The file is what noz wrote some other day. The steps since start from that, so it is kept as well.
+        let now = "$to.now.${kind_of(path)}"
+        let kept = try {
+            let b = std.sys.Fs.read(path)?
+            std.sys.Fs.write_atomic(now, b)?
+            true
+        } catch { _ => false }
+        if kept { s.docs[i].source = now }
+        return kept
+    }
+    s.docs[i].source = to
+    true
+}
+
+/// Leaves a line beside the original: when the file was last written by noz.
+fn Session.note_original(s: Session, i: u64, modified: i64) needs { std.sys.Fs } {
+    let to = s.original_of(s.docs[i].path)
+    let line = "$modified\n${s.docs[i].path}\n"
+    let _ = (try std.sys.Fs.write_atomic("$to.txt", line)).ok()
+}
+
+/// There is an original of `path`, and nobody but noz has written the file since.
+fn Session.has_original(s: Session, path: str) -> bool needs { std.sys.Fs } {
+    if s.store.is_empty() { return false }
+    let to = s.original_of(path)
+    if !(std.sys.Fs.exists(to) ?? false) { return false }
+    let b: Vec<u8> = std.sys.Fs.read("$to.txt") ?? []
+    let t = std.text.from_utf8_lossy(b).split("\n")
+    t.len() > 0 && t[0] == "${stamp_of(path)}"
+}
+
+/// The file was renamed; what is kept for it goes along.
+fn Session.follow_original(s: Session, from: str, to: str) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let a = s.original_of(from)
+    let b = s.original_of(to)
+    if a == b || !(std.sys.Fs.exists(a) ?? false) { return }
+    let _ = (try {
+        std.sys.Fs.rename(a, b)?
+        std.sys.Fs.rename("$a.txt", "$b.txt")?
+    }).ok()
+}
+
+/// Goes back to the original of a file that was written over some other day.
+fn Session.old_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    let path = s.docs[i].path.clone()
+    if s.docs[i].source == s.original_of(path) || s.docs[i].made || !s.has_original(path) { return false }
+    s.docs[i].keep(0)
+    s.docs[i].source = s.original_of(path)
+    s.docs[i].pic = .None
+    s.docs[i].tried = false
+    s.docs[i].asked = false
+    s.docs[i].thumb = .None
+    s.docs[i].thumb_w = 0
+    // Read at once, so that the steps before and after stand on the right pixels.
+    s.fetch(i)
+    s.docs[i].edit = s.docs[i].base.clone()
+    s.docs[i].undo.clear()
+    s.docs[i].redo.clear()
+    s.docs[i].saved = 0
+    s.docs[i].saved_at = 1_000_000
+    s.docs[i].undo.push(s.docs[i].base.clone())
+    true
+}
+
+// ---------------------------------------------------------------- what a file says about itself
+
+/// Takes the colour profile, and what the camera wrote, from the old file into the new one.
+fn carry(old: [u8], move fresh: Vec<u8>) -> Vec<u8> {
+    if old.len() < 16 || fresh.len() < 16 { return fresh }
+    if old[0] == 0xff && old[1] == 0xd8 && fresh[0] == 0xff && fresh[1] == 0xd8 { return carry_jpeg(old, fresh) }
+    if old[0] == 0x89 && fresh[0] == 0x89 { return carry_png(old, fresh) }
+    fresh
+}
+
+priv fn carry_jpeg(old: [u8], fresh: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(fresh.len() + 65536)
+    out.push(0xff)
+    out.push(0xd8)
+    // The new file's own first block, if it has one, stays first.
+    let rest: u64 = 2
+    if fresh[2] == 0xff && fresh[3] == 0xe0 {
+        rest = 4 + (fresh[4].to_u64() << 8 | fresh[5].to_u64())
+        for i in 2..std.num.min(rest, fresh.len()) { out.push(fresh[i]) }
+    }
+    // A profile for greys or inks doesn't fit the colours that are written now.
+    let three = colours(old) == 3
+    let at: u64 = 2
+    while at + 4 < old.len() && old[at] == 0xff && old[at + 1] != 0xda {
+        let kind = old[at + 1]
+        let size = (old[at + 2].to_u64() << 8) | old[at + 3].to_u64()
+        let end = std.num.min(at + 2 + size, old.len())
+        // Camera, colour profile, captions.
+        if kind == 0xe1 || kind == 0xe2 || kind == 0xed {
+            let block: Vec<u8> = []
+            for i in at..end { block.push(old[i]) }
+            if kind == 0xe1 { stand(mut block) }
+            // What Apple and others keep in here points at bytes that are gone.
+            let multi = block.len() > 8 && kind == 0xe2 && block[4] == 'M' && block[5] == 'P' && block[6] == 'F'
+            let icc = kind == 0xe2 && !multi
+            if !multi && (three || !icc) { for b in block { out.push(b) } }
+        }
+        at = end
+    }
+    pour(mut out, fresh[rest..])
+    out
+}
+
+priv fn pour(mut out: Vec<u8>, from: [u8]) {
+    let at = out.len()
+    out.resize_u8(at + from.len(), 0)
+    out.copy_from_slice(at, from, 0, from.len())
+}
+
+/// How many colours a JPEG's pixels have.
+priv fn colours(b: [u8]) -> u64 {
+    let at: u64 = 2
+    while at + 10 < b.len() && b[at] == 0xff && b[at + 1] != 0xda {
+        let k = b[at + 1]
+        if k >= 0xc0 && k <= 0xcf && k != 0xc4 && k != 0xc8 && k != 0xcc { return b[at + 9].to_u64() }
+        at += 2 + ((b[at + 2].to_u64() << 8) | b[at + 3].to_u64())
+    }
+    0
+}
+
+/// The picture is saved the right way up, so its tags must not turn it again.
+priv fn stand(mut b: Vec<u8>) {
+    if b.len() < 20 || b[4] != 'E' || b[5] != 'x' || b[6] != 'i' || b[7] != 'f' { return }
+    let t: u64 = 10
+    let small = b[t] == 'I'
+    let dir = t + num(b, t + 4, 4, small)
+    let n = num(b, dir, 2, small)
+    for i in 0..n {
+        let e = dir + 2 + i * 12
+        if num(b, e, 2, small) == 0x0112 && e + 10 <= b.len() {
+            b[e + 8] = if small { 1 } else { 0 }
+            b[e + 9] = if small { 0 } else { 1 }
+        }
+    }
+    // The small picture inside is of the old one.
+    let next = dir + 2 + n * 12
+    if next + 4 <= b.len() { for i in 0..4u64 { b[next + i] = 0 } }
+}
+
+priv fn carry_png(old: [u8], fresh: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(fresh.len() + 4096)
+    // Signature and header: eight, then twenty-five.
+    pour(mut out, fresh[0..33])
+    let at: u64 = 33
+    while at + 12 <= old.len() {
+        let size = num(old, at, 4, false)
+        let end = at + 12 + size
+        if end > old.len() { break }
+        let kind = std.text.from_utf8_lossy(old[at + 4..at + 8])
+        if kind == "IDAT" || kind == "IEND" { break }
+        if kind == "iCCP" && old[25] != 0 && old[25] != 4 || kind == "gAMA" || kind == "cHRM" || kind == "sRGB" || kind == "pHYs" || kind == "tEXt" || kind == "iTXt" { pour(mut out, old[at..end]) }
+        at = end
+    }
+    at = 33
+    while at + 12 <= fresh.len() {
+        let size = num(fresh, at, 4, false)
+        let end = std.num.min(at + 12 + size, fresh.len())
+        let kind = std.text.from_utf8_lossy(fresh[at + 4..at + 8])
+        if !(kind == "gAMA" || kind == "sRGB" || kind == "cHRM" || kind == "iCCP" || kind == "pHYs") { pour(mut out, fresh[at..end]) }
+        at = end
+    }
+    out
+}
+
+fn same_place(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if same_file(a, b) { return true }
+    let x = (try std.sys.Fs.stat(a)).ok()
+    let y = (try std.sys.Fs.stat(b)).ok()
+    if x is .Some(p) { if y is .Some(q) { return p.inode == q.inode && p.dev == q.dev && p.inode != 0 } }
+    false
+}

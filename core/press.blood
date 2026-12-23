@@ -4,16 +4,19 @@ namespace nz
 pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     s.rev += 1
     if s.taping is .Some(_) { if s.depth == 0 { s.tape.push(k) } }
-    if s.note.len() > 0 && !(s.mode is .Command | .Save | .Search) { s.note = "" }
+    if s.note.len() > 0 && !(s.mode is .Command | .Save | .Search | .Rename) { s.note = "" }
     match s.mode {
         .Normal => s.normal(k)
         .Area => s.in_area(k)
+        .Crop => s.in_crop(k)
         .Pen | .Shape => s.in_tool(k)
         .Words => s.in_words(k)
         .Move => s.in_move(k)
         .Adjust => s.in_adjust(k)
         .Looks => s.in_looks(k)
-        .Command | .Search | .Save | .Find => s.in_line(k)
+        .Command | .Search | .Save | .Find | .Rename => s.in_line(k)
+        .Sure => s.in_sure(k)
+        .Welcome => s.in_welcome(k)
         .Sheet => s.in_sheet(k)
         .Help => s.in_help(k)
     }
@@ -21,7 +24,7 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
 
 /// Text put in all at once.
 pub fn Session.paste(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks } {
-    if s.mode is .Command | .Search | .Save | .Find | .Words {
+    if s.mode is .Command | .Search | .Save | .Find | .Words | .Rename {
         let clean = if s.mode is .Words { t.replace("\r", "") } else { t.replace("\r", "").replace("\n", " ") }
         s.line.put(clean)
         s.typed_more()
@@ -70,6 +73,17 @@ fn way_of(k: Key) -> Option<Way> {
 }
 
 fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs.len() == 0 {
+        // Before there are pictures, most keys are for opening some.
+        match k.ch {
+            ':' => s.ask(.Command, "")
+            '?' => { s.mode = .Help; s.help_at = 0 }
+            TAB | ENTER | ' ' | 'f' | 'o' | '/' => if !k.ctrl { s.ask_folder() }
+            _ => ()
+        }
+        s.clear()
+        return
+    }
     if !(s.wait is .None) {
         s.after(k)
         return
@@ -94,8 +108,9 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
             'y' => s.pan(0.0, 0.0 - 24.0 * s.room.fine * n.to_f64())
             'n' => s.step(n)
             'p' => s.step(0 - n)
-            'g' => s.tell()
+            'g' => s.show_info()
             'c' => s.say(":q and Enter leaves noz")
+            'k' | 'h' | 'j' | 'l' => if s.open_panes() > 1 { s.go(match k.ch { 'h' => .Left, 'j' => .Down, 'k' => .Up, _ => .Right }) } else if k.ch == 'k' { s.find_picture() }
             _ => ()
         }
         s.clear()
@@ -123,15 +138,13 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
     match k.ch {
         ':' => s.ask(.Command, if had > 0 { "$had" } else { "" })
         '/' => s.ask(.Search, "")
-        ' ' => s.ask(.Find, "")
+        // The window has Cmd-K for this.
+        ' ' => if !s.windowed { s.find_picture() }
         '?' => {
             s.mode = .Help
             s.help_at = 0
         }
-        TAB => {
-            s.mode = .Sheet
-            s.sheet_at = if s.docs.len() > 0 { s.here() } else { 0 }
-        }
+        TAB => s.open_sheet()
         'g' => { s.wait = .G; hold = true }
         'z' => { s.wait = .Z; hold = true }
         'Z' => { s.wait = .Capital; hold = true }
@@ -147,37 +160,38 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
         '+' | '=' => s.zoom_at(1.25f64.pow(n.to_f64()), w * 0.5, h * 0.5)
         '-' => s.zoom_at(0.8f64.pow(n.to_f64()), w * 0.5, h * 0.5)
         '0' => s.set_zoom(0.0)
-        'H' => s.pan(0.0 - 1.0e9, 0.0)
-        'L' => s.pan(1.0e9, 0.0)
-        'K' => s.pan(0.0, 0.0 - 1.0e9)
-        'J' => s.pan(0.0, 1.0e9)
+        'H' => if s.open_panes() > 1 { s.go(.Left) } else { s.pan(0.0 - 1.0e9, 0.0) }
+        'L' => if s.open_panes() > 1 { s.go(.Right) } else { s.pan(1.0e9, 0.0) }
+        'K' => if s.open_panes() > 1 { s.go(.Up) } else { s.pan(0.0, 0.0 - 1.0e9) }
+        'J' => if s.open_panes() > 1 { s.go(.Down) } else { s.pan(0.0, 1.0e9) }
         'r' => s.act(.Turn(n))
         'R' => s.act(.Turn(0 - n))
         'f' => s.act(.Flip(false))
         'F' => s.act(.Flip(true))
         '>' => s.act(.Lean(n))
         '<' => s.act(.Lean(0 - n))
-        'b' => s.act(.Blur(if had > 0 { n } else { 2 }))
-        'B' => s.act(.Blur(0 - (if had > 0 { n } else { 2 })))
-        'o' => s.act(.Opacity(0 - (if had > 0 { n } else { 5 })))
-        'O' => s.act(.Opacity(if had > 0 { n } else { 5 }))
+        'b' => s.act(.Dial(BLUR, if had > 0 { n } else { 2 }))
+        'B' => s.act(.Dial(BLUR, 0 - (if had > 0 { n } else { 2 })))
+        'o' => s.act(.Dial(OPACITY, 0 - (if had > 0 { n } else { 5 })))
+        'O' => s.act(.Dial(OPACITY, if had > 0 { n } else { 5 }))
         '.' => if s.last is .Some(op) { for _ in 0..n { s.act(op) } } else { s.say("Nothing to do again yet") }
         'u' => s.undo(n)
         'a' => if s.need() { s.mode = .Adjust }
         'e' => if s.need() { s.mode = .Looks }
         'v' => if s.need() {
+            // Dimmed, until somebody says where.
             s.mode = .Area
+            s.chosen = false
             s.aim()
-            let e = s.docs[s.here()].edit
-            let m = s.cur
-            let (dx, dy) = (e.w * 0.22, e.h * 0.22)
-            s.from = p2(std.f64.max(m.x - dx, 0.0), std.f64.max(m.y - dy, 0.0))
-            s.cur = p2(std.f64.min(m.x + dx, e.w), std.f64.min(m.y + dy, e.h))
         }
+        'c' => if s.need() { s.start_crop() }
+        'w' => { let _ = s.save() }
+        'W' => { let _ = s.write("", false) }
         'p' => if s.need() { s.tool(.Pen, .Pen) }
         'A' => if s.need() { s.tool(.Shape, .Arrow) }
         's' => if s.need() { s.tool(.Shape, .Frame) }
-        'i' | 'I' => if s.need() { s.start_words() }
+        'i' => if s.need() { s.start_words() }
+        'I' => s.show_info()
         'm' => if s.need() {
             let c = s.docs[s.here()].edit.marks.len()
             if c == 0 { s.say("Nothing drawn on this picture yet") } else {
@@ -196,6 +210,8 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
         'y' => if s.need() { s.yank() }
         '\\' => if s.need() { s.before = !s.before }
         ESC => {
+            // One thing at a time.
+            if s.info { s.info = false } else if s.hush && !s.before && !s.alone { s.hush = false }
             s.before = false
             s.alone = false
         }
@@ -222,10 +238,9 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             't' => s.step(n)
             'T' => s.step(0 - n)
             '?' => s.mode = .Help
-            'a' => {
-                s.mode = .Sheet
-                s.sheet_at = if s.docs.len() > 0 { s.here() } else { 0 }
-            }
+            'a' => s.open_sheet()
+            'f' => s.ask_folder()
+            'q' => s.hush = !s.hush
             _ => ()
         }
         .Z => match k.ch {
@@ -243,7 +258,7 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             _ => ()
         }
         .Capital => match k.ch {
-            'Z' => if s.docs.len() == 0 || !s.docs[s.here()].changed() || s.write("", false) { s.close_pane(false) }
+            'Z' => if s.docs.len() == 0 || !s.docs[s.here()].changed() || s.save() { s.close_pane(false) }
             'Q' => s.quit = true
             _ => ()
         }
@@ -262,8 +277,8 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'l' | RIGHT => s.go(.Right)
             'w' => s.cycle(1)
             'W' | 'p' => s.cycle(0 - 1)
-            'v' => s.cut(false)
-            's' => s.cut(true)
+            'v' => s.split_open(false)
+            's' => s.split_open(true)
             'q' | 'c' => s.close_pane(false)
             'o' => s.only()
             'z' => s.alone = !s.alone
@@ -278,18 +293,28 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
-fn Session.need(mut s: Session) -> bool {
+/// Whether there is a picture to work on. One that is still being read is read now.
+fn Session.need(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs.len() > 0 && !s.panes[s.focus].pick { s.fetch(s.here()) }
     if s.ready() { return true }
-    s.say("Open a picture first: Space finds one")
+    if s.docs.len() == 0 { s.say(if s.windowed { "Open a folder first: ⌘O" } else { "Open a folder first: gf" }) }
     false
 }
 
-fn Session.undo(mut s: Session, n: i64) {
+fn Session.find_picture(mut s: Session) needs { std.sys.Fs } {
+    s.list = .Pictures
+    s.ask(.Find, "")
+}
+
+fn Session.undo(mut s: Session, n: i64) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.docs.len() == 0 { return }
     let i = s.here()
     let did: i64 = 0
     while did < n && s.docs[i].back() { did += 1 }
-    s.say(if did == 0 { "Nothing left to undo" } else { "Undone" })
+    if did == 0 {
+        // Saved some other day: what was there before is still kept.
+        if s.old_original(i) { s.say("The original, from before it was saved. w puts it back") } else { s.say("Nothing left to undo") }
+    } else { s.say(if s.docs[i].changed() { "Undone" } else { "Undone  ·  as it is in the file" }) }
 }
 
 fn Session.redo(mut s: Session, n: i64) {
@@ -331,7 +356,7 @@ fn Session.find_from(s: Session, by: i64) -> Option<u64> {
     let want = s.seek.lower()
     let left = by.abs()
     let way: i64 = if by < 0 { 0 - 1 } else { 1 }
-    let start = if s.mode is .Sheet { s.sheet_at } else { s.here() }
+    let start = s.sheet_or_here()
     let at = start.to_i64()
     for _ in 0..n * left {
         at = (at + way + n) % n
@@ -351,22 +376,14 @@ fn Session.tell(mut s: Session) {
 }
 
 /// Hands the finished picture to whoever can copy it.
-fn Session.yank(mut s: Session) needs { std.tasks.Tasks } {
+fn Session.yank(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
     let e = s.docs[s.here()].edit.clone()
     s.hand_over(e)
 }
 
-fn Session.hand_over(mut s: Session, e: Edit) needs { std.tasks.Tasks } {
-    let out = s.made(e)
+fn Session.hand_over(mut s: Session, e: Edit) needs { std.sys.Fs, std.tasks.Tasks } {
+    let out = s.finished(e)
     if move out is .Some(p) { s.asks.push(.CopyPicture(move p)) }
-}
-
-/// The front picture with `e` done to it, at full size.
-fn Session.made(s: Session, e: Edit) -> Option<image.Image> needs { std.tasks.Tasks } {
-    match s.docs[s.here()].pic {
-        .Some(p) => .Some(finish(p, e, s.font))
-        .None => .None
-    }
 }
 
 fn Session.untape(mut s: Session, r: u32) {
@@ -407,6 +424,7 @@ fn Session.tool(mut s: Session, m: Mode, kind: MarkKind) {
     s.shape = kind
     s.held = false
     s.draft = .None
+    s.wet += 1
     s.aim()
 }
 
@@ -445,6 +463,7 @@ fn Session.brush(mut s: Session, k: Key) -> bool {
 
 /// Draws the unfinished mark again, after the cross or the brush changed.
 fn Session.redraft(mut s: Session) {
+    if s.held { s.wet += 1 }
     if s.mode is .Shape && s.held {
         let m = s.mark(s.shape, [s.from, s.cur], if s.shape is .Blur { 40.0 / s.docs[s.here()].edit.place.back().scale() } else { s.nib() })
         s.draft = .Some(move m)
@@ -464,6 +483,7 @@ fn Session.redraft(mut s: Session) {
 /// Carries on a pen line to the cross.
 fn Session.trail(mut s: Session) {
     if !(s.mode is .Pen) || !s.held { return }
+    s.wet += 1
     let p = s.docs[s.here()].edit.place.back().at(s.cur)
     let m: Option<Mark> = std.mem.replace(mut s.draft, .None)
     if move m is .Some(d) {
@@ -479,6 +499,7 @@ fn Session.trail(mut s: Session) {
 /// Leaves the unfinished mark on the picture for good.
 fn Session.settle_draft(mut s: Session) {
     s.held = false
+    s.wet += 1
     let m: Option<Mark> = std.mem.replace(mut s.draft, .None)
     if move m is .Some(d) {
         let speck = (d.kind is .Arrow | .Line | .Frame | .Ring) && d.at[0].gap(d.at[d.at.len() - 1]) < 2.0
@@ -500,6 +521,7 @@ fn Session.in_tool(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
             if s.mode is .Pen { s.settle_draft() } else {
                 s.held = false
                 s.draft = .None
+                s.wet += 1
             }
         } else { s.mode = .Normal }
         ' ' | ENTER => if s.held { s.settle_draft() } else {
@@ -525,31 +547,47 @@ fn Session.in_tool(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
 
 fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.counts(k) { return }
-    if s.steer(k) { return }
     let i = s.here()
+    let page = s.page()
+    if !s.chosen {
+        // No area yet: Space starts one where the cross is, `a` takes everything.
+        match k.ch {
+            ' ' | ENTER | 'h' | 'j' | 'k' | 'l' | LEFT | RIGHT | UP | DOWN => {
+                let (dx, dy) = (page.w * 0.2, page.h * 0.2)
+                let m = s.cur
+                s.set_area(Box4 { x: m.x - dx, y: m.y - dy, w: dx * 2.0, h: dy * 2.0 }.meet(page))
+                s.chosen = true
+            }
+            'a' | 'V' => {
+                s.set_area(page)
+                s.chosen = true
+            }
+            'c' => s.start_crop()
+            ESC | 'v' => s.mode = .Normal
+            ':' => s.ask(.Command, "")
+            '?' => { s.mode = .Help; s.help_at = 0 }
+            _ => ()
+        }
+        s.clear()
+        return
+    }
+    if s.steer(k) { return }
     let a = s.area()
     let e = s.docs[i].edit
     let (ew, eh) = (e.w, e.h)
     match k.ch {
-        ESC | 'v' => s.mode = .Normal
+        ESC | 'v' => {
+            if k.ch == ESC { s.chosen = false } else { s.mode = .Normal }
+        }
         // The other corner, as in Vim.
         'o' | 'O' => {
             let c = s.cur
             s.cur = s.from
             s.from = c
         }
-        'a' | 'V' => {
-            s.from = p2(0.0, 0.0)
-            s.cur = p2(ew, eh)
-        }
-        'c' | ENTER => if a.w >= 1.0 && a.h >= 1.0 {
-            s.docs[i].keep(0)
-            s.docs[i].edit.crop(a)
-            s.centre()
-            s.mode = .Normal
-            s.set_zoom(0.0)
-            s.say("Cropped to ${s.docs[i].edit.w.to_u64()} × ${s.docs[i].edit.h.to_u64()}")
-        }
+        'a' | 'V' => s.set_area(page)
+        ENTER => s.open_area(a)
+        'c' => if a.w >= 1.0 && a.h >= 1.0 { s.crop_now(a) }
         'b' | 'x' | 's' | 'g' | 'r' => {
             let kind: MarkKind = match k.ch { 'b' => .Blur, 'x' => .Pixels, 's' => .Frame, 'r' => .Ring, _ => .Glow }
             let m = s.mark(kind, [s.from, s.cur], s.nib())
@@ -566,36 +604,171 @@ fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
             s.mode = .Normal
         }
         ':' => s.ask(.Command, "")
+        '?' => { s.mode = .Help; s.help_at = 0 }
         _ => ()
     }
     s.clear()
 }
 
+/// Opens an area beside its picture, as a picture of its own that isn't saved yet.
+fn Session.open_area(mut s: Session, a: Box4) needs { std.sys.Fs, std.tasks.Tasks } {
+    if a.w < 1.0 || a.h < 1.0 { return }
+    let e = s.docs[s.here()].edit.clone()
+    e.crop(a)
+    let name = s.free_name(s.here(), "part")
+    let path = s.where_to(name)
+    let got = s.finished(e)
+    let .Some(img) = move got else { return }
+    let had = s.open_panes()
+    s.mode = .Normal
+    s.cut(false)
+    if s.open_panes() == had { return }
+    let i = s.add(path)
+    let p = Pic.of(move img)
+    let fresh = Edit.fresh(p.fw, p.fh)
+    s.docs[i].base = fresh.clone()
+    s.docs[i].edit = move fresh
+    s.docs[i].pic = .Some(move p)
+    s.docs[i].tried = true
+    s.docs[i].made = true
+    s.show(i)
+    s.say("Only here so far. w saves it as $name")
+}
+
+// ---------------------------------------------------------------- cropping
+
+fn Session.start_crop(mut s: Session) {
+    s.mode = .Crop
+    s.chosen = true
+    s.grab = .None
+    s.ratio = 0
+    s.set_zoom(0.0)
+    let page = s.page()
+    s.set_area(page)
+}
+
+fn Session.crop_now(mut s: Session, a: Box4) {
+    let i = s.here()
+    s.docs[i].keep(0)
+    s.docs[i].edit.crop(a)
+    s.centre()
+    s.mode = .Normal
+    s.set_zoom(0.0)
+    s.say("Cropped to ${s.docs[i].edit.w.to_u64()} × ${s.docs[i].edit.h.to_u64()}")
+}
+
+/// Width to height of the shape a crop keeps; 0 for any.
+fn Session.ratio_now(s: Session) -> f64 {
+    if s.ratio == 0 { return 0.0 }
+    if s.ratio == 1 { let p = s.page(); return p.w / p.h }
+    SHAPES[s.ratio].w / SHAPES[s.ratio].h
+}
+
+/// The largest frame of the shape that is asked for, round the middle of this one.
+fn Session.reshape(mut s: Session) {
+    let r = s.ratio_now()
+    if r <= 0.0 { return }
+    let page = s.page()
+    let a = s.area()
+    let w = std.f64.min(page.w, page.h * r)
+    let h = w / r
+    let mid = p2(a.x + a.w * 0.5, a.y + a.h * 0.5)
+    s.set_area(Box4 { x: clampf(mid.x - w * 0.5, 0.0, page.w - w), y: clampf(mid.y - h * 0.5, 0.0, page.h - h), w, h })
+}
+
+fn Session.in_crop(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.counts(k) { return }
+    let page = s.page()
+    let a = s.area()
+    let far = 8.0 * s.room.fine * s.n().to_f64() / s.lens_here().a
+    let none = 0.0
+    let r = s.ratio_now()
+    match k.ch {
+        'h' | LEFT => s.set_area(pulled(a, .Whole, none - far, none, page, none))
+        'l' | RIGHT => s.set_area(pulled(a, .Whole, far, none, page, none))
+        'k' | UP => s.set_area(pulled(a, .Whole, none, none - far, page, none))
+        'j' | DOWN => s.set_area(pulled(a, .Whole, none, far, page, none))
+        // Held with Shift they size it, from the middle.
+        'H' => s.set_area(sized(a, none - far, none, page, r))
+        'L' => s.set_area(sized(a, far, none, page, r))
+        'K' => s.set_area(sized(a, none, none - far, page, r))
+        'J' => s.set_area(sized(a, none, far, page, r))
+        '+' | '=' => s.set_area(sized(a, far, far * a.h / a.w, page, r))
+        '-' => s.set_area(sized(a, none - far, none - far * a.h / a.w, page, r))
+        'r' => { s.ratio = (s.ratio + 1) % SHAPES.len(); s.reshape() }
+        'R' => { s.ratio = (s.ratio + SHAPES.len() - 1) % SHAPES.len(); s.reshape() }
+        '0' | 'x' => { s.ratio = 0; s.set_area(page) }
+        ENTER | 'c' => if a.w >= 1.0 && a.h >= 1.0 && a != page { s.crop_now(a) } else { s.mode = .Normal }
+        ESC | 'q' => s.mode = .Normal
+        ':' => s.ask(.Command, "")
+        '?' => { s.mode = .Help; s.help_at = 0 }
+        _ => ()
+    }
+    s.clear()
+}
+
+/// A frame made wider or taller about its middle.
+fn sized(a: Box4, dw: f64, dh: f64, page: Box4, ratio: f64) -> Box4 {
+    let w = clampf(a.w + dw, std.f64.min(page.w, 8.0), page.w)
+    let h = clampf(a.h + dh, std.f64.min(page.h, 8.0), page.h)
+    if ratio > 0.0 {
+        if dw == 0.0 { w = h * ratio }
+        w = std.f64.min(w, std.f64.min(page.w, page.h * ratio))
+        h = w / ratio
+    }
+    Box4 { x: clampf(a.x + (a.w - w) * 0.5, 0.0, page.w - w), y: clampf(a.y + (a.h - h) * 0.5, 0.0, page.h - h), w, h }
+}
+
+// ---------------------------------------------------------------- words, and marks picked up
+
 fn Session.start_words(mut s: Session) {
     s.aim()
     s.mode = .Words
     s.line = Line {}
+    s.wide = 0.0
+    s.tall = s.letter()
     s.draft_words()
 }
 
 fn Session.draft_words(mut s: Session) {
-    let m = s.words_mark(s.cur, s.letter(), s.line.text)
+    let m = s.words_mark(s.cur, s.tall, s.line.text)
+    s.wet += 1
     s.draft = .Some(move m)
 }
 
-fn Session.in_words(mut s: Session, k: Key) {
+/// Writes on in words that are on the picture already.
+fn Session.write_on(mut s: Session, p: u64) {
+    let i = s.here()
+    s.docs[i].keep(0)
+    let got = s.docs[i].edit.marks.try_remove(p)
+    let .Some(m) = move got else { return }
+    let e = s.docs[i].edit
+    let to = m.set.then(e.place)
+    s.cur = p2(to.e, to.f)
+    s.tall = to.scale()
+    s.back = m.back
+    s.wide = m.wide
+    s.own_tint = m.tint != BACKS[m.back].ink
+    for t in 0..TINTS.len() { if TINTS[t] == m.tint { s.tint = t } }
+    s.line = Line.of(m.words.clone())
+    s.mode = .Words
+    s.draft_words()
+}
+
+fn Session.in_words(mut s: Session, k: Key) needs { std.sys.Fs } {
     if k.ch == ESC || k.ctrl && (k.ch == 'c' || k.ch == '[') {
         let empty = s.line.text.trim().is_empty()
-        if empty { s.draft = .None } else { s.settle_draft() }
+        if empty { s.draft = .None; s.wet += 1 } else { s.settle_draft() }
         s.line = Line {}
         s.mode = .Normal
         return
     }
     let nudge = 8.0 * s.room.fine / s.lens_here().a
-    if k.ctrl && k.ch == 't' { s.heft = clampi(s.heft + 1, 1, 16) }
-    else if k.ctrl && k.ch == 'd' { s.heft = clampi(s.heft - 1, 1, 16) }
-    else if k.ch == TAB { s.tint = (s.tint + 1) % TINTS.len() }
-    else if k.ch == BACK_TAB { s.tint = (s.tint + TINTS.len() - 1) % TINTS.len() }
+    if k.ctrl && k.ch == 't' { s.tall = s.tall * 1.12 }
+    else if k.ctrl && k.ch == 'd' { s.tall = s.tall / 1.12 }
+    else if k.ctrl && k.ch == 'b' { s.next_back(1) }
+    else if k.ch == TAB { s.next_tint(1) }
+    else if k.ch == BACK_TAB { s.next_tint(0 - 1) }
     else if k.ch == ENTER { s.line.put("\n") }
     else if k.ch == UP { s.cur.y = s.cur.y - nudge }
     else if k.ch == DOWN { s.cur.y = s.cur.y + nudge }
@@ -605,16 +778,31 @@ fn Session.in_words(mut s: Session, k: Key) {
     s.draft_words()
 }
 
-fn Session.in_move(mut s: Session, k: Key) {
+/// The next thing for words to stand on. Their colour goes back to the one that suits it.
+fn Session.next_back(mut s: Session, by: i64) needs { std.sys.Fs } {
+    let n = BACKS.len().to_i64()
+    s.back = ((s.back.to_i64() + by + n) % n).to_u64()
+    s.own_tint = false
+    s.keep_state()
+}
+
+fn Session.next_tint(mut s: Session, by: i64) {
+    let n = TINTS.len().to_i64()
+    if s.own_tint { s.tint = ((s.tint.to_i64() + by + n) % n).to_u64() }
+    s.own_tint = true
+}
+
+fn Session.in_move(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     let i = s.here()
     let n = s.docs[i].edit.marks.len()
-    if n == 0 || k.ch == ESC || k.ch == 'm' || k.ch == ENTER {
+    if n == 0 || k.ch == ESC || k.ch == 'm' {
         s.mode = .Normal
         s.clear()
         return
     }
     if s.counts(k) { return }
     let p = std.num.min(s.picked, n - 1)
+    let words = s.docs[i].edit.marks[p].kind is .Words
     let at = s.cur
     s.cur = p2(s.docs[i].edit.w * 0.5, s.docs[i].edit.h * 0.5)
     let mid = s.cur
@@ -627,6 +815,7 @@ fn Session.in_move(mut s: Session, k: Key) {
     }
     s.cur = at
     match k.ch {
+        ENTER | 'i' => if words { s.write_on(p) } else { s.mode = .Normal }
         TAB | 'n' => s.picked = (p + 1) % n
         BACK_TAB | 'N' => s.picked = (p + n - 1) % n
         'x' | 'd' | DELETE | RUBOUT => {
@@ -639,6 +828,14 @@ fn Session.in_move(mut s: Session, k: Key) {
             let _ = s.brush(k)
             s.docs[i].edit.marks[p].tint = TINTS[s.tint]
         }
+        'b' | 'B' => if words {
+            s.docs[i].keep(0)
+            s.back = s.docs[i].edit.marks[p].back
+            s.next_back(if k.ch == 'b' { 1 } else { 0 - 1 })
+            s.docs[i].edit.marks[p].back = s.back
+            s.docs[i].edit.marks[p].tint = BACKS[s.back].ink
+            s.say("On ${BACKS[s.back].name}")
+        }
         '+' | '=' | '-' => {
             s.docs[i].keep(60 + p)
             let by = if k.ch == '-' { 1.0 / 1.12 } else { 1.12 }
@@ -647,6 +844,7 @@ fn Session.in_move(mut s: Session, k: Key) {
             s.docs[i].edit.marks[p].set = Affine { a: m.a * by, b: m.b * by, c: m.c * by, d: m.d * by, ..m }
         }
         'u' => s.undo(1)
+        '?' => { s.mode = .Help; s.help_at = 0 }
         _ => ()
     }
     s.clear()
@@ -667,25 +865,42 @@ fn Session.nudge(mut s: Session, p: u64, by: P2) {
 }
 
 fn Session.in_adjust(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
-    if s.counts(k) { return }
-    let n = if s.count == 0 { 2 } else { s.n() }
     let i = s.slider
+    let n = SLIDERS.len()
+    // A number is a tenth of the way each: 5 is 50.
+    if digit_of(k) is .Some(d) {
+        let v = d.to_i64() * 10
+        s.slide_set(i, if s.slide(i) < 0 && SLIDERS[i].lo < 0 { 0 - v } else { v })
+        return
+    }
     match k.ch {
-        'j' | DOWN | TAB => s.slider = (i + 1) % SLIDERS.len()
-        'k' | UP | BACK_TAB => s.slider = (i + SLIDERS.len() - 1) % SLIDERS.len()
-        'l' | RIGHT => s.act(slide_op(i, n))
-        'h' | LEFT => s.act(slide_op(i, 0 - n))
-        'L' => s.act(slide_op(i, n * 5))
-        'H' => s.act(slide_op(i, 0 - n * 5))
-        '0' | 'x' => s.act(slide_op(i, SLIDERS[i].rest - s.slide(i)))
+        'j' | DOWN | TAB => s.slider = (i + 1) % n
+        'k' | UP | BACK_TAB => s.slider = (i + n - 1) % n
+        'g' => s.slider = 0
+        'G' => s.slider = n - 1
+        'l' | RIGHT | '+' | '=' => s.act(.Dial(i, 1))
+        'h' | LEFT => s.act(.Dial(i, 0 - 1))
+        'L' => s.act(.Dial(i, 10))
+        'H' => s.act(.Dial(i, 0 - 10))
+        // The other side of nothing.
+        '-' => if SLIDERS[i].lo < 0 { s.slide_set(i, 0 - s.slide(i)) } else { s.act(.Dial(i, 0 - 1)) }
+        'x' | RUBOUT => s.slide_set(i, SLIDERS[i].rest)
+        'X' => if s.ready() {
+            let d = s.here()
+            s.docs[d].keep(0)
+            for q in 0..n { s.docs[d].edit.dial[q] = SLIDERS[q].rest }
+        }
+        'm' => s.slide_set(i, SLIDERS[i].hi)
         'u' => s.undo(1)
+        'w' => { let _ = s.save(); return }
         '\\' => s.before = !s.before
         ESC | ENTER | 'a' | 'q' => {
             s.mode = .Normal
             s.before = false
         }
         ':' => s.ask(.Command, "")
-        _ => ()
+        '?' => { s.mode = .Help; s.help_at = 0 }
+        _ => if k.ctrl && k.ch == 'r' { s.redo(1) }
     }
     s.note = ""
     s.clear()
@@ -711,6 +926,7 @@ fn Session.in_looks(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         'u' => s.undo(1)
         ESC | 'e' | 'q' => s.mode = .Normal
         ':' => s.ask(.Command, "")
+        '?' => { s.mode = .Help; s.help_at = 0 }
         _ => {
             for i in 0..n {
                 if LOOKS[i].key == k.ch {
@@ -724,61 +940,11 @@ fn Session.in_looks(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
     }
 }
 
-fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
-    if s.wait is .G {
-        s.clear()
-        if k.ch == 'g' { s.sheet_at = 0 }
-        return
-    }
-    if s.counts(k) { return }
-    let (cols, _, _, _) = s.sheet_shape()
-    let n = s.docs.len()
-    let by = s.n()
-    let move_by: i64 = 0
-    match k.ch {
-        'h' | LEFT => move_by = 0 - by
-        'l' | RIGHT => move_by = by
-        'j' | DOWN => move_by = by * cols.to_i64()
-        'k' | UP => move_by = 0 - by * cols.to_i64()
-        'G' | END => s.sheet_at = if s.count > 0 { std.num.min(s.count, n) - 1 } else if n > 0 { n - 1 } else { 0 }
-        HOME | '0' => s.sheet_at = 0
-        'g' => {
-            s.wait = .G
-            return
-        }
-        ENTER | ' ' | 'o' => {
-            s.mode = .Normal
-            s.show(s.sheet_at)
-        }
-        'v' => {
-            s.mode = .Normal
-            s.cut(false)
-            s.show(s.sheet_at)
-        }
-        's' => {
-            s.mode = .Normal
-            s.cut(true)
-            s.show(s.sheet_at)
-        }
-        '/' => {
-            s.ask(.Search, "")
-            return
-        }
-        'n' => if s.find_from(1) is .Some(i) { s.sheet_at = i }
-        'N' => if s.find_from(0 - 1) is .Some(i) { s.sheet_at = i }
-        ':' => s.ask(.Command, "")
-        ESC | TAB | 'q' => s.mode = .Normal
-        _ => ()
-    }
-    if move_by != 0 && n > 0 { s.sheet_at = clampi(s.sheet_at.to_i64() + move_by, 0, n.to_i64() - 1).to_u64() }
-    s.clear()
-}
-
 fn Session.in_help(mut s: Session, k: Key) {
     match k.ch {
         'j' | DOWN => s.help_at += 1
         'k' | UP => if s.help_at > 0 { s.help_at -= 1 }
-        _ => if k.ctrl && k.ch == 'd' { s.help_at += 8 } else if k.ctrl && k.ch == 'u' { s.help_at = if s.help_at > 8 { s.help_at - 8 } else { 0 } } else { s.mode = .Normal }
+        _ => if k.ctrl && k.ch == 'd' { s.help_at += 8 } else if k.ctrl && k.ch == 'u' { s.help_at = if s.help_at > 8 { s.help_at - 8 } else { 0 } } else { s.mode = s.base() }
     }
 }
 
@@ -788,11 +954,12 @@ fn Session.in_help(mut s: Session, k: Key) {
 pub enum Poke { Down, Drag, Up, Move }
 
 /// The pointer in `pane`, in its pixels.
-pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) {
-    if s.mode is .Help | .Find | .Command | .Search | .Save {
+pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) needs { std.sys.Fs } {
+    if s.mode is .Help | .Find | .Command | .Search | .Save | .Rename | .Sure {
         if how is .Down { s.quiet() }
         return
     }
+    if s.mode is .Welcome { return }
     if how is .Down && pane != s.focus { s.look_at(pane) }
     if pane != s.focus && !(how is .Drag | .Up) { return }
     if !s.ready() { return }
@@ -800,6 +967,7 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) {
     let (ew, eh) = (e.w, e.h)
     let raw = s.lens_here().back().at(p2(x, y))
     let at = p2(clampf(raw.x, 0.0, ew), clampf(raw.y, 0.0, eh))
+    let i = s.here()
     match s.mode {
         .Pen | .Shape => {
             s.cur = at
@@ -819,24 +987,64 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) {
                 .Move => ()
             }
         }
-        .Area => match how {
-            .Down => { s.from = at; s.cur = at }
-            .Drag => s.cur = at
-            _ => return
+        .Area | .Crop => match how {
+            .Down => {
+                let g = s.grip_near(x, y)
+                if g is .Some(q) { s.grab = .Some(Grab { grip: q, was: s.area(), at: raw }) } else if s.mode is .Area {
+                    // Outside the old one a new one starts.
+                    s.from = at
+                    s.cur = at
+                    s.chosen = false
+                    s.grab = .None
+                    s.held = true
+                }
+            }
+            .Drag => {
+                if s.grab is .Some(g) { s.set_area(pulled(g.was, g.grip, raw.x - g.at.x, raw.y - g.at.y, s.page(), if s.mode is .Crop { s.ratio_now() } else { 0.0 })) } else if s.held {
+                    s.cur = at
+                    let far = 3.0 * s.room.fine / s.lens_here().a
+                    if s.from.gap(at) > far { s.chosen = true }
+                }
+            }
+            .Up => {
+                s.grab = .None
+                s.held = false
+            }
+            .Move => return
         }
-        .Words => if how is .Down | .Drag {
-            s.cur = at
-            s.draft_words()
-        } else { return }
+        .Words => match how {
+            .Down => {
+                let g = s.grip_near(x, y)
+                if g is .Some(q) { if s.mark_frame() is .Some(b) { s.grab = .Some(Grab { grip: q, was: b, at: raw }) } } else if s.line.text.trim().is_empty() {
+                    s.cur = at
+                    s.draft_words()
+                } else {
+                    // A press anywhere else is done with these.
+                    s.settle_draft()
+                    s.line = Line {}
+                    s.mode = .Normal
+                }
+            }
+            .Drag => if s.grab is .Some(g) { s.pull_words(g, raw) }
+            .Up => s.grab = .None
+            .Move => return
+        }
         .Normal | .Move => match how {
             .Down => {
                 s.drag = .Some(p2(x, y))
+                s.grab = .None
+                // A grip of the mark that is up comes before what is under it.
+                let g = s.grip_near(x, y)
+                if g is .Some(q) { if !(q is .Whole) { if s.mark_frame() is .Some(b) {
+                    s.docs[i].keep(0)
+                    s.grab = .Some(Grab { grip: q, was: b, at: raw })
+                    s.held_mark = .Some(s.docs[i].edit.marks[s.picked].clone())
+                    return
+                } } }
                 s.mode = .Normal
-                let i = s.here()
                 let slack = 6.0 * s.room.fine / s.lens_here().a
                 for j in 0..s.docs[i].edit.marks.len() {
-                    let b = mark_box(s.docs[i].edit.marks[j], s.docs[i].edit, s.font).grow(slack)
-                    if b.holds(raw) {
+                    if touches(s.docs[i].edit.marks[j], s.docs[i].edit, s.font, raw, slack) {
                         s.picked = j
                         s.mode = .Move
                     }
@@ -844,15 +1052,24 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) {
                 if s.mode is .Move { s.docs[i].tag = 0 }
             }
             .Drag => if s.drag is .Some(d) {
-                if s.mode is .Move {
+                if s.grab is .Some(g) {
+                    if s.held_mark is .Some(m) {
+                        let next = s.stretch(m, g.grip, g.was, raw.x - g.at.x, raw.y - g.at.y)
+                        s.docs[i].edit.marks[s.picked] = move next
+                        s.docs[i].rev += 1
+                    }
+                } else if s.mode is .Move {
                     let k = s.lens_here().a
-                    let i = s.here()
                     s.docs[i].keep(1000 + s.picked)
                     s.nudge(s.picked, p2((x - d.x) / k, (y - d.y) / k))
                 } else { s.pan(d.x - x, d.y - y) }
                 s.drag = .Some(p2(x, y))
             }
-            .Up => s.drag = .None
+            .Up => {
+                s.drag = .None
+                s.grab = .None
+                s.held_mark = .None
+            }
             .Move => return
         }
         _ => return
@@ -860,11 +1077,108 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) {
     s.rev += 1
 }
 
+/// Whether a press lands on a mark. An empty frame is only its line.
+fn touches(m: Mark, e: Edit, f: Font, at: P2, slack: f64) -> bool {
+    let b = mark_box(m, e, f)
+    if !b.grow(slack).holds(at) { return false }
+    match m.kind {
+        .Frame | .Ring => !b.grow(0.0 - slack * 1.6).holds(at) || b.w < slack * 6.0 || b.h < slack * 6.0
+        .Pen | .Line | .Arrow => {
+            let last = e.place.at(m.at[0])
+            let far = slack + m.size * e.place.scale()
+            for q in m.at {
+                let p = e.place.at(q)
+                if off_line(at, last, p) <= far { return true }
+                last = p
+            }
+            false
+        }
+        _ => true
+    }
+}
+
+fn off_line(p: P2, a: P2, b: P2) -> f64 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let n = dx * dx + dy * dy
+    let t = if n > 0.0 { clampf(((p.x - a.x) * dx + (p.y - a.y) * dy) / n, 0.0, 1.0) } else { 0.0 }
+    p.gap(p2(a.x + dx * t, a.y + dy * t))
+}
+
+/// The words being written, pulled by a grip.
+fn Session.pull_words(mut s: Session, g: Grab, raw: P2) {
+    let dx = raw.x - g.at.x
+    let dy = raw.y - g.at.y
+    if g.grip is .Whole {
+        s.cur = p2(s.cur.x + dx, s.cur.y + dy)
+        s.grab = .Some(Grab { at: raw, ..g })
+    } else {
+        let .Some(m) = s.draft else { return }
+        let now = s.mark_frame() ?? g.was
+        let next = s.stretch(m, g.grip, now, dx, dy)
+        let to = next.set.then(s.docs[s.here()].edit.place)
+        s.cur = p2(to.e, to.f)
+        s.wide = next.wide
+        if grip_part(g.grip).y != 0.5 { s.tall = to.scale() }
+        s.grab = .Some(Grab { at: raw, ..g })
+    }
+    s.draft_words()
+}
+
 fn Session.quiet(mut s: Session) {
-    if s.mode is .Command { s.theme = s.kept_theme }
-    s.mode = .Normal
+    if s.mode is .Command || s.mode is .Find && s.list is .Themes { s.theme = s.kept_theme }
+    s.mode = s.base()
     s.items.clear()
     s.item = .None
     s.line = Line {}
     s.rev += 1
+}
+
+// ---------------------------------------------------------------- for buttons that go straight to a choice
+
+/// Stands the words that are being written, or that are picked up, on `BACKS[i]`.
+pub fn Session.set_back(mut s: Session, i: u64) needs { std.sys.Fs } {
+    if !s.ready() || i >= BACKS.len() { return }
+    s.back = i
+    s.own_tint = false
+    s.keep_state()
+    if s.mode is .Words { s.draft_words() }
+    let d = s.here()
+    if s.mode is .Move && s.picked < s.docs[d].edit.marks.len() {
+        s.docs[d].keep(0)
+        s.docs[d].edit.marks[s.picked].back = i
+        s.docs[d].edit.marks[s.picked].tint = BACKS[i].ink
+    }
+    s.rev += 1
+}
+
+/// Draws, or writes, in `TINTS[i]` from now on.
+pub fn Session.set_tint(mut s: Session, i: u64) {
+    if !s.ready() || i >= TINTS.len() { return }
+    s.tint = i
+    s.own_tint = true
+    if s.mode is .Words { s.draft_words() }
+    let d = s.here()
+    if s.mode is .Move && s.picked < s.docs[d].edit.marks.len() {
+        s.docs[d].keep(0)
+        s.docs[d].edit.marks[s.picked].tint = TINTS[i]
+    }
+    s.rev += 1
+}
+
+/// Has a crop keep the shape `SHAPES[i]`.
+pub fn Session.set_ratio(mut s: Session, i: u64) {
+    if !(s.mode is .Crop) || i >= SHAPES.len() { return }
+    s.ratio = i
+    if i == 0 { let page = s.page(); s.set_area(page) } else { s.reshape() }
+    s.rev += 1
+}
+
+/// What the words being written, or picked up, stand on and are written in.
+pub fn Session.words_look(s: Session) -> Option<(u64, u32)> {
+    if s.mode is .Words { return .Some((s.back, s.word_tint())) }
+    if !(s.mode is .Move) || !s.ready() { return .None }
+    let e = s.docs[s.here()].edit
+    if s.picked >= e.marks.len() { return .None }
+    if e.marks[s.picked].kind is .Words { .Some((e.marks[s.picked].back, e.marks[s.picked].tint)) } else { .None }
 }

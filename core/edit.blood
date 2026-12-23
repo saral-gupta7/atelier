@@ -33,6 +33,20 @@ pub fn look_info(l: Look) -> LookInfo {
 @derive(Copy, Eq)
 pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels }
 
+/// What words stand on.
+pub struct Back { pub name: str, pub fill: u32, pub ink: u32, pub alpha: f64, pub soft: bool = false, pub edge: f64 = 0.0 }
+
+pub const BACKS: [Back; 8] = [
+    Back { name: "none", fill: 0x000000, ink: 0xffffff, alpha: 0.0 }
+    Back { name: "paper", fill: 0xf8f3e8, ink: 0x201d1a, alpha: 1.0 }
+    Back { name: "ink", fill: 0x14151b, ink: 0xf6f3ec, alpha: 1.0 }
+    Back { name: "smoke", fill: 0x0c0d12, ink: 0xffffff, alpha: 0.46, soft: true }
+    Back { name: "frost", fill: 0xffffff, ink: 0x16171c, alpha: 0.58, soft: true }
+    Back { name: "moss", fill: 0x24382f, ink: 0xe4f3df, alpha: 1.0 }
+    Back { name: "plum", fill: 0x3b2136, ink: 0xffe3ec, alpha: 1.0 }
+    Back { name: "line", fill: 0x000000, ink: 0xffffff, alpha: 0.0, edge: 0.035 }
+]
+
 /// Something put on top of a picture, in the picture file's own pixels so that it turns with it.
 pub struct Mark {
     pub kind: MarkKind
@@ -43,10 +57,50 @@ pub struct Mark {
     pub words: str = ""
     /// For words: from letters one unit tall to the file's pixels.
     pub set: Affine = Affine {}
+    /// For words: which of `BACKS` they stand on, and how wide a line may get, in letters; 0 for any.
+    pub back: u64 = 0
+    pub wide: f64 = 0.0
 }
 
 pub const TINTS: [u32; 8] = [0xff5d62, 0xffb454, 0xffe66d, 0x7ddc9a, 0x6cb6ff, 0xb79bff, 0xffffff, 0x111214]
 pub const TINT_NAMES: [str; 8] = ["red", "amber", "yellow", "green", "blue", "violet", "white", "black"]
+
+/// A thing to turn up or down. `rest` is where it changes nothing.
+pub struct Slider { pub name: str, pub lo: i64, pub hi: i64, pub rest: i64, pub head: str = "" }
+
+pub const SLIDERS: [Slider; 15] = [
+    Slider { name: "Light", lo: -100, hi: 100, rest: 0, head: "Tone" }
+    Slider { name: "Contrast", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Highlights", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Shadows", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Fade", lo: 0, hi: 100, rest: 0 }
+    Slider { name: "Saturation", lo: -100, hi: 100, rest: 0, head: "Colour" }
+    Slider { name: "Vibrance", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Warmth", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Tint", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Hue", lo: -100, hi: 100, rest: 0 }
+    Slider { name: "Sharpen", lo: 0, hi: 100, rest: 0, head: "Detail" }
+    Slider { name: "Blur", lo: 0, hi: 100, rest: 0 }
+    Slider { name: "Grain", lo: 0, hi: 100, rest: 0 }
+    Slider { name: "Vignette", lo: 0, hi: 100, rest: 0 }
+    Slider { name: "Opacity", lo: 0, hi: 100, rest: 100 }
+]
+
+pub const LIGHT: u64 = 0
+pub const CONTRAST: u64 = 1
+pub const HIGHLIGHTS: u64 = 2
+pub const SHADOWS: u64 = 3
+pub const FADE: u64 = 4
+pub const COLOUR: u64 = 5
+pub const VIBRANCE: u64 = 6
+pub const WARMTH: u64 = 7
+pub const TINT: u64 = 8
+pub const HUE: u64 = 9
+pub const SHARPEN: u64 = 10
+pub const BLUR: u64 = 11
+pub const GRAIN: u64 = 12
+pub const VIGNETTE: u64 = 13
+pub const OPACITY: u64 = 14
 
 pub struct Edit {
     /// From the file's pixels to the page they are shown on.
@@ -54,12 +108,8 @@ pub struct Edit {
     pub w: f64 = 1.0
     pub h: f64 = 1.0
     pub tilt: i64 = 0
-    pub opacity: i64 = 100
-    pub blur: i64 = 0
-    pub light: i64 = 0
-    pub contrast: i64 = 0
-    pub colour: i64 = 0
-    pub warmth: i64 = 0
+    /// Where each of `SLIDERS` stands.
+    pub dial: [i64; 15] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100]
     pub looks: Vec<Look> = []
     pub marks: Vec<Mark> = []
 }
@@ -122,7 +172,14 @@ pub fn Edit.wears(e: Edit, l: Look) -> bool { e.looks.contains(l) }
 
 /// Whether any colour changes before the marks go on.
 pub fn Edit.toned(e: Edit) -> bool {
-    e.looks.len() > 0 || e.light != 0 || e.contrast != 0 || e.colour != 0 || e.warmth != 0 || e.opacity != 100
+    if e.looks.len() > 0 { return true }
+    for i in 0..SLIDERS.len() { if i != BLUR && i != SHARPEN && e.dial[i] != SLIDERS[i].rest { return true } }
+    false
+}
+
+/// Whether nothing has been done but standing the picture the way `base` does.
+pub fn Edit.same(e: Edit, base: Edit) -> bool {
+    e.looks.len() == 0 && e.marks.len() == 0 && e.place == base.place && e.w == base.w && e.h == base.h && e.dial[BLUR] == 0 && e.dial[SHARPEN] == 0 && !e.toned()
 }
 
 /// How far a blur of `amount` reaches, in the page's pixels.

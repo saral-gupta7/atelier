@@ -1,0 +1,576 @@
+/// Reading files, away from the keys. A `Job` says what is wanted, `work` does it on any thread, and
+/// the session puts what comes back where it goes.
+namespace nz
+
+@derive(Copy, Eq)
+pub enum JobKind { Pic, Full, Thumb, Scan, Cover }
+
+pub struct Job {
+    pub kind: JobKind
+    /// Whose it is.
+    pub path: str
+    /// The file to read.
+    pub source: str
+    /// The room there is for it, in pixels.
+    w: u64 = 0
+    h: u64 = 0
+    /// Or how large, to the file's own size.
+    k: f64 = 0.0
+}
+
+/// A folder with pictures in it.
+pub struct Folder { pub path: str, pub count: u64 = 0 }
+
+/// What a folder looks like in a list.
+struct Cover { path: str, img: Option<image.Image> = .None, count: u64 = 0, here: bool = false }
+
+pub struct Done {
+    pub kind: JobKind
+    pub path: str
+    source: str = ""
+    pic: Option<Pic> = .None
+    img: Option<image.Image> = .None
+    way: u64 = 1
+    bytes: u64 = 0
+    modified: i64 = 0
+    why: str = ""
+    w: u64 = 0
+    folders: Vec<Folder> = []
+    count: u64 = 0
+}
+
+const CAPS: image.Caps = image.Caps { max_pixels: 120_000_000, max_chunks: 65536 }
+
+/// Does one job. Never touches anything but files.
+pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
+    let d = Done { kind: j.kind, path: j.path.clone(), source: j.source.clone(), w: j.w }
+    if j.kind is .Scan {
+        d.folders = scan(j.source)
+        return d
+    }
+    if j.kind is .Cover {
+        let all = pictures_in(j.source)
+        d.count = all.len()
+        // One that can't be read doesn't leave the folder without a face.
+        for i in 0..std.num.min(all.len(), 3) {
+            let q = Job { kind: .Thumb, path: all[i].clone(), source: all[i].clone(), w: j.w, h: j.h }
+            let g = work(q)
+            if g.img is .Some(_) {
+                d.img = std.mem.replace(mut g.img, .None)
+                break
+            }
+        }
+        return d
+    }
+    let why = try {
+        let st = std.sys.Fs.stat(j.source)?
+        d.modified = st.modified.ns
+        let bytes = std.sys.Fs.read(j.source)?
+        d.bytes = bytes.len()
+        d.way = exif_of(bytes).way
+        let (img, fw, fh) = read(bytes, j, d.way)?
+        if j.kind is .Thumb { d.img = .Some(upright(Pic.part(move img, fw, fh), d.way, j.w, j.h)) } else { d.pic = .Some(Pic.part(move img, fw, fh)) }
+        ""
+    } catch {
+        std.sys.IoError { .. } => "There is no file here that can be read"
+        image.Error.PixelLimit { w, h } => "$w × $h is larger than noz can open"
+        image.Error.Unsupported => "This kind of picture isn’t one noz can read"
+        image.Error.Malformed => "The file is damaged, or isn’t a picture"
+    }
+    d.why = why
+    d
+}
+
+/// Decodes no more of a file than the job needs, and says how large the whole of it is.
+fn read(bytes: [u8], j: Job, way: u64) -> (image.Image, u32, u32) needs { std.tasks.Tasks } fails { image.Error } {
+    let head = image.probe(bytes, CAPS)
+    let k = 1.0
+    let fw: u32 = 0
+    let fh: u32 = 0
+    let jpeg = bytes.len() > 2 && bytes[0] == 0xff && bytes[1] == 0xd8
+    if head is .Some(p) {
+        fw = p.w
+        fh = p.h
+        k = need_scale(p.w.to_f64(), p.h.to_f64(), j, way)
+    }
+    let cut: u32 = 1
+    if jpeg && fw > 0 {
+        if k <= 0.125 { cut = 8 } else if k <= 0.25 { cut = 4 } else if k <= 0.5 && fw.to_u64() * fh.to_u64() > 9_000_000 { cut = 2 }
+    }
+    let img = if cut > 1 { image.jpeg_decode(bytes, CAPS, cut)? } else { image.decode(bytes, CAPS)? }
+    if fw == 0 {
+        fw = img.w
+        fh = img.h
+        k = need_scale(fw.to_f64(), fh.to_f64(), j, way)
+    }
+    if j.kind is .Thumb || k >= 0.96 { return (move img, fw, fh) }
+    // No larger than it will be shown.
+    let w = std.num.max((fw.to_f64() * k).ceil().to_u64(), 1)
+    let h = std.num.max((fh.to_f64() * k).ceil().to_u64(), 1)
+    if w + w / 25 >= img.w.to_u64() { return (move img, fw, fh) }
+    let small = fold(img, 0.0, 0.0, img.w.to_f64(), img.h.to_f64(), w, h, is_solid(img))
+    (move small, fw, fh)
+}
+
+/// How large the job wants a file, to its own size.
+fn need_scale(w: f64, h: f64, j: Job, way: u64) -> f64 {
+    if j.kind is .Full { return 1.0 }
+    if j.k > 0.0 { return std.f64.min(j.k, 1.0) }
+    let (pw, ph) = if way >= 5 { (h, w) } else { (w, h) }
+    let a = j.w.to_f64() / pw
+    let b = j.h.to_f64() / ph
+    std.f64.min(if j.kind is .Thumb { std.f64.max(a, b) } else { std.f64.min(a, b) }, 1.0)
+}
+
+/// A small copy the right way up that covers `w` by `h`.
+fn upright(p: Pic, way: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    let e = Edit.fresh(p.fw, p.fh)
+    stand_up(mut e, way)
+    cover(p, e, w, h)
+}
+
+/// The picture with `e` done to its place, just large enough to cover `w` by `h`.
+fn cover(p: Pic, e: Edit, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    let k = std.f64.min(std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h), 1.0)
+    // What a tile doesn't show isn't kept.
+    let ow = std.num.min(std.num.max((e.w * k).round().to_u64(), 1), std.num.max(w, 1))
+    let oh = std.num.min(std.num.max((e.h * k).round().to_u64(), 1), std.num.max(h, 1))
+    let view = Affine { a: k, d: k, e: (ow.to_f64() - e.w * k) * 0.5, f: (oh.to_f64() - e.h * k) * 0.5 }
+    lay_down(p, e, view, ow, oh)
+}
+
+/// Folders with pictures in them, no more than three down from `root`.
+fn scan(root: str) -> Vec<Folder> needs { std.sys.Fs } {
+    let out: Vec<Folder> = []
+    let todo: Vec<(str, u64)> = [(root.clone(), 0)]
+    let looked: u64 = 0
+    while todo.try_pop() is .Some((dir, deep)) {
+        looked += 1
+        if looked > 3000 || out.len() > 600 { break }
+        let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
+        let n: u64 = 0
+        for e in found {
+            if e.name.starts_with(".") { continue }
+            if e.kind is .Dir {
+                let skip = e.name == "Library" || e.name == "node_modules" || e.name == "target" || e.name.contains(".photoslibrary") || e.name.ends_with(".app") || e.name.ends_with(".bundle")
+                if deep < 3 && !skip { todo.push((std.path.join(dir, e.name), deep + 1)) }
+            } else if is_picture(e.name) { n += 1 }
+        }
+        if n > 0 { out.push(Folder { path: dir.clone(), count: n }) }
+    }
+    out.sort_by { a, b => natural(a.path, b.path) }
+    out
+}
+
+// ---------------------------------------------------------------- what the session wants, and gets
+
+/// The next thing worth reading, or nothing. Whoever takes it brings what it gave to `arrive`.
+pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
+    if s.to_scan.try_pop() is .Some(root) { return .Some(Job { kind: .Scan, path: root.clone(), source: root }) }
+    if s.docs.len() == 0 && !(s.mode is .Find && s.list is .Folders) { return .None }
+    let sheet = s.docs.len() > 0 && s.sheeted()
+    let whole_sheet = sheet && !s.panes[s.focus].pick
+    // The pictures on the screen first.
+    if !whole_sheet && s.docs.len() > 0 {
+        for p in s.places() {
+            if !s.panes[p.pane].pick {
+                let c = s.canvas(p.at)
+                if s.want_pic(s.panes[p.pane].doc, .Some(p.pane), (c.w * s.room.px).ceil().to_u64(), (c.h * s.room.py).ceil().to_u64()) is .Some(j) { return .Some(move j) }
+            }
+        }
+    }
+    if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, .None, (at.w * s.room.px).ceil().to_u64(), (at.h * s.room.py).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+    // Small ones, those in view before those to come.
+    if sheet && !s.compact {
+        let ts = s.tiles()
+        for t in ts { if s.want_thumb(t.doc, (t.at.w * s.room.px).round().to_u64(), (t.at.h * s.room.py).round().to_u64()) is .Some(j) { return .Some(move j) } }
+        if ts.len() > 0 {
+            let all = s.shelf()
+            let last = ts[ts.len() - 1].doc
+            let at = all.find_index { d => d == last } ?? 0
+            for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
+                if s.want_thumb(all[i], (ts[0].at.w * s.room.px).round().to_u64(), (ts[0].at.h * s.room.py).round().to_u64()) is .Some(j) { return .Some(move j) }
+            }
+        }
+    }
+    if s.mode is .Find && s.list is .Pictures {
+        if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, (320.0 * s.room.fine).to_u64(), (320.0 * s.room.fine).to_u64()) is .Some(j) { return .Some(move j) } }
+        return .None
+    }
+    if s.mode is .Find && s.list is .Folders && s.windowed {
+        let at = s.item ?? 0
+        let from = if at > 8 { at - 8 } else { 0 }
+        for i in from..std.num.min(from + 18, s.items.len()) { if s.want_cover(s.items[i].value) is .Some(j) { return .Some(move j) } }
+        return .None
+    }
+    // Then the ones a key away, one at a time.
+    if !sheet && s.at_ease && s.panes.len() > 0 {
+        let (w, h) = s.focus_px()
+        let me = s.here()
+        if me + 1 < s.docs.len() { if s.want_pic(me + 1, .None, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+        if me > 0 { if s.want_pic(me - 1, .None, w.ceil().to_u64(), h.ceil().to_u64()) is .Some(j) { return .Some(move j) } }
+    }
+    .None
+}
+
+/// The small picture a folder goes by, once it has been read.
+pub fn Session.cover_at(s: Session, path: str) -> Option<u64> {
+    for i in 0..s.covers.len() { if s.covers[i].path == path && (s.covers[i].img is .Some(_)) { return .Some(i) } }
+    .None
+}
+
+pub fn Session.cover_pic(s: Session, i: u64) -> image.Image { if s.covers[i].img is .Some(q) { q.clone() } else { blank(1, 1) } }
+
+/// How many pictures a folder has, when that is known.
+pub fn Session.cover_count(s: Session, path: str) -> u64 {
+    for c in s.covers { if c.path == path { return c.count } }
+    0
+}
+
+fn Session.want_cover(mut s: Session, path: str) -> Option<Job> {
+    for c in s.covers { if c.path == path { return .None } }
+    if s.covers.len() >= 120 { let _ = s.covers.try_remove(0) }
+    s.covers.push(Cover { path: path.clone() })
+    let n = (36.0 * s.room.fine).ceil().to_u64()
+    .Some(Job { kind: .Cover, path: path.clone(), source: path.clone(), w: n, h: n })
+}
+
+fn Session.job(s: Session, doc: u64, kind: JobKind, w: u64, h: u64, k: f64) -> Job {
+    Job { kind, path: s.docs[doc].path.clone(), source: s.docs[doc].source.clone(), w, h, k }
+}
+
+/// Asks for a picture that isn't here, or isn't sharp enough where it is shown.
+fn Session.want_pic(mut s: Session, doc: u64, pane: Option<u64>, w: u64, h: u64) -> Option<Job> {
+    if doc >= s.docs.len() || w == 0 || h == 0 { return .None }
+    if s.docs[doc].asked || s.docs[doc].made { return .None }
+    let ask: Option<(JobKind, f64)> = .None
+    if s.docs[doc].pic is .Some(p) {
+        if p.whole() { return .None }
+        let .Some(q) = pane else { return .None }
+        let have = p.levels[0].w.to_f64() / p.fw.to_f64()
+        let e = s.docs[doc].edit
+        let zoom = s.panes[q].zoom
+        let k = (if zoom > 0.0 { zoom } else { fit_zoom(e, w.to_f64(), h.to_f64(), s.room.fine) }) * e.place.scale()
+        if have >= std.f64.min(k, 1.0) * 0.985 { return .None }
+        ask = .Some(if zoom > 0.0 { (.Full, 1.0) } else { (.Pic, k) })
+    } else if !s.docs[doc].tried { ask = .Some((.Pic, 0.0)) }
+    let .Some((kind, k)) = ask else { return .None }
+    s.docs[doc].asked = true
+    s.clock += 1
+    s.docs[doc].used = s.clock
+    .Some(s.job(doc, kind, w, h, k))
+}
+
+fn Session.want_thumb(mut s: Session, doc: u64, w: u64, h: u64) -> Option<Job> needs { std.tasks.Tasks } {
+    if doc >= s.docs.len() || w == 0 || h == 0 { return .None }
+    s.clock += 1
+    s.docs[doc].thumb_used = s.clock
+    let old = s.docs[doc].thumb is .None || s.docs[doc].thumb_rev != s.docs[doc].rev || s.docs[doc].thumb_w < w
+    if !old || s.docs[doc].asked_thumb { return .None }
+    // A picture that is here, or that has been changed, makes its own.
+    if s.docs[doc].pic is .Some(p) {
+        let e = s.docs[doc].edit
+        let k = std.f64.min(std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h), 1.0)
+        let ow = std.num.min(std.num.max((e.w * k).round().to_u64(), 1), w)
+        let oh = std.num.min(std.num.max((e.h * k).round().to_u64(), 1), h)
+        let view = Affine { a: k, d: k, e: (ow.to_f64() - e.w * k) * 0.5, f: (oh.to_f64() - e.h * k) * 0.5 }
+        let small = draw(p, e, view, ow, oh, s.font)
+        s.docs[doc].thumb = .Some(move small)
+        s.docs[doc].thumb_rev = s.docs[doc].rev
+        s.docs[doc].thumb_w = w
+        s.rev += 1
+        return .None
+    }
+    if s.docs[doc].thumb is .Some(_) && s.docs[doc].thumb_w >= w { return .None }
+    if !s.docs[doc].why.is_empty() { return .None }
+    s.docs[doc].asked_thumb = true
+    .Some(s.job(doc, .Thumb, w, h, 0.0))
+}
+
+/// Puts what a job gave where it goes.
+pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs } {
+    if d.kind is .Scan {
+        for f in d.folders {
+            let known = false
+            for g in s.folders { if g.path == f.path { known = true } }
+            if !known { s.folders.push(Folder { path: f.path.clone(), count: f.count }) }
+        }
+        s.scans -= std.num.min(s.scans, 1)
+        if s.mode is .Find && s.list is .Folders { s.list_again() }
+        s.rev += 1
+        return
+    }
+    if d.kind is .Cover {
+        for i in 0..s.covers.len() {
+            if s.covers[i].path == d.path {
+                s.covers[i].img = std.mem.replace(mut d.img, .None)
+                s.covers[i].count = d.count
+            }
+        }
+        s.rev += 1
+        return
+    }
+    let at: Option<u64> = .None
+    for i in 0..s.docs.len() { if s.docs[i].path == d.path { at = .Some(i) } }
+    let .Some(i) = at else { return }
+    if d.kind is .Thumb { s.docs[i].asked_thumb = false } else { s.docs[i].asked = false }
+    // It was written over, or put back, while this was being read.
+    if d.source != s.docs[i].source { return }
+    s.rev += 1
+    s.docs[i].why = d.why.clone()
+    if s.docs[i].source == s.docs[i].path {
+        s.docs[i].bytes = d.bytes
+        s.docs[i].modified = d.modified
+    }
+    if d.kind is .Thumb {
+        s.docs[i].thumb = std.mem.replace(mut d.img, .None)
+        s.docs[i].thumb_rev = s.docs[i].rev
+        s.docs[i].thumb_w = d.w
+        s.trim()
+        return
+    }
+    s.docs[i].tried = true
+    let got: Option<Pic> = std.mem.replace(mut d.pic, .None)
+    let .Some(p) = move got else { return }
+    let e = Edit.fresh(p.fw, p.fh)
+    stand_up(mut e, d.way)
+    if !s.docs[i].known() || s.docs[i].undo.len() == 0 && s.docs[i].redo.len() == 0 { s.docs[i].edit = e.clone() }
+    s.docs[i].base = move e
+    if d.kind is .Full {
+        // The copy the size of the screen stays, for when nobody looks as closely.
+        let old: Option<Pic> = std.mem.replace(mut s.docs[i].pic, .None)
+        if move old is .Some(o) { if !o.whole() { for l in move o.levels { p.levels.push(move l) } } }
+    }
+    s.docs[i].pic = .Some(move p)
+    s.trim()
+}
+
+/// Reads one picture here and now, for something that can't wait.
+fn Session.fetch(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.clock += 1
+    s.docs[doc].used = s.clock
+    if s.docs[doc].pic is .Some(_) || s.docs[doc].tried || s.docs[doc].made { return }
+    let (w, h) = s.focus_px()
+    let j = s.job(doc, .Pic, std.num.max(w.ceil().to_u64(), 64), std.num.max(h.ceil().to_u64(), 64), 0.0)
+    s.arrive(work(j))
+}
+
+/// Has every pixel of a picture at hand.
+fn Session.fetch_all(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs[doc].pic is .Some(p) { if p.whole() { return } }
+    if s.docs[doc].made { return }
+    // It stays whole until whoever asked is done with it.
+    s.needed = .Some(doc)
+    let j = s.job(doc, .Full, 0, 0, 1.0)
+    s.arrive(work(j))
+}
+
+/// Everything there is to read, now. For a picture of the screen, and for tests.
+pub fn Session.work_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    for _ in 0..400u64 {
+        let j = s.wants()
+        if j is .Some(q) { s.arrive(work(q)) } else { return }
+    }
+}
+
+/// Lets go of what nobody is looking at.
+fn Session.trim(mut s: Session) {
+    let shown: Vec<u64> = []
+    for p in s.panes { if p.open && !p.pick { shown.push(p.doc) } }
+    if s.preview() is .Some(_) { shown.push(s.sheet_at) }
+    let spare: Vec<u64> = []
+    let small: u64 = 0
+    for i in 0..s.docs.len() {
+        if s.docs[i].pic is .Some(_) { if !shown.contains(i) && !s.docs[i].made { spare.push(i) } }
+        if s.docs[i].thumb is .Some(t) { small += t.pixels.len() }
+        let near = if s.needed is .Some(q) { q == i } else { false }
+        for p in s.panes { if p.open && p.doc == i && p.zoom > 0.0 { near = true } }
+        if !near { s.docs[i].blur_out() }
+    }
+    while spare.len() > 3 {
+        let o: u64 = 0
+        for k in 1..spare.len() { if s.docs[spare[k]].used < s.docs[spare[o]].used { o = k } }
+        s.docs[spare[o]].pic = .None
+        s.docs[spare[o]].tried = false
+        let _ = spare.try_remove(o)
+    }
+    let limit: u64 = 40_000_000
+    while small > limit {
+        let o: Option<u64> = .None
+        for i in 0..s.docs.len() { if s.docs[i].thumb is .Some(_) { if o is .Some(q) { if s.docs[i].thumb_used < s.docs[q].thumb_used { o = .Some(i) } } else { o = .Some(i) } } }
+        let .Some(q) = o else { return }
+        // Those in view were all wanted just now.
+        if s.docs[q].thumb_used + 60 > s.clock { return }
+        if s.docs[q].thumb is .Some(t) { small -= t.pixels.len() }
+        s.docs[q].thumb = .None
+        s.docs[q].thumb_w = 0
+    }
+}
+
+/// Goes back to the copy the size of the screen when there is one.
+fn Doc.blur_out(mut d: Doc) {
+    let drop = if d.pic is .Some(p) { p.whole() && p.levels.len() > 1 && p.fw.to_u64() * p.fh.to_u64() > 3_000_000 } else { false }
+    if !drop { return }
+    let old: Option<Pic> = std.mem.replace(mut d.pic, .None)
+    if move old is .Some(p) {
+        let q = p
+        let _ = q.levels.try_remove(0)
+        // Halves of the whole are of no use without it.
+        d.pic = .Some(move q)
+    }
+}
+
+// ---------------------------------------------------------------- keeping up with the disk
+
+struct Watch { path: str, modified: i64 }
+
+fn Session.watch(mut s: Session, dir: str) needs { std.sys.Fs } {
+    for w in s.watched { if same_file(w.path, dir) { return } }
+    s.watched.push(Watch { path: dir.clone(), modified: stamp_of(dir) })
+}
+
+fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
+    let st = (try std.sys.Fs.stat(if path.is_empty() { "." } else { path })).ok()
+    if st is .Some(x) { x.modified.ns } else { 0 }
+}
+
+/// Looks whether anything changed on the disk: files that came, went, or were written by somebody else.
+pub fn Session.tend(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    for i in 0..s.watched.len() {
+        let now = stamp_of(s.watched[i].path)
+        if now != s.watched[i].modified {
+            s.watched[i].modified = now
+            let dir = s.watched[i].path.clone()
+            s.recount(dir)
+        }
+    }
+    let look: Vec<u64> = []
+    for p in s.panes { if p.open && !p.pick && p.doc < s.docs.len() { look.push(p.doc) } }
+    if s.sheeted() { for t in s.tiles() { if !look.contains(t.doc) { look.push(t.doc) } } }
+    for i in look { s.refresh(i) }
+}
+
+/// Reads a file again when it isn't what it was.
+fn Session.refresh(mut s: Session, i: u64) needs { std.sys.Fs } {
+    if s.docs[i].made || s.docs[i].asked || s.docs[i].asked_thumb || s.docs[i].modified == 0 || s.docs[i].source != s.docs[i].path { return }
+    let now = stamp_of(s.docs[i].path)
+    if now == 0 || now == s.docs[i].modified || s.docs[i].changed() { return }
+    let r = s.docs[i].rev + 1
+    let picked = s.docs[i].picked
+    s.docs[i] = Doc { rev: r, saved: r, picked, ..Doc.at(s.docs[i].path) }
+    s.rev += 1
+}
+
+/// Takes in what is in a folder now, and lets go of what isn't.
+fn Session.recount(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let names = pictures_in(dir)
+    let order: Vec<Option<u64>> = []
+    let fresh: Vec<str> = []
+    let used: Vec<bool> = Vec.filled(s.docs.len(), false)
+    let placed = false
+    let gone = false
+    for i in 0..s.docs.len() {
+        let mine = same_file(std.path.parent(s.docs[i].path) ?? "", dir)
+        if !mine { order.push(.Some(i)); used[i] = true } else if !placed {
+            // The whole folder goes where its first picture was.
+            placed = true
+            for n in names {
+                let had: Option<u64> = .None
+                for k in 0..s.docs.len() { if same_file(s.docs[k].path, n) { had = .Some(k) } }
+                if had is .Some(k) { if !used[k] { used[k] = true; order.push(.Some(k)) } } else {
+                    order.push(.None)
+                    fresh.push(n.clone())
+                }
+            }
+        }
+    }
+    if !placed { for n in names { order.push(.None); fresh.push(n.clone()) } }
+    for i in 0..s.docs.len() {
+        // Work that isn't saved outlives its file.
+        if !used[i] { if s.docs[i].changed() { order.push(.Some(i)) } else { gone = true } }
+    }
+    if !gone && fresh.len() == 0 { return }
+    s.rearrange(order, fresh)
+}
+
+/// Puts the pictures in another order. `.None` takes the next of `fresh`.
+fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+    let old: Vec<Option<Doc>> = []
+    let all: Vec<Doc> = std.mem.take(mut s.docs)
+    for d in move all { old.push(.Some(move d)) }
+    let new_at: Vec<Option<u64>> = Vec.filled(old.len(), .None)
+    let next: u64 = 0
+    for o in order {
+        if o is .Some(i) {
+            new_at[i] = .Some(s.docs.len())
+            let d: Option<Doc> = std.mem.replace(mut old[i], .None)
+            if move d is .Some(q) { s.docs.push(move q) }
+        } else {
+            s.docs.push(Doc.at(fresh[next]))
+            next += 1
+        }
+    }
+    let n = s.docs.len()
+    let to = fn_place(new_at, n, s.sheet_at)
+    s.sheet_at = to
+    for p in 0..s.panes.len() {
+        let was = s.panes[p].doc
+        let lost = was < new_at.len() && new_at[was] is .None
+        s.panes[p].doc = fn_place(new_at, n, was)
+        if lost {
+            s.panes[p].zoom = 0.0
+            if p == s.focus && !(s.mode is .Sheet | .Find | .Help) && !s.sheeted() {
+                s.mode = .Normal
+                s.draft = .None
+                s.held = false
+            }
+        }
+    }
+    s.shelf_old = true
+    s.sheet_keep()
+    if s.mode is .Find { s.list_again() }
+    if s.docs.len() > 0 && s.direct { s.fetch(s.here()) }
+    s.rev += 1
+}
+
+/// Where a picture is now; the one that took its place when it is gone.
+fn fn_place(new_at: Vec<Option<u64>>, n: u64, was: u64) -> u64 {
+    let i = was
+    while i < new_at.len() {
+        if new_at[i] is .Some(k) { return k }
+        i += 1
+    }
+    if n > 0 { n - 1 } else { 0 }
+}
+
+// ---------------------------------------------------------------- hands
+
+/// Reads for as long as there is something to read. Runs on a thread of its own.
+pub fn hand(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { std.sys.Fs, std.tasks.Tasks } {
+    loop {
+        let got = (try jobs.recv()).ok()
+        let .Some(j) = move got else { return }
+        let _ = done.try_send(work(j))
+        // Room for whole pictures goes back to the system.
+        let _ = std.mem.trim_heap()
+    }
+}
+
+/// Gives out what there is to read and takes in what has been read. Says how much is still out.
+pub fn Session.hands(mut s: Session, jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, out: u64) -> u64 needs { std.sys.Fs, std.tasks.Tasks } {
+    let n = out
+    loop {
+        let r = done.try_recv().ok()
+        let .Some(d) = move r else { break }
+        n -= 1
+        s.arrive(move d)
+    }
+    while n < 3 {
+        s.at_ease = n == 0
+        let j = s.wants()
+        let .Some(q) = move j else { break }
+        if jobs.try_send(move q) is .Err(_) { break }
+        n += 1
+    }
+    n
+}
