@@ -34,7 +34,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: dist-mac, path: dist/* }
 
+  # Linux isn't released for now: build it by hand from the Actions page.
   linux:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -51,14 +53,14 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, linux]
+    needs: mac
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { pattern: dist-*, path: dist, merge-multiple: true }
+        with: { name: dist-mac, path: dist }
       - run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - run: gh release create "$GITHUB_REF_NAME" dist/* --title "noz ${GITHUB_REF_NAME#v}" --generate-notes
         env:

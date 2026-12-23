@@ -2,14 +2,14 @@
 
 # noz
 
-A small, quick picture viewer and editor for macOS and Linux, with Vim's keys for those who like them and buttons for those who don't. Written entirely in [Blood](https://github.com/anomalyco/blood).
+A small, quick picture viewer and editor for macOS, with Vim's keys for those who like them and buttons for those who don't. Written entirely in [Blood](https://github.com/anomalyco/blood).
 
 ![Three prints side by side](assets/window.webp)
 
 ## Install
 
 - **Mac**, Apple silicon, macOS 15: [noz.dmg](https://noz.srlgpta.xyz/noz.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
-- **Linux**, x64 and arm64: unpack `noz-linux-<arch>.tar.gz` from [Releases](https://github.com/saral-gupta7/noz/releases) and start `bin/noz`. It needs a Vulkan driver.
+- **Linux** isn't part of this release yet. `scripts/linux.sh` builds it from source, and needs a Vulkan driver to run.
 
 ## Looking, and editing
 
@@ -56,7 +56,7 @@ blood test
 blood build nozapp.main -o noz
 ```
 
-`scripts/mac.sh` and `scripts/linux.sh` make what is under Releases. On Linux the app has to be built inside Blood's own repository for now; `scripts/linux.sh` does that and says why.
+`scripts/mac.sh` makes what is under Releases. On Linux the app has to be built inside Blood's own repository for now; `scripts/linux.sh` does that and says why.
 
 - `core/` is everything that isn't a window: pictures, edits, marks, splits and the keys
 - `app/` draws it

@@ -77,13 +77,11 @@ nav .pill { background: var(--ink); color: #fff; margin-left: 6px }
 
 /* Getting it */
 .ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px }
-.get { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 50px; padding: 0 24px 0 20px; border-radius: 99px; background: #efefec; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background .16s, scale .16s var(--out) }
-:root:not([data-os=linux]) .get[data-for=mac], [data-os=linux] .get[data-for=linux] { background: var(--ink); color: #fff; order: -1 }
-:root:not([data-os=linux]) .fine [data-for=linux], [data-os=linux] .fine [data-for=mac] { display: none }
+.get { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 50px; padding: 0 24px 0 20px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background .16s, scale .16s var(--out) }
 .fine { margin-top: 14px; font-size: 14px; line-height: 1.4 }
 .ways svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
 .arrow { transition: translate .3s var(--out) }
-@media (hover: hover) { .get:hover { background: #e5e5e1 } :root:not([data-os=linux]) .get[data-for=mac]:hover, [data-os=linux] .get[data-for=linux]:hover { background: #303234; color: #fff } .get:hover .arrow { translate: 0 2px } }
+@media (hover: hover) { .get:hover { background: #303234; color: #fff } .get:hover .arrow { translate: 0 2px } }
 
 section:not(.shot) { padding: 0 var(--edge); margin-top: clamp(130px, 19vh, 220px); scroll-margin-top: 90px }
 .js .rise { opacity: 0; translate: 0 26px; transition: opacity .6s, translate .9s var(--out) }
@@ -133,11 +131,17 @@ section:not(.shot) { padding: 0 var(--edge); margin-top: clamp(130px, 19vh, 220p
 .caps kbd { height: 28px; min-width: 28px; border-radius: 99px; font-size: 14px }
 .caps button:active, .caps .hit { scale: .94; background: var(--ink); color: #fff }
 
-/* Themes */
-.fan { position: relative; height: var(--h, 600px); margin-top: 56px; overflow: clip; border-radius: 20px; touch-action: pan-y }
+/* Themes: the room takes the colours of the one that is open. */
+section.themes { --ground: #0d0f11; background: var(--ground); padding-block: clamp(72px, 10vh, 120px); transition: background-color .7s var(--out) }
+.themes h2 { max-width: 24em }
+.themes h2, .which b { color: var(--ink); transition: color .5s }
+.themes h2 span, .which span { color: var(--soft); transition: color .5s }
+.fan { position: relative; height: var(--h, 600px); margin-top: 44px; overflow: clip; border-radius: 20px; touch-action: pan-y }
 .fan button { position: absolute; left: 0; top: 0; height: 100%; width: var(--w); overflow: hidden; transition: transform .7s var(--out); outline-offset: -5px }
-.fan img { height: 100%; width: 100%; object-fit: cover; object-position: left; transition: transform .7s var(--out) }
-.which { margin-top: 18px; font-size: clamp(22px, 2vw, 30px); font-weight: 500; letter-spacing: -.035em; color: var(--ink) }
+.fan img { height: 100%; width: 100%; object-fit: cover; transition: transform .7s var(--out) }
+.which { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 24px; font-size: clamp(22px, 2vw, 30px); letter-spacing: -.035em }
+.which b { font-weight: 500 } .which span { font-size: 16px; letter-spacing: -.011em }
+.which.new > * { animation: come .45s var(--out) both } .which.new span { animation-delay: .05s }
 
 /* Keys, questions */
 .keys h2 { max-width: 17em } .keys h2 kbd { font-size: .62em; vertical-align: .12em }

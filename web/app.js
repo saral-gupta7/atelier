@@ -72,7 +72,7 @@ function lay() {
   names.style.cssText = `left:${(W - v) / 2}px;top:${cy + seat.vh / 2 + 14}px;width:${v}px`
 }
 
-const CAPS = [[.72, "Tab", "See the whole folder at once"], [1.55, "+", "Go right up to one"], [2.35], [3.2, "c", "Crop by the corners"], [4.38, "t", "Try on a filter"], [5.55, "⌘D", "Put pictures side by side"]]
+const CAPS = [[.72, "Space", "See the whole folder at once"], [1.55, "+", "Go right up to one"], [2.35], [3.2, "c", "Crop by the corners"], [4.38, "t", "Try on a filter"], [5.55, "⌘D", "Put pictures side by side"]]
 let capped = -1
 const show = (el, on) => { const v = on ? "visible" : "hidden"; if (el.seen !== v) el.style.visibility = el.seen = v }
 
@@ -218,14 +218,16 @@ new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown.src) change()
 addEventListener("keydown", e => { if (!trying || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (press(e.key)) e.preventDefault() })
 pose("2 / 6")
 
-/* Themes: fifteen strips, and the one you are on opens. Only transforms move. */
+/* Themes: a row of strips, and the one you are on opens and colours the room. */
 const fan = $(".fan"), strips = $$("button", fan)
 let open = -1
 function spread(i) {
   open = i; const w = fan.clientWidth, h = Math.min(620, Math.max(300, w * .5)), wide = Math.min(h * 1350 / 960, w * .62), slim = (w - wide) / (strips.length - 1)
   fan.style.setProperty("--h", h + "px"); fan.style.setProperty("--w", wide + 1 + "px")
   strips.forEach((b, k) => { b.style.transform = `translateX(${k * slim + (k > i ? wide - slim : 0)}px)`; b.firstChild.style.transform = `translateX(${k === i ? 0 : -(wide - slim) * .3}px)`; b.ariaPressed = k === i })
-  $(".which").textContent = THEMES[i]
+  const [name, of, ground, ink, soft] = THEMES[i], room = $(".themes"), which = $(".which")
+  room.style.setProperty("--ground", ground); room.style.setProperty("--ink", ink); room.style.setProperty("--soft", soft)
+  if (which.now !== i) { which.now = i; $("b", which).textContent = name; $("span", which).textContent = of || "The one noz comes with"; which.classList.remove("new"); void which.offsetWidth; which.classList.add("new") }
 }
 strips.forEach((b, i) => { b.addEventListener("focus", () => spread(i)); b.addEventListener("click", () => spread(i)) })
 fan.addEventListener("pointermove", e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".fan button"); if (b && strips.indexOf(b) !== open) spread(strips.indexOf(b)) })
@@ -265,8 +267,6 @@ const near = ev => { const T = tile.getBoundingClientRect(); over = ev.clientX >
 foot.addEventListener("pointermove", near, { passive: true })
 
 /* Small things. */
-const os = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? "linux" : "mac"
-root.dataset.os = os
 const arrive = new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) { x.target.classList.add("in"); arrive.unobserve(x.target) } }), { rootMargin: "0px 0px -12% 0px" })
 $$(".films h2, .show, .desk, .themes h2, .fan, .keys h2, .cols, .ask h2, .ask > div").forEach(x => { x.classList.add("rise"); arrive.observe(x) })
 
