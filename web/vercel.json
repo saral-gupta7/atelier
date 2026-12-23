@@ -1,0 +1,16 @@
+{
+  "cleanUrls": true,
+  "redirects": [
+    { "source": "/nozoku.dmg", "destination": "https://github.com/saral-gupta7/noz/releases/latest/download/nozoku-macos-arm64.dmg", "permanent": false }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
+    { "source": "/(fonts|art|try|shots)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ]
+}

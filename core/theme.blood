@@ -1,0 +1,57 @@
+/// Colours, shared with Hush so that the two sit well beside each other.
+namespace nz
+
+pub struct Theme {
+    pub name: str
+    pub id: str
+    pub light: bool
+    pub ground: u32
+    pub panel: u32
+    pub strong: u32
+    pub text: u32
+    pub muted: u32
+    pub accent: u32
+    pub warm: u32
+}
+
+pub const THEMES: [Theme; 14] = [
+    Theme { name: "Nozoku", id: "nozoku", light: false, ground: 0x0f0f11, panel: 0x1a1a1e, strong: 0xf2f0ea, text: 0xc9c7c1, muted: 0x7d7b78, accent: 0xff7a59, warm: 0xf4c26b }
+    Theme { name: "Hush Dark", id: "hush-dark", light: false, ground: 0x111312, panel: 0x191c1a, strong: 0xeceeec, text: 0xd0d4d1, muted: 0x8f9791, accent: 0x8cc9a6, warm: 0xe6b566 }
+    Theme { name: "Vague", id: "vague", light: false, ground: 0x141415, panel: 0x1c1c1e, strong: 0xe4e4e4, text: 0xcdcdcd, muted: 0x878787, accent: 0x7e98e8, warm: 0xe8b589 }
+    Theme { name: "Tokyo Night", id: "tokyo-night", light: false, ground: 0x1a1b26, panel: 0x222436, strong: 0xdce4ff, text: 0xc0caf5, muted: 0x9aa5ce, accent: 0x7aa2f7, warm: 0xbb9af7 }
+    Theme { name: "Rosé Pine", id: "rose-pine", light: false, ground: 0x191724, panel: 0x1f1d2e, strong: 0xf2f0ff, text: 0xe0def4, muted: 0x908caa, accent: 0xebbcba, warm: 0x31748f }
+    Theme { name: "Gruvbox", id: "gruvbox-dark", light: false, ground: 0x282828, panel: 0x32302f, strong: 0xfbf1c7, text: 0xebdbb2, muted: 0xbdae93, accent: 0xfe8019, warm: 0xfb4934 }
+    Theme { name: "Catppuccin", id: "catppuccin", light: false, ground: 0x1e1e2e, panel: 0x282839, strong: 0xe6e9f8, text: 0xcdd6f4, muted: 0x9399b2, accent: 0xcba6f7, warm: 0xfab387 }
+    Theme { name: "Kanagawa", id: "kanagawa", light: false, ground: 0x1f1f28, panel: 0x2a2a37, strong: 0xeee8cc, text: 0xdcd7ba, muted: 0x938f80, accent: 0x7e9cd8, warm: 0xffa066 }
+    Theme { name: "Nord", id: "nord", light: false, ground: 0x2e3440, panel: 0x3b4252, strong: 0xeceff4, text: 0xd8dee9, muted: 0x98a3b8, accent: 0x88c0d0, warm: 0xebcb8b }
+    Theme { name: "Everforest", id: "everforest", light: false, ground: 0x2d353b, panel: 0x363f45, strong: 0xeae3cd, text: 0xd3c6aa, muted: 0x9da9a0, accent: 0xa7c080, warm: 0xe69875 }
+    Theme { name: "Paper", id: "paper", light: true, ground: 0xfaf8f4, panel: 0xf0ece4, strong: 0x1c1a17, text: 0x3f3b36, muted: 0x78726a, accent: 0xd4502c, warm: 0x9a6400 }
+    Theme { name: "Hush Light", id: "hush-light", light: true, ground: 0xfdfdfc, panel: 0xf1f3f1, strong: 0x171a18, text: 0x343a36, muted: 0x646c67, accent: 0x2a7a55, warm: 0xa35a00 }
+    Theme { name: "Rosé Pine Dawn", id: "rose-pine-dawn", light: true, ground: 0xfaf4ed, panel: 0xf2e9e1, strong: 0x3e3a59, text: 0x575279, muted: 0x797593, accent: 0xd7827e, warm: 0x286983 }
+    Theme { name: "Gruvbox Light", id: "gruvbox-light", light: true, ground: 0xfbf1c7, panel: 0xf2e5bc, strong: 0x282828, text: 0x3c3836, muted: 0x665c54, accent: 0xaf3a03, warm: 0x9d0006 }
+]
+
+/// The theme called `name`, by its name or id, however it is written.
+pub fn theme_at(name: str) -> Option<u64> {
+    let want = name.trim().lower()
+    if want.is_empty() { return .None }
+    for i in 0..THEMES.len() {
+        if THEMES[i].id == want || THEMES[i].name.lower() == want { return .Some(i) }
+    }
+    for i in 0..THEMES.len() { if THEMES[i].id.starts_with(want) { return .Some(i) } }
+    .None
+}
+
+/// `t` of the way from one colour to another.
+pub fn between(a: u32, b: u32, t: f64) -> u32 {
+    let r = part(a, b, t, 16)
+    let g = part(a, b, t, 8)
+    let l = part(a, b, t, 0)
+    (r << 16) | (g << 8) | l
+}
+
+priv fn part(a: u32, b: u32, t: f64, sh: u32) -> u32 {
+    let x = ((a >> sh) & 255).to_f64()
+    let y = ((b >> sh) & 255).to_f64()
+    (x + (y - x) * t + 0.5).to_u32()
+}

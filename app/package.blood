@@ -1,0 +1,13 @@
+/// `nozoku`: the same pictures and the same keys, in a window of their own.
+Package {
+    name: "nozoku"
+    entry: "nozoku.main"
+    deps: [
+        Dep { name: "nz" }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {}
+}

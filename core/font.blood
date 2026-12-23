@@ -1,0 +1,241 @@
+/// A small TrueType reader: letters to outlines, and outlines to straight lines.
+namespace nz
+
+pub struct Font {
+    data: Vec<u8>
+    cmap: u64 = 0
+    glyf: u64 = 0
+    loca: u64 = 0
+    hmtx: u64 = 0
+    wide: u64 = 1
+    count: u64 = 0
+    long: bool = false
+    em: f64 = 1000.0
+    pub rise: f64 = 0.75
+}
+
+/// A line from `a` to `b`; closed outlines are runs of these.
+@derive(Copy)
+pub struct Edge { pub a: P2, pub b: P2 }
+
+priv fn u16_at(d: [u8], at: u64) -> u64 {
+    if at + 1 >= d.len() { 0 } else { (d[at].to_u64() << 8) | d[at + 1].to_u64() }
+}
+
+priv fn u32_at(d: [u8], at: u64) -> u64 { (u16_at(d, at) << 16) | u16_at(d, at + 2) }
+
+priv fn i16_at(d: [u8], at: u64) -> f64 {
+    let v = u16_at(d, at).to_i64()
+    (if v >= 32768 { v - 65536 } else { v }).to_f64()
+}
+
+pub fn Font.geist() -> Font {
+    let data: Vec<u8> = std.enc.base64_decode_vec(GEIST, .Standard) ?? []
+    let f = Font { data: [] }
+    let n = u16_at(data, 4)
+    for i in 0..n {
+        let at = 12 + i * 16
+        let tag = u32_at(data, at)
+        let off = u32_at(data, at + 8)
+        if tag == 0x636d6170 { f.cmap = off }
+        if tag == 0x676c7966 { f.glyf = off }
+        if tag == 0x6c6f6361 { f.loca = off }
+        if tag == 0x686d7478 { f.hmtx = off }
+        if tag == 0x68656164 {
+            f.em = u16_at(data, off + 18).to_f64()
+            f.long = u16_at(data, off + 50) == 1
+        }
+        if tag == 0x68686561 { f.wide = u16_at(data, off + 34) }
+        if tag == 0x6d617870 { f.count = u16_at(data, off + 4) }
+    }
+    let subs = u16_at(data, f.cmap + 2)
+    let table: u64 = 0
+    for i in 0..subs {
+        let at = f.cmap + u32_at(data, f.cmap + 4 + i * 8 + 4)
+        if u16_at(data, at) == 4 { table = at }
+    }
+    f.cmap = table
+    f.data = move data
+    f
+}
+
+fn Font.glyph(f: Font, c: u32) -> u64 {
+    let d: [u8] = f.data
+    let code = c.to_u64()
+    if f.cmap == 0 || code > 0xffff { return 0 }
+    let twice = u16_at(d, f.cmap + 6)
+    let ends = f.cmap + 14
+    let starts = ends + twice + 2
+    let deltas = starts + twice
+    let ranges = deltas + twice
+    let i: u64 = 0
+    while i < twice {
+        if code <= u16_at(d, ends + i) {
+            let start = u16_at(d, starts + i)
+            if code < start { return 0 }
+            let r = u16_at(d, ranges + i)
+            let delta = u16_at(d, deltas + i)
+            if r == 0 { return (code + delta) & 0xffff }
+            let g = u16_at(d, ranges + i + r + (code - start) * 2)
+            return if g == 0 { 0 } else { (g + delta) & 0xffff }
+        }
+        i += 2
+    }
+    0
+}
+
+fn Font.step(f: Font, g: u64) -> f64 {
+    let i = if g >= f.wide { f.wide - 1 } else { g }
+    u16_at(f.data, f.hmtx + i * 4).to_f64() / f.em
+}
+
+/// How far a line of words runs, for letters one unit tall.
+pub fn Font.measure(f: Font, words: str) -> f64 {
+    let x = 0.0
+    for c in words.chars() { x += f.step(f.glyph(c)) }
+    x
+}
+
+priv fn bend(m: Affine, a: P2, c: P2, b: P2, mut out: Vec<Edge>) {
+    let last = m.at(a)
+    for i in 1..=8 {
+        let t = i.to_f64() / 8.0
+        let s = 1.0 - t
+        let p = m.at(p2(s * s * a.x + 2.0 * s * t * c.x + t * t * b.x, s * s * a.y + 2.0 * s * t * c.y + t * t * b.y))
+        out.push(Edge { a: last, b: p })
+        last = p
+    }
+}
+
+fn Font.outline(f: Font, g: u64, m: Affine, depth: u64, mut out: Vec<Edge>) {
+    let d: [u8] = f.data
+    if g >= f.count || depth > 4 { return }
+    let from = if f.long { u32_at(d, f.loca + g * 4) } else { u16_at(d, f.loca + g * 2) * 2 }
+    let to = if f.long { u32_at(d, f.loca + g * 4 + 4) } else { u16_at(d, f.loca + g * 2 + 2) * 2 }
+    if to <= from { return }
+    let at = f.glyf + from
+    let runs = u16_at(d, at)
+    if runs >= 32768 {
+        let q = at + 10
+        loop {
+            let flags = u16_at(d, q)
+            let part = u16_at(d, q + 2)
+            q += 4
+            let dx = 0.0
+            let dy = 0.0
+            if (flags & 1) != 0 {
+                dx = i16_at(d, q)
+                dy = i16_at(d, q + 2)
+                q += 4
+            } else {
+                dx = d[q].to_i8().to_i64().to_f64()
+                dy = d[q + 1].to_i8().to_i64().to_f64()
+                q += 2
+            }
+            let k = Affine { e: dx, f: dy }
+            if (flags & 8) != 0 {
+                k.a = i16_at(d, q) / 16384.0
+                k.d = k.a
+                q += 2
+            } else if (flags & 64) != 0 {
+                k.a = i16_at(d, q) / 16384.0
+                k.d = i16_at(d, q + 2) / 16384.0
+                q += 4
+            } else if (flags & 128) != 0 {
+                k.a = i16_at(d, q) / 16384.0
+                k.b = i16_at(d, q + 2) / 16384.0
+                k.c = i16_at(d, q + 4) / 16384.0
+                k.d = i16_at(d, q + 6) / 16384.0
+                q += 8
+            }
+            f.outline(part, k.then(m), depth + 1, mut out)
+            if (flags & 32) == 0 { break }
+        }
+        return
+    }
+    let total = u16_at(d, at + 10 + (runs - 1) * 2) + 1
+    let q = at + 10 + runs * 2
+    q += 2 + u16_at(d, q)
+    let flags: Vec<u8> = []
+    while flags.len() < total && q < d.len() {
+        let v = d[q]
+        q += 1
+        flags.push(v)
+        if (v & 8) != 0 {
+            let again = d[q].to_u64()
+            q += 1
+            for _ in 0..again { flags.push(v) }
+        }
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    let v = 0.0
+    for i in 0..total {
+        let w = flags[i]
+        if (w & 2) != 0 {
+            let n = d[q].to_f64()
+            q += 1
+            v += if (w & 16) != 0 { n } else { 0.0 - n }
+        } else if (w & 16) == 0 {
+            v += i16_at(d, q)
+            q += 2
+        }
+        xs.push(v)
+    }
+    v = 0.0
+    for i in 0..total {
+        let w = flags[i]
+        if (w & 4) != 0 {
+            let n = d[q].to_f64()
+            q += 1
+            v += if (w & 32) != 0 { n } else { 0.0 - n }
+        } else if (w & 32) == 0 {
+            v += i16_at(d, q)
+            q += 2
+        }
+        ys.push(v)
+    }
+    let first: u64 = 0
+    for r in 0..runs {
+        let end = u16_at(d, at + 10 + r * 2)
+        if end >= first && end < total {
+            let n = end - first + 1
+            let on0 = (flags[first] & 1) != 0
+            let p0 = p2(xs[first], ys[first])
+            let pl = p2(xs[end], ys[end])
+            let start = if on0 { p0 } else if (flags[end] & 1) != 0 { pl } else { p0.mid(pl) }
+            let pen = start
+            let held: Option<P2> = .None
+            for k in 0..n {
+                let i = first + k
+                let p = p2(xs[i], ys[i])
+                if (flags[i] & 1) != 0 {
+                    if held is .Some(c) { bend(m, pen, c, p, mut out) } else { out.push(Edge { a: m.at(pen), b: m.at(p) }) }
+                    pen = p
+                    held = .None
+                } else {
+                    if held is .Some(c) {
+                        let h = c.mid(p)
+                        bend(m, pen, c, h, mut out)
+                        pen = h
+                    }
+                    held = .Some(p)
+                }
+            }
+            if held is .Some(c) { bend(m, pen, c, start, mut out) } else { out.push(Edge { a: m.at(pen), b: m.at(start) }) }
+        }
+        first = end + 1
+    }
+}
+
+/// The outlines of a line of words. `m` takes letters one unit tall, sitting on `y = 0` and
+/// rising toward negative `y`, to where they go.
+pub fn Font.trace(f: Font, words: str, m: Affine, mut out: Vec<Edge>) {
+    let x = 0.0
+    let k = 1.0 / f.em
+    for c in words.chars() {
+        let g = f.glyph(c)
+        f.outline(g, Affine { a: k, d: 0.0 - k, e: x }.then(m), 0, mut out)
+        x += f.step(g)
+    }
+}

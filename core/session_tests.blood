@@ -1,0 +1,150 @@
+/// The Vim machine, driven the way a person would: with keys.
+namespace nz
+
+fn scene() -> Session needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.create_dir("/pics")?
+    for n in 1..4u64 {
+        let i = blank(40, 20)
+        for k in 0..800u64 {
+            i.pixels[k * 4] = (k % 40 * 6).to_u8()
+            i.pixels[k * 4 + 1] = (n * 60).to_u8()
+            i.pixels[k * 4 + 3] = 255
+        }
+        std.sys.Fs.write("/pics/p$n.png", image.png_encode(i)?)?
+    }
+    let s = Session {}
+    s.resize(Room { w: 100.0, h: 40.0 })
+    s.open(["/pics"])
+    s
+}
+
+fn Session.type(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    for i in 0..t.len() {
+        let k = t.byte(i).to_u32()
+        s.press(if k == '^' { key(ESC) } else if k == '~' { key(ENTER) } else { key(k) })
+    }
+}
+
+fn Session.edit(s: Session) -> Edit { s.docs[s.here()].edit.clone() }
+
+test "counts, dot, undo and redo" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        assert s.docs.len() == 3
+        s.type("3r")
+        assert s.edit().w == 20.0
+        s.type("5b.")
+        assert s.edit().blur == 10
+        s.type("u")
+        assert s.edit().blur == 0
+        s.press(Key { ch: 'r', ctrl: true })
+        assert s.edit().blur == 10
+        s.type("2G")
+        assert s.here() == 1
+        s.type("gg")
+        assert s.here() == 0
+    }
+}
+
+test "a recorded macro plays back, with a count" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("qa3bq")
+        assert s.edit().blur == 3
+        s.type("2@a")
+        assert s.edit().blur == 9
+        s.type("@@")
+        assert s.edit().blur == 12
+    }
+}
+
+test "a copy is saved under its own name and the original is never written" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        let first = std.sys.Fs.read("/pics/p1.png")?
+        s.type("i^:filter invert~:w~")
+        assert s.mode is .Save
+        assert s.line.text == "p1-noz.png"
+        s.type("~")
+        assert std.sys.Fs.exists("/pics/p1-noz.png")?
+        assert !s.docs[0].changed()
+        s.type(":w! p1.png~")
+        assert s.bad
+        assert std.sys.Fs.read("/pics/p1.png")? == first
+        s.type(":w p1-noz.png~")
+        assert s.bad
+        assert s.copy_name() == "p1-noz-2.png"
+    }
+}
+
+test "splits open, close, and quit only when nothing would be lost" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type(":vs~:sp~n")
+        assert s.open_panes() == 3
+        assert s.here() == 1
+        s.type(":q~:only~")
+        assert s.open_panes() == 1
+        s.type("r:q~")
+        assert !s.quit && s.bad
+        s.type(":q!~")
+        assert s.quit
+    }
+}
+
+test "arrows, words, an area and moving a mark" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("A LL ^")
+        assert s.edit().marks.len() == 1
+        s.type("ihi^")
+        assert s.edit().marks[1].words == "hi"
+        s.type("mx")
+        assert s.edit().marks.len() == 1
+        s.type("^v")
+        s.type("c")
+        assert s.edit().w < 40.0
+        s.type(":reset~")
+        assert s.edit().marks.len() == 0 && s.edit().w == 40.0
+        s.type(":crop 1:1~")
+        assert s.edit().w == 20.0 && s.edit().h == 20.0
+    }
+}
+
+test "search, find and tab completion" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("/p3~")
+        assert s.here() == 2
+        s.type(" p2~")
+        assert s.here() == 1
+        s.type(":filter se")
+        s.press(key(TAB))
+        assert s.line.text == "filter sepia"
+        s.type("~")
+        assert s.edit().wears(.Sepia)
+        s.type(":nonsense~")
+        assert s.bad
+    }
+}
+
+test "turning and flipping put every pixel where it should go" {
+    provide { std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let i = blank(3, 2)
+        for k in 0..6u64 {
+            i.pixels[k * 4] = (k * 40).to_u8()
+            i.pixels[k * 4 + 3] = 255
+        }
+        let p = Pic.of(i)
+        let e = Edit.fresh(3, 2)
+        e.turn(1)
+        let o = finish(p, e, Font.geist())
+        assert o.w == 2 && o.h == 3
+        // The bottom left corner comes to the top left.
+        assert o.pixels[0] == 120 && o.pixels[4] == 0
+        e.turn(0 - 1)
+        e.flip(false)
+        let f = finish(p, e, Font.geist())
+        assert f.pixels[0] == 80 && f.pixels[8] == 0
+    }
+}

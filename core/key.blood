@@ -1,0 +1,98 @@
+/// Keys, as the window hands them over.
+namespace nz
+
+@derive(Copy, Eq)
+pub struct Key { pub ch: u32, pub ctrl: bool = false, pub alt: bool = false }
+
+pub const ESC: u32 = 27
+pub const ENTER: u32 = 13
+pub const TAB: u32 = 9
+pub const BACK_TAB: u32 = 0xe100
+pub const RUBOUT: u32 = 127
+pub const DELETE: u32 = 0xe101
+pub const LEFT: u32 = 0xe102
+pub const RIGHT: u32 = 0xe103
+pub const UP: u32 = 0xe104
+pub const DOWN: u32 = 0xe105
+pub const HOME: u32 = 0xe106
+pub const END: u32 = 0xe107
+pub const PAGE_UP: u32 = 0xe108
+pub const PAGE_DOWN: u32 = 0xe109
+
+pub fn key(ch: u32) -> Key { Key { ch } }
+
+/// One line being typed, and where in it.
+pub struct Line { pub text: str = "", pub at: u64 = 0 }
+
+fn Line.of(move text: str) -> Line {
+    let at = text.len()
+    Line { text, at }
+}
+
+fn Line.put(mut l: Line, s: str) {
+    let a: view str = l.text[..l.at]
+    let b: view str = l.text[l.at..]
+    let next = "$a$s$b"
+    l.at += s.len()
+    l.text = move next
+}
+
+fn Line.left(mut l: Line) { if l.at > 0 { l.at = l.text.floor_char_boundary(l.at - 1) } }
+
+fn Line.right(mut l: Line) {
+    if l.at < l.text.len() {
+        l.at += 1
+        while l.at < l.text.len() && !l.text.is_char_boundary(l.at) { l.at += 1 }
+    }
+}
+
+fn Line.rub(mut l: Line) {
+    let end = l.at
+    l.left()
+    let a: view str = l.text[..l.at]
+    let b: view str = l.text[end..]
+    let next = "$a$b"
+    l.text = move next
+}
+
+fn Line.rub_word(mut l: Line) {
+    let end = l.at
+    while l.at > 0 && l.text.byte(l.at - 1) == ' ' { l.at -= 1 }
+    while l.at > 0 && l.text.byte(l.at - 1) != ' ' && l.text.byte(l.at - 1) != '/' { l.at -= 1 }
+    if l.at == end { l.left() }
+    let a: view str = l.text[..l.at]
+    let b: view str = l.text[end..]
+    let next = "$a$b"
+    l.text = move next
+}
+
+/// The keys every line knows. False when `k` isn't one of them.
+fn Line.key(mut l: Line, k: Key) -> bool {
+    if k.ctrl {
+        match k.ch {
+            'w' => l.rub_word()
+            'u' => l = Line {}
+            'a' | 'b' => l.at = 0
+            'e' => l.at = l.text.len()
+            'h' => l.rub()
+            _ => return false
+        }
+        return true
+    }
+    match k.ch {
+        RUBOUT => l.rub()
+        LEFT => l.left()
+        RIGHT => l.right()
+        HOME => l.at = 0
+        END => l.at = l.text.len()
+        DELETE => if l.at < l.text.len() {
+            l.right()
+            l.rub()
+        }
+        _ => {
+            if k.ch < 32 || k.ch >= 0xe000 && k.ch < 0xf900 || k.alt { return false }
+            l.put(std.text.from_scalar(k.ch))
+        }
+    }
+    true
+}

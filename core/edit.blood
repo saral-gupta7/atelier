@@ -1,0 +1,129 @@
+/// What has been done to a picture. The file's own pixels are never touched: an `Edit` is a
+/// recipe, and drawing or saving follows it from the start.
+namespace nz
+
+/// A way of changing every colour in a picture.
+@derive(Copy, Eq)
+pub enum Look { Grey, Invert, Sepia, Noir, Fade, Vivid, Dusk, Forest, Blueprint, Solar, Poster, Ink, Heat, Candy }
+
+pub struct LookInfo { pub look: Look, pub key: u32, pub name: str, pub note: str }
+
+pub const LOOKS: [LookInfo; 14] = [
+    LookInfo { look: .Grey, key: 'g', name: "greyscale", note: "no colour" }
+    LookInfo { look: .Invert, key: 'i', name: "invert", note: "a negative" }
+    LookInfo { look: .Sepia, key: 's', name: "sepia", note: "old paper" }
+    LookInfo { look: .Noir, key: 'n', name: "noir", note: "hard black and white" }
+    LookInfo { look: .Fade, key: 'f', name: "fade", note: "left in the sun" }
+    LookInfo { look: .Vivid, key: 'v', name: "vivid", note: "more of everything" }
+    LookInfo { look: .Dusk, key: 'd', name: "dusk", note: "violet into amber" }
+    LookInfo { look: .Forest, key: 'o', name: "forest", note: "pine into moss" }
+    LookInfo { look: .Blueprint, key: 'b', name: "blueprint", note: "white on blue" }
+    LookInfo { look: .Solar, key: 'r', name: "solar", note: "bright turns dark" }
+    LookInfo { look: .Poster, key: 'p', name: "poster", note: "five steps a colour" }
+    LookInfo { look: .Ink, key: 'k', name: "ink", note: "only black and white" }
+    LookInfo { look: .Heat, key: 't', name: "heat", note: "dark cold, light hot" }
+    LookInfo { look: .Candy, key: 'c', name: "candy", note: "pink into mint" }
+]
+
+pub fn look_info(l: Look) -> LookInfo {
+    for i in LOOKS { if i.look == l { return i.clone() } }
+    LOOKS[0].clone()
+}
+
+@derive(Copy, Eq)
+pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels }
+
+/// Something put on top of a picture, in the picture file's own pixels so that it turns with it.
+pub struct Mark {
+    pub kind: MarkKind
+    pub at: Vec<P2> = []
+    pub tint: u32 = 0xff5d62
+    /// Half the width of a line, or the height of the words.
+    pub size: f64 = 4.0
+    pub words: str = ""
+    /// For words: from letters one unit tall to the file's pixels.
+    pub set: Affine = Affine {}
+}
+
+pub const TINTS: [u32; 8] = [0xff5d62, 0xffb454, 0xffe66d, 0x7ddc9a, 0x6cb6ff, 0xb79bff, 0xffffff, 0x111214]
+pub const TINT_NAMES: [str; 8] = ["red", "amber", "yellow", "green", "blue", "violet", "white", "black"]
+
+pub struct Edit {
+    /// From the file's pixels to the page they are shown on.
+    pub place: Affine = Affine {}
+    pub w: f64 = 1.0
+    pub h: f64 = 1.0
+    pub tilt: i64 = 0
+    pub opacity: i64 = 100
+    pub blur: i64 = 0
+    pub light: i64 = 0
+    pub contrast: i64 = 0
+    pub colour: i64 = 0
+    pub warmth: i64 = 0
+    pub looks: Vec<Look> = []
+    pub marks: Vec<Mark> = []
+}
+
+pub fn Edit.fresh(w: u32, h: u32) -> Edit { Edit { w: w.to_f64(), h: h.to_f64() } }
+
+/// Quarter turns, clockwise.
+pub fn Edit.turn(mut e: Edit, times: i64) {
+    let n = ((times % 4) + 4) % 4
+    for _ in 0..n {
+        e.place = e.place.then(Affine { a: 0.0, b: 1.0, c: 0.0 - 1.0, d: 0.0, e: e.h, f: 0.0 })
+        let w = e.w
+        e.w = e.h
+        e.h = w
+    }
+}
+
+pub fn Edit.flip(mut e: Edit, down: bool) {
+    let m = if down { Affine { d: 0.0 - 1.0, f: e.h } } else { Affine { a: 0.0 - 1.0, e: e.w } }
+    e.place = e.place.then(m)
+    e.tilt = 0 - e.tilt
+}
+
+/// Leans the page by whole degrees and makes room for its corners.
+pub fn Edit.lean(mut e: Edit, by: i64, src: Box4) {
+    let t = by.to_f64() * std.f64.PI / 180.0
+    let mid = shift(0.0 - e.w * 0.5, 0.0 - e.h * 0.5)
+    let c = t.cos()
+    let s = t.sin()
+    let m = e.place.then(mid).then(Affine { a: c, b: s, c: 0.0 - s, d: c })
+    let r = m.cover(src)
+    e.place = m.then(shift(0.0 - r.x, 0.0 - r.y))
+    e.w = std.f64.max(r.w.round(), 1.0)
+    e.h = std.f64.max(r.h.round(), 1.0)
+    e.tilt = (e.tilt + by) % 360
+}
+
+pub fn Edit.crop(mut e: Edit, to: Box4) {
+    let r = to.meet(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
+    let x = r.x.round()
+    let y = r.y.round()
+    let w = std.f64.max((r.x + r.w).round() - x, 1.0)
+    let h = std.f64.max((r.y + r.h).round() - y, 1.0)
+    e.place = e.place.then(shift(0.0 - x, 0.0 - y))
+    e.w = w
+    e.h = h
+}
+
+pub fn Edit.toggle(mut e: Edit, l: Look) {
+    for i in 0..e.looks.len() {
+        if e.looks[i] == l {
+            let _ = try e.looks.remove(i)
+            return
+        }
+    }
+    e.looks.push(l)
+}
+
+pub fn Edit.wears(e: Edit, l: Look) -> bool { e.looks.contains(l) }
+
+/// Whether any colour changes before the marks go on.
+pub fn Edit.toned(e: Edit) -> bool {
+    e.looks.len() > 0 || e.light != 0 || e.contrast != 0 || e.colour != 0 || e.warmth != 0 || e.opacity != 100
+}
+
+/// How far a blur of `amount` reaches, in the page's pixels.
+pub fn Edit.reach(e: Edit, amount: i64) -> f64 { amount.to_f64() / 100.0 * 0.06 * std.f64.min(e.w, e.h) }

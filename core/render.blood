@@ -1,0 +1,314 @@
+/// From a file's pixels and an edit to the pixels on the screen, or in the file that is saved.
+namespace nz
+
+/// A picture and smaller copies of it, each half the one before.
+pub struct Pic { pub levels: Vec<image.Image> }
+
+pub fn Pic.w(p: Pic) -> u32 { p.levels[0].w }
+pub fn Pic.h(p: Pic) -> u32 { p.levels[0].h }
+
+pub fn Pic.of(move i: image.Image) -> Pic {
+    let levels: Vec<image.Image> = []
+    levels.push(move i)
+    loop {
+        let last = levels.len() - 1
+        let w = levels[last].w
+        let h = levels[last].h
+        if w < 400 || h < 400 { break }
+        let half = (try image.resample(levels[last], w / 2, h / 2, .Box)).ok()
+        let .Some(next) = move half else { break }
+        levels.push(move next)
+    }
+    Pic { levels }
+}
+
+pub fn blank(w: u64, h: u64) -> image.Image {
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: Vec.filled(w * h * 4, 0) }
+}
+
+/// The part of a level inside whole-pixel bounds.
+priv fn cut(i: image.Image, x: u64, y: u64, w: u64, h: u64) -> image.Image {
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let src: [u8] = i.pixels
+    let stride = i.w.to_u64() * 4
+    for r in 0..h {
+        let at = (y + r) * stride + x * 4
+        out.copy_from_slice(r * w * 4, src, at, w * 4)
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }
+}
+
+/// Shrinking without a tilt: Lanczos, straight from the nearest copy at least twice the size.
+priv fn shrink(p: Pic, t: Affine, show: Box4, mut out: image.Image) -> bool needs { std.tasks.Tasks } {
+    let page = Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() }
+    let sw = p.w().to_f64()
+    let sh = p.h().to_f64()
+    let see = t.cover(Box4 { x: 0.0, y: 0.0, w: sw, h: sh }).meet(show).meet(page)
+    if see.w < 0.5 || see.h < 0.5 { return true }
+    let k = t.scale()
+    let l: u64 = 0
+    let left = k
+    while l + 1 < p.levels.len() && left * 2.0 <= 0.5 {
+        l += 1
+        left *= 2.0
+    }
+    let lw = p.levels[l].w.to_f64()
+    let lh = p.levels[l].h.to_f64()
+    let from = t.back().cover(see)
+    let kx = lw / sw
+    let ky = lh / sh
+    let x0 = clampf((from.x * kx + 0.001).floor(), 0.0, lw - 1.0)
+    let y0 = clampf((from.y * ky + 0.001).floor(), 0.0, lh - 1.0)
+    let x1 = clampf(((from.x + from.w) * kx - 0.001).ceil(), x0 + 1.0, lw)
+    let y1 = clampf(((from.y + from.h) * ky - 0.001).ceil(), y0 + 1.0, lh)
+    let to = t.cover(Box4 { x: x0 / kx, y: y0 / ky, w: (x1 - x0) / kx, h: (y1 - y0) / ky })
+    let dx = to.x.round().to_i64()
+    let dy = to.y.round().to_i64()
+    let dw = std.num.max((to.x + to.w).round().to_i64() - dx, 1)
+    let dh = std.num.max((to.y + to.h).round().to_i64() - dy, 1)
+    let across = t.b.abs() < t.a.abs()
+    let piece = if x0 == 0.0 && y0 == 0.0 && x1 == lw && y1 == lh { Option<image.Image>.None } else {
+        Option.Some(cut(p.levels[l], x0.to_u64(), y0.to_u64(), (x1 - x0).to_u64(), (y1 - y0).to_u64()))
+    }
+    let uw = (if across { dw } else { dh }).to_u32()
+    let uh = (if across { dh } else { dw }).to_u32()
+    let small = match piece {
+        .Some(c) => (try image.resample(c, uw, uh, .Lanczos)).ok()
+        .None => (try image.resample(p.levels[l], uw, uh, .Lanczos)).ok()
+    }
+    let .Some(s) = move small else { return false }
+    let src: [u8] = s.pixels
+    let wide = out.w.to_u64()
+    let clip = Box4 { x: show.x.round(), y: show.y.round(), w: show.w.round(), h: show.h.round() }.meet(page)
+    let cx0 = clip.x.to_i64()
+    let cx1 = (clip.x + clip.w).to_i64()
+    let cy0 = clip.y.to_i64()
+    let cy1 = (clip.y + clip.h).to_i64()
+    let stride = uw.to_i64()
+    let left_x = if dx > cx0 { dx } else { cx0 }
+    let right_x = if dx + dw < cx1 { dx + dw } else { cx1 }
+    std.tasks.par_for_chunks_mut(mut out.pixels, wide * 4) { n, row =>
+        let y = n.to_i64()
+        if y >= dy && y < dy + dh && y >= cy0 && y < cy1 {
+            let v = y - dy
+            for x in left_x..right_x {
+                let u = x - dx
+                let (i, j) = if across {
+                    (if t.a > 0.0 { u } else { dw - 1 - u }, if t.d > 0.0 { v } else { dh - 1 - v })
+                } else {
+                    (if t.b > 0.0 { v } else { dh - 1 - v }, if t.c > 0.0 { u } else { dw - 1 - u })
+                }
+                let at = ((j * stride + i) * 4).to_u64()
+                let o = x.to_u64() * 4
+                row[o] = src[at]
+                row[o + 1] = src[at + 1]
+                row[o + 2] = src[at + 2]
+                row[o + 3] = src[at + 3]
+            }
+        }
+    }
+    true
+}
+
+@derive(Copy)
+priv struct Px { r: f32 = 0.0, g: f32 = 0.0, b: f32 = 0.0, a: f32 = 0.0 }
+
+@inline
+priv fn add(p: Px, s: [u8], at: u64, k: f32) -> Px {
+    let a = s[at + 3].to_f32() * k
+    let q = a / 255.0
+    Px { r: p.r + s[at].to_f32() * q, g: p.g + s[at + 1].to_f32() * q, b: p.b + s[at + 2].to_f32() * q, a: p.a + a }
+}
+
+/// One soft sample of a level at `(x, y)`, colours already times alpha.
+@inline
+priv fn soft(s: [u8], w: i64, h: i64, x: f64, y: f64, p: Px, k: f32) -> Px {
+    let fx = x - 0.5
+    let fy = y - 0.5
+    let x0 = fx.floor()
+    let y0 = fy.floor()
+    let tx = (fx - x0).to_f32()
+    let ty = (fy - y0).to_f32()
+    let ax = clampi(x0.to_i64(), 0, w - 1)
+    let ay = clampi(y0.to_i64(), 0, h - 1)
+    let bx = clampi(x0.to_i64() + 1, 0, w - 1)
+    let by = clampi(y0.to_i64() + 1, 0, h - 1)
+    let q = add(p, s, ((ay * w + ax) * 4).to_u64(), (1.0 - tx) * (1.0 - ty) * k)
+    q = add(q, s, ((ay * w + bx) * 4).to_u64(), tx * (1.0 - ty) * k)
+    q = add(q, s, ((by * w + ax) * 4).to_u64(), (1.0 - tx) * ty * k)
+    add(q, s, ((by * w + bx) * 4).to_u64(), tx * ty * k)
+}
+
+/// Anything else: tilted, at its own size, or larger. Large pixels stay square.
+priv fn sample(p: Pic, t: Affine, view: Affine, e: Edit, show: Box4, mut out: image.Image) needs { std.tasks.Tasks } {
+    let k = t.scale()
+    let l: u64 = 0
+    let left = k
+    while l + 1 < p.levels.len() && left * 2.0 <= 1.0 {
+        l += 1
+        left *= 2.0
+    }
+    let lev = p.levels[l]
+    let lw = lev.w.to_i64()
+    let lh = lev.h.to_i64()
+    let sw = p.w().to_f64()
+    let sh = p.h().to_f64()
+    let kx = lw.to_f64() / sw
+    let ky = lh.to_f64() / sh
+    let back = t.back()
+    let src: [u8] = lev.pixels
+    let hard = k >= 6.0
+    let twice = left < 0.95
+    let wide = out.w.to_u64()
+    let vk = view.scale()
+    let square = t.square()
+    std.tasks.par_for_chunks_mut(mut out.pixels, wide * 4) { n, row =>
+        let y = n.to_f64() + 0.5
+        for x in 0..wide {
+            let vx = x.to_f64() + 0.5
+            // How far inside the page and the file this pixel is, for a soft edge.
+            let ed = std.f64.min(std.f64.min(vx - show.x, show.x + show.w - vx), std.f64.min(y - show.y, show.y + show.h - y)) + 0.5
+            if ed > 0.0 {
+                let q = back.at(p2(vx, y))
+                let es = if square { 1.0 } else { std.f64.min(std.f64.min(q.x, sw - q.x), std.f64.min(q.y, sh - q.y)) * k + 0.5 }
+                let inside = square && (q.x < 0.0 || q.y < 0.0 || q.x >= sw || q.y >= sh)
+                if es > 0.0 && !inside {
+                    let c = Px {}
+                    if hard {
+                        let ix = clampi(q.x.floor().to_i64(), 0, lw - 1)
+                        let iy = clampi(q.y.floor().to_i64(), 0, lh - 1)
+                        c = add(c, src, ((iy * lw + ix) * 4).to_u64(), 1.0)
+                    } else if twice {
+                        for s in 0..4u64 {
+                            let ox = if (s & 1) == 0 { 0.0 - 0.25 } else { 0.25 }
+                            let oy = if s < 2 { 0.0 - 0.25 } else { 0.25 }
+                            c = soft(src, lw, lh, (q.x + back.a * ox + back.c * oy) * kx, (q.y + back.b * ox + back.d * oy) * ky, c, 0.25)
+                        }
+                    } else {
+                        c = soft(src, lw, lh, q.x * kx, q.y * ky, c, 1.0)
+                    }
+                    if c.a > 0.25 {
+                        let o = x * 4
+                        let u = 255.0 / c.a
+                        let edge = (std.f64.min(ed, 1.0) * std.f64.min(es, 1.0)).to_f32()
+                        row[o] = std.f32.min(c.r * u + 0.5, 255.0).to_u8()
+                        row[o + 1] = std.f32.min(c.g * u + 0.5, 255.0).to_u8()
+                        row[o + 2] = std.f32.min(c.b * u + 0.5, 255.0).to_u8()
+                        row[o + 3] = std.f32.min(c.a * edge + 0.5, 255.0).to_u8()
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn turned(src: Vec<u8>, w: u64, h: u64) -> Vec<u8> needs { std.tasks.Tasks } {
+    let out: Vec<u8> = Vec.filled(src.len(), 0)
+    let s: [u8] = src
+    std.tasks.par_for_chunks_mut(mut out, h * 4) { x, row =>
+        for y in 0..h {
+            let at = (y * w + x) * 4
+            let o = y * 4
+            row[o] = s[at]
+            row[o + 1] = s[at + 1]
+            row[o + 2] = s[at + 2]
+            row[o + 3] = s[at + 3]
+        }
+    }
+    out
+}
+
+/// Three passes of a running mean along a row, which is close to a Gaussian.
+priv fn smear(mut row: [u8], r: u64) {
+    let n = row.len() / 4
+    let line: Vec<u8> = Vec.filled(row.len(), 0)
+    let span = (r * 2 + 1).to_u32()
+    for _ in 0..3u64 {
+        for c in 0..4u64 {
+            let sum: u32 = row[c].to_u32() * (r + 1).to_u32()
+            for i in 1..=r { sum += row[std.num.min(i, n - 1) * 4 + c].to_u32() }
+            for i in 0..n {
+                line[i * 4 + c] = ((sum + span / 2) / span).to_u8()
+                sum += row[std.num.min(i + r + 1, n - 1) * 4 + c].to_u32()
+                sum -= row[(if i > r { i - r } else { 0 }) * 4 + c].to_u32()
+            }
+        }
+        for i in 0..row.len() { row[i] = line[i] }
+    }
+}
+
+/// Softens a picture. Its outline stays sharp: only the colours inside it run together.
+fn soften(mut i: image.Image, reach: f64) needs { std.tasks.Tasks } {
+    let r = (reach * 0.58).round().to_u64()
+    let w = i.w.to_u64()
+    let h = i.h.to_u64()
+    if r == 0 || w == 0 || h == 0 { return }
+    let a: Vec<u8> = i.pixels.clone()
+    std.tasks.par_for_chunks_mut(mut a, w * 4) { _, row =>
+        for x in 0..w {
+            let o = x * 4
+            let al = row[o + 3].to_u32()
+            if al != 255 {
+                row[o] = ((row[o].to_u32() * al + 127) / 255).to_u8()
+                row[o + 1] = ((row[o + 1].to_u32() * al + 127) / 255).to_u8()
+                row[o + 2] = ((row[o + 2].to_u32() * al + 127) / 255).to_u8()
+            }
+        }
+        smear(mut row, r)
+    }
+    let b = turned(a, w, h)
+    std.tasks.par_for_chunks_mut(mut b, h * 4) { _, row => smear(mut row, r) }
+    let c = turned(b, h, w)
+    let s: [u8] = c
+    std.tasks.par_for_chunks_mut(mut i.pixels, w * 4) { y, row =>
+        for x in 0..w {
+            let o = x * 4
+            let at = (y * w + x) * 4
+            let al = s[at + 3].to_u32()
+            if row[o + 3] != 0 && al != 0 {
+                row[o] = std.num.min((s[at].to_u32() * 255 + al / 2) / al, 255).to_u8()
+                row[o + 1] = std.num.min((s[at + 1].to_u32() * 255 + al / 2) / al, 255).to_u8()
+                row[o + 2] = std.num.min((s[at + 2].to_u32() * 255 + al / 2) / al, 255).to_u8()
+            }
+        }
+    }
+}
+
+/// The page `e` describes, seen through `view` on `w` by `h` pixels. Clear where there is no picture.
+pub fn draw(p: Pic, e: Edit, view: Affine, w: u64, h: u64, f: Font) -> image.Image needs { std.tasks.Tasks } {
+    let k = view.scale()
+    let reach = e.reach(e.blur) * k
+    // Blurs look past the edge of the screen, so they are drawn on a larger page and cut.
+    let most = 0.0
+    for m in e.marks { if m.kind is .Blur { most = std.f64.max(most, e.reach(m.size.to_i64()) * k) } }
+    let room = std.f64.min((reach + most) * 2.0, 400.0).ceil()
+    if room > 0.0 {
+        let show = view.cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
+        let inside = show.x >= 0.0 && show.y >= 0.0 && show.x + show.w <= w.to_f64() && show.y + show.h <= h.to_f64()
+        if !inside {
+            let pad = room.to_u64()
+            let big = paint(p, e, view.then(shift(room, room)), w + pad * 2, h + pad * 2, f)
+            return cut(big, pad, pad, w, h)
+        }
+    }
+    paint(p, e, view, w, h, f)
+}
+
+priv fn paint(p: Pic, e: Edit, view: Affine, w: u64, h: u64, f: Font) -> image.Image needs { std.tasks.Tasks } {
+    let out = blank(w, h)
+    if w == 0 || h == 0 { return out }
+    let t = e.place.then(view)
+    let show = view.cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h })
+    let k = t.scale()
+    let done = t.square() && k < 0.999 && shrink(p, t, show, mut out)
+    if !done { sample(p, t, view, e, show, mut out) }
+    soften(mut out, e.reach(e.blur) * view.scale())
+    if e.toned() { std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { _, row => tone_row(e, mut row) } }
+    for m in e.marks { put_mark(mut out, m, e, t, show, f) }
+    out
+}
+
+/// The finished picture at its full size.
+pub fn finish(p: Pic, e: Edit, f: Font) -> image.Image needs { std.tasks.Tasks } {
+    draw(p, e, Affine {}, e.w.round().to_u64(), e.h.round().to_u64(), f)
+}

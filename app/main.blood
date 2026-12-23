@@ -1,0 +1,435 @@
+/// `nozoku`: opens the window, listens, and keeps it true.
+namespace nozoku
+
+/// What came in, kept until there is a moment to deal with it.
+pub enum Msg {
+    /// The window is up: keys go to it from now on.
+    Start
+    Point { how: nz.Poke, x: f64, y: f64, clicks: u32 }
+    Away
+    Wheel { dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool }
+    Key(nz.Key)
+    Cmd { ch: u32, shift: bool }
+    Text(str)
+}
+
+pub struct App {
+    pub f: Face
+    inbox: Vec<Msg> = []
+    down: bool = false
+    scrolled: f64 = 0.0
+}
+
+priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8(), a.to_f32()) }
+
+priv fn named(k: ui.KeyIn, shift: bool) -> u32 {
+    match k {
+        .Tab => if shift { nz.BACK_TAB } else { nz.TAB }
+        .Enter => nz.ENTER
+        .Escape => nz.ESC
+        .Backspace => nz.RUBOUT
+        .Space => 32
+        .Delete => nz.DELETE
+        .Home => nz.HOME
+        .End => nz.END
+        .PageUp => nz.PAGE_UP
+        .PageDown => nz.PAGE_DOWN
+        .Left => nz.LEFT
+        .Right => nz.RIGHT
+        .Up => nz.UP
+        .Down => nz.DOWN
+        _ => 0
+    }
+}
+
+/// Turns what the window says into what noz understands.
+priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.x.to_f64()
+    let y = e.y.to_f64()
+    match e.kind {
+        .Down { button, clicks } => if button is .Left { .Send(Msg.Point { how: .Down, x, y, clicks }) } else { .Take }
+        .Move => .Send(Msg.Point { how: .Move, x, y, clicks: 0 })
+        .Up { .. } | .Cancel => .Send(Msg.Point { how: .Up, x, y, clicks: 0 })
+        .Leave => .Send(Msg.Away)
+        .Wheel { dx, dy, precise } => .Send(Msg.Wheel { dx: dx.to_f64(), dy: dy.to_f64(), x, y, zoom: e.mods.cmd || e.mods.ctrl, fine: precise })
+        .Key { key, .. } => {
+            let n = named(key, e.mods.shift)
+            if n > 0 { return .Send(Msg.Key(nz.Key { ch: n, ctrl: e.mods.ctrl, alt: e.mods.opt })) }
+            if key is .Char { ch } {
+                if e.mods.cmd { return .Send(Msg.Cmd { ch, shift: e.mods.shift }) }
+                if e.mods.ctrl { return .Send(Msg.Key(nz.Key { ch, ctrl: true })) }
+            }
+            .Pass
+        }
+        .Text { text } => .Send(Msg.Text(text.clone()))
+        _ => .Pass
+    }
+}
+
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) {
+        let th = nz.THEMES[a.f.s.theme]
+        let ground = v.style(ui.Style { bg: .Some(colour(th.ground, 1.0)), clip_children: true, snap_children: true })
+        v.stack("noz", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..a.f.pieces.len() {
+                let at = a.f.pieces[i].at
+                let room = ui.Box {
+                    w: .Fixed { pt: (at.x + at.w).to_f32() }
+                    h: .Fixed { pt: (at.y + at.h).to_f32() }
+                    pad: ui.Insets { left: at.x.to_f32(), top: at.y.to_f32(), right: 0.0, bottom: 0.0, specified: true }
+                }
+                v.col_at("p", i, room) { mut v =>
+                    match a.f.pieces[i].kind {
+                        .Fill(l) => {
+                            let st = ui.Style { bg: .Some(colour(l.tint, l.alpha)), radius: l.corner.to_f32() }
+                            if l.edge is .Some(c) {
+                                st.border_w = 1.0
+                                st.border = .Some(colour(c, 1.0))
+                            }
+                            if l.lift {
+                                st.shadow_blur = 30.0
+                                st.shadow_dy = 10.0
+                                st.shadow_alpha = if th.light { 0.16 } else { 0.45 }
+                            }
+                            v.rect("f", ui.Box { style: v.style(st), w: .Fixed { pt: at.w.to_f32() }, h: .Fixed { pt: at.h.to_f32() } })
+                        }
+                        .Words { text, size, face, tint } => {
+                            let st = v.style(ui.Style { color: .Some(colour(tint, 1.0)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
+                            v.text_box("t", text, .Fixed { pt: at.w.to_f32() }, .Fixed { pt: at.h.to_f32() }, st)
+                        }
+                        .Pic(id) => v.image("i", ui.Size { w: at.w.to_f32(), h: at.h.to_f32() }, id)
+                    }
+                }
+            }
+        }
+        v.on_input() { move e => heard(e) }
+    }
+
+    fn on(mut a: App, m: Msg, mut cmds: ui.Cmds<Msg>) {
+        if m is .Start { cmds.focus(ui.key("noz")) } else { a.inbox.push(m.clone()) }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } { start() }
+}
+
+priv const USAGE: str = "nozoku: noz in a window of its own
+
+  nozoku [pictures or folders]
+  --theme NAME      start with these colours
+  --keys KEYS       press these keys first (~ is Enter, ^ is Esc)
+  --shot FILE.png   draw the window into a file and leave
+  --size 1200x800   how large the window starts
+"
+
+fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host } {
+    let files: Vec<str> = []
+    let keys = ""
+    let shot = ""
+    let theme = ""
+    let w = 1240.0
+    let h = 820.0
+    let all = std.os.args()
+    let i: u64 = 0
+    while i < all.len() {
+        let t = all[i].clone()
+        let v = if i + 1 < all.len() { all[i + 1].clone() } else { "" }
+        i += 1
+        match t {
+            "-h" | "--help" => {
+                let _ = try std.sys.Stdio.write_out(USAGE)
+                return 0
+            }
+            "--keys" => { keys = v; i += 1 }
+            "--shot" => { shot = v; i += 1 }
+            "--theme" => { theme = v; i += 1 }
+            "--size" => {
+                let p = v.split("x")
+                if p.len() == 2 {
+                    w = nz.clampf(std.num.parse_f64(p[0]) ?? w, 480.0, 6000.0)
+                    h = nz.clampf(std.num.parse_f64(p[1]) ?? h, 360.0, 4000.0)
+                }
+                i += 1
+            }
+            _ => if !t.starts_with("-psn") { files.push(t) }
+        }
+    }
+    let s = nz.Session { tilde: std.sys.Env.var_non_empty("HOME") ?? "", windowed: true }
+    s.read_rc(std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "")
+    if nz.theme_at(theme) is .Some(t) { s.theme = t }
+    if files.len() > 0 { s.open(files) }
+    let quiet = !shot.is_empty()
+    let mode: ui.SurfaceMode = if quiet { .Headless { scale: ui.BackingScale.Retina2x } } else { .Standard { min_w_pt: 480.0, min_h_pt: 360.0 } }
+    let look: ui.tokens.Theme = if nz.THEMES[s.theme].light { .Light } else { .Dark }
+    let sh = ui.Window.open(w.to_f32(), h.to_f32(), "nozoku", look, mode)
+    if !sh.is_open() {
+        std.sys.Stdio.eprintln("nozoku couldn’t open a window")
+        return 2
+    }
+    let a = App { f: Face { s: move s, w, h, lead: if std.os.target_os() == 1 { 84.0 } else { 18.0 } } }
+    a.f.scale = scale_of(sh, quiet)
+    a.f.fit()
+    for k in 0..keys.len() {
+        let c = keys.byte(k).to_u32()
+        a.f.s.press(nz.key(if c == '~' { nz.ENTER } else if c == '^' { nz.ESC } else if c == '\t' { nz.TAB } else { c }))
+        a.settle()
+    }
+    let sc = ui.Scene.open<Msg>(256, w.to_f32(), h.to_f32())
+    let text = ui.OutlineText { advance: 8.5 }
+    if quiet {
+        for _ in 0..400u64 { if !a.f.s.idle() { break } }
+        a.f.lay(mut sh)
+        for n in 1..4u64 {
+            sc.input(mut a, ui.Input.Tick { now_ns: n * 400_000_000 })
+            sc.invalidate()
+            let kind = sc.step_host(a, mut sh)
+            let _ = sh.present_offscreen(mut sc, kind, false)
+        }
+        let ok = sh.screenshot(shot)
+        sh.close()
+        return if ok { 0 } else { 1 }
+    }
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let drawn: u64 = 0
+    let idle = true
+    let title = ""
+    let themed = a.f.s.theme
+    let focused = false
+    while !a.f.s.quit {
+        let open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
+            sh.poll_inputs(if idle { 1 } else { 200 }, mut into, mut sc, mut a, text)
+        }
+        if !open { break }
+        let vp = sc.vp()
+        let k = scale_of(sh, false)
+        if vp.w.to_f64() != a.f.w || vp.h.to_f64() != a.f.h || k != a.f.scale {
+            a.f.w = vp.w.to_f64()
+            a.f.h = vp.h.to_f64()
+            a.f.scale = k
+            a.f.fit()
+            a.f.s.rev += 1
+        }
+        if a.inbox.len() > 0 {
+            let mail = std.mem.take(mut a.inbox)
+            for m in mail { a.take(m) }
+            a.answer(sh)
+            idle = true
+        } else if idle { idle = a.f.s.idle() }
+        if a.f.s.theme != themed {
+            themed = a.f.s.theme
+            let _ = sh.set_theme(if nz.THEMES[themed].light { .Light } else { .Dark })
+        }
+        if a.f.s.rev != drawn {
+            a.f.lay(mut sh)
+            drawn = a.f.s.rev
+            sc.invalidate()
+            let name = if a.f.s.docs.len() > 0 { a.f.s.docs[a.f.s.panes[a.f.s.focus].doc].name.clone() } else { "nozoku" }
+            if name != title {
+                // The bar draws its own name; this one is for the system's window list.
+                let _ = sh.set_title(name)
+                title = name
+            }
+        }
+        let kind = sc.step_host(a, mut sh)
+        if !(kind is .Idle) { let _ = sh.present(mut sc, kind, sc.wants_frame()) }
+        if !focused {
+            ui.dispatch(mut sc, mut a, Msg.Start)
+            focused = true
+        }
+    }
+    sh.close()
+    0
+}
+
+priv fn scale_of(sh: ui.Window, quiet: bool) -> f64 needs { ui.WindowHost } {
+    if quiet { return 2.0 }
+    let d = if sh.window_display() is .Some(m) { m.scale.to_f64() } else { 1.0 }
+    let u = sh.ui_scale().to_f64()
+    if d > 0.0 && u > 0.0 { d * u } else { 1.0 }
+}
+
+/// Loads what the next key may need, for keys pressed before there is a window.
+fn App.settle(mut a: App) needs { std.sys.Fs } { for _ in 0..60u64 { if !a.f.s.idle() { return } } }
+
+/// Deals with one thing that came in.
+fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost } {
+    match m {
+        .Start => ()
+        .Key(k) => a.f.s.press(k)
+        .Text(t) => {
+            // Space comes as a key of its own.
+            if t != " " {
+                let i: u64 = 0
+                while i < t.len() {
+                    let c = std.text.scalar_at(t, i)
+                    if c >= 32 { a.f.s.press(nz.key(c)) }
+                    i += std.num.max(std.text.scalar_len(t.byte(i)), 1)
+                }
+            }
+        }
+        .Cmd { ch, shift } => match ch {
+            'o' => a.f.s.asks.push(.Pick)
+            's' => a.f.s.run("w")
+            'z' | 'Z' => a.f.s.press(if shift || ch == 'Z' { nz.Key { ch: 'r', ctrl: true } } else { nz.key('u') })
+            'c' => a.f.s.run("copy")
+            'v' => a.paste()
+            'w' => a.f.s.run("q")
+            'f' => a.f.s.press(nz.key('/'))
+            '=' | '+' => a.f.s.press(nz.key('+'))
+            '-' => a.f.s.press(nz.key('-'))
+            '0' => a.f.s.press(nz.key('0'))
+            _ => ()
+        }
+        .Away => {
+            a.f.at = nz.p2(0.0 - 1.0, 0.0 - 1.0)
+            a.f.s.rev += 1
+        }
+        .Wheel { dx, dy, x, y, zoom, fine } => a.wheel(dx, dy, x, y, zoom, fine)
+        .Point { how, x, y, clicks } => a.point(how, x, y, clicks)
+    }
+}
+
+fn App.paste(mut a: App) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host } {
+    let files: Vec<str> = try { ui.desktop.clipboard_read_files()? } catch { _ => [] }
+    if files.len() > 0 { a.f.s.open(files) } else { a.f.s.say("No picture files have been copied") }
+}
+
+fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    if a.f.s.mode is .Sheet | .Help | .Find | .Command {
+        a.scrolled += dy
+        let step = if fine { 36.0 } else { 1.0 }
+        while a.scrolled.abs() >= step {
+            let down = a.scrolled > 0.0
+            if a.f.s.mode is .Command { return }
+            a.f.s.press(nz.key(if down { nz.DOWN } else { nz.UP }))
+            a.scrolled -= if down { step } else { 0.0 - step }
+        }
+        return
+    }
+    if a.pane_at(x, y) is .Some((p, px, py)) {
+        a.f.s.look_at(p)
+        // Two fingers move a picture that is larger than its room, and a wheel zooms.
+        if zoom || !fine { a.f.s.zoom_at(2.0f64.pow(0.0 - dy * (if fine { 0.012 } else { 0.18 })), px, py) }
+        else { a.f.s.pan(dx * a.f.scale, dy * a.f.scale) }
+    }
+}
+
+/// The pane under a place in the window, and the pixel in it.
+fn App.pane_at(a: App, x: f64, y: f64) -> Option<(u64, f64, f64)> {
+    for p in a.f.s.places() {
+        let c = a.f.s.canvas(p.at)
+        if c.holds(nz.p2(x, y - HEAD)) { return .Some((p.pane, (x - c.x) * a.f.scale, (y - HEAD - c.y) * a.f.scale)) }
+    }
+    .None
+}
+
+fn App.slide_to(mut a: App, i: u64, x: f64) {
+    let (from, w) = a.f.bar()
+    let s = nz.SLIDERS[i]
+    let v = s.lo + (nz.clampf((x - from) / w, 0.0, 1.0) * (s.hi - s.lo).to_f64()).round().to_i64()
+    a.f.s.slide_set(i, v)
+}
+
+fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32) needs { std.sys.Fs, std.tasks.Tasks } {
+    a.f.at = nz.p2(x, y)
+    a.f.s.rev += 1
+    let how2: nz.Poke = if how is .Move && a.down { .Drag } else { how }
+    if how is .Down { a.down = true }
+    if how is .Up { a.down = false }
+    if how2 is .Down {
+        for z in a.f.zones {
+            if z.at.holds(a.f.at) {
+                a.f.held = .Some(z.hit)
+                a.press_on(z.hit, x)
+                return
+            }
+        }
+    }
+    if a.f.held is .Some(h) {
+        if how2 is .Drag { if h is .Slide(i) { a.slide_to(i, x) } }
+        if how2 is .Up { a.f.held = .None }
+        return
+    }
+    if a.f.s.mode is .Sheet {
+        if how2 is .Down { a.f.s.tap(x, y - HEAD) }
+        return
+    }
+    if y < HEAD && how2 is .Down { return }
+    if how2 is .Drag | .Up {
+        // A drag that leaves its pane still belongs to it.
+        for p in a.f.s.places() {
+            if p.pane == a.f.s.focus {
+                let c = a.f.s.canvas(p.at)
+                a.f.s.point(how2, p.pane, (x - c.x) * a.f.scale, (y - HEAD - c.y) * a.f.scale)
+                return
+            }
+        }
+    }
+    if a.pane_at(x, y) is .Some((p, px, py)) {
+        if how2 is .Down && clicks == 2 && a.f.s.mode is .Normal {
+            a.f.s.press(nz.key(if a.f.s.panes[p].zoom > 0.0 { '0' } else { 'z' }))
+            if a.f.s.panes[p].zoom == 0.0 { a.f.s.press(nz.key('1')) }
+            return
+        }
+        a.f.s.point(how2, p, px, py)
+    } else if how2 is .Down { a.f.s.point(.Down, a.f.s.focus, 0.0 - 1.0e6, 0.0 - 1.0e6) }
+}
+
+fn App.press_on(mut a: App, h: Hit, x: f64) needs { std.sys.Fs, std.tasks.Tasks } {
+    match h {
+        .Browse => a.f.s.asks.push(.Pick)
+        .Tool(i) => {
+            // A tool that is open closes on a second press.
+            let was = a.f.s.mode
+            if !(was is .Normal) { a.f.s.press(nz.key(nz.ESC)) }
+            if !(a.f.s.mode is .Normal) { a.f.s.press(nz.key(nz.ESC)) }
+            let same = match was { .Find => i == 0, .Sheet => i == 1, .Area => i == 4, .Adjust => i == 5, .Looks => i == 6, .Pen => i == 7, .Words => i == 10, .Save => i == 12, _ => false }
+            if same { return }
+            match TOOLS[i].key {
+                "Space" => a.f.s.press(nz.key(' '))
+                "Tab" => a.f.s.press(nz.key(nz.TAB))
+                ":w" => a.f.s.run("w")
+                _ => a.f.s.press(nz.key(TOOLS[i].key.byte(0).to_u32()))
+            }
+        }
+        .Slide(i) => {
+            a.f.s.slider = i
+            a.slide_to(i, x)
+        }
+        .Look(i) => {
+            if a.f.s.look == i { a.f.s.press(nz.key(' ')) } else { a.f.s.look = i }
+        }
+        .Row(i) => {
+            a.f.s.choose(i)
+            a.f.s.press(nz.key(nz.ENTER))
+        }
+        .Away => ()
+    }
+}
+
+/// Does what the session asked of the world outside.
+fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Fs, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost } {
+    while a.f.s.asks.try_pop() is .Some(q) {
+        match q {
+            .CopyText(t) => {
+                let _ = sh.clipboard_write(t)
+                a.f.s.say("Copied $t")
+            }
+            .CopyPicture(i) => {
+                let ok = try {
+                    ui.desktop.clipboard_write_png(image.png_encode(i)?)?
+                    true
+                } catch { _ => false }
+                if ok { a.f.s.say("Copied the picture  ·  ${i.w} × ${i.h}") } else { a.f.s.warn("The picture couldn’t be copied") }
+            }
+            .Pick => {
+                let got: Option<Vec<str>> = try {
+                    ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Open pictures"), prompt: .Some("Open"), can_choose_directories: true, allows_multiple: true })?
+                } catch { _ => .None }
+                if got is .Some(files) { if files.len() > 0 { a.f.s.open(files) } }
+            }
+        }
+    }
+}

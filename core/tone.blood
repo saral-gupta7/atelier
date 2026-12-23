@@ -1,0 +1,98 @@
+/// Colour, one pixel at a time.
+namespace nz
+
+@derive(Copy)
+priv struct Rgb { r: f32, g: f32, b: f32 }
+
+@inline
+priv fn grey(p: Rgb) -> f32 { p.r * 0.2126 + p.g * 0.7152 + p.b * 0.0722 }
+
+@inline
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+@inline
+priv fn unit(x: f32) -> f32 { std.f32.max(0.0, std.f32.min(1.0, x)) }
+
+@inline
+priv fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb { Rgb { r: mix(a.r, b.r, t), g: mix(a.g, b.g, t), b: mix(a.b, b.b, t) } }
+
+/// Three colours along the way from dark to light.
+priv fn ramp(t: f32, a: Rgb, b: Rgb, c: Rgb) -> Rgb {
+    if t < 0.5 { blend(a, b, t * 2.0) } else { blend(b, c, t * 2.0 - 1.0) }
+}
+
+priv fn curve(x: f32) -> f32 {
+    let u = unit(x)
+    u * u * (3.0 - 2.0 * u)
+}
+
+priv fn wear(p: Rgb, l: Look) -> Rgb {
+    let y = grey(p)
+    match l {
+        .Grey => Rgb { r: y, g: y, b: y }
+        .Invert => Rgb { r: 1.0 - p.r, g: 1.0 - p.g, b: 1.0 - p.b }
+        .Sepia => Rgb { r: unit(y * 1.07 + 0.06), g: unit(y * 0.92 + 0.03), b: unit(y * 0.72 + 0.01) }
+        .Noir => {
+            let v = curve(curve(y * 1.05))
+            Rgb { r: v, g: v, b: v }
+        }
+        .Fade => {
+            let q = blend(p, Rgb { r: y, g: y, b: y }, 0.35)
+            Rgb { r: q.r * 0.80 + 0.17, g: q.g * 0.80 + 0.14, b: q.b * 0.78 + 0.15 }
+        }
+        .Vivid => Rgb { r: curve(unit(y + (p.r - y) * 1.45)), g: curve(unit(y + (p.g - y) * 1.45)), b: curve(unit(y + (p.b - y) * 1.45)) }
+        .Dusk => ramp(y, Rgb { r: 0.09, g: 0.05, b: 0.22 }, Rgb { r: 0.78, g: 0.27, b: 0.43 }, Rgb { r: 1.0, g: 0.87, b: 0.62 })
+        .Forest => ramp(y, Rgb { r: 0.02, g: 0.09, b: 0.09 }, Rgb { r: 0.20, g: 0.46, b: 0.34 }, Rgb { r: 0.93, g: 0.95, b: 0.76 })
+        .Blueprint => ramp(y, Rgb { r: 0.03, g: 0.11, b: 0.34 }, Rgb { r: 0.16, g: 0.38, b: 0.78 }, Rgb { r: 0.94, g: 0.97, b: 1.0 })
+        .Solar => Rgb {
+            r: if p.r > 0.5 { 2.0 - p.r * 2.0 } else { p.r * 2.0 }
+            g: if p.g > 0.5 { 2.0 - p.g * 2.0 } else { p.g * 2.0 }
+            b: if p.b > 0.5 { 2.0 - p.b * 2.0 } else { p.b * 2.0 }
+        }
+        .Poster => Rgb { r: (p.r * 4.0).round() * 0.25, g: (p.g * 4.0).round() * 0.25, b: (p.b * 4.0).round() * 0.25 }
+        .Ink => {
+            let v = unit((y - 0.46) * 14.0 + 0.5)
+            Rgb { r: v, g: v, b: v }
+        }
+        .Heat => if y < 0.4 {
+            ramp(y * 2.5, Rgb { r: 0.0, g: 0.0, b: 0.10 }, Rgb { r: 0.28, g: 0.04, b: 0.48 }, Rgb { r: 0.86, g: 0.17, b: 0.32 })
+        } else {
+            ramp((y - 0.4) / 0.6, Rgb { r: 0.86, g: 0.17, b: 0.32 }, Rgb { r: 0.99, g: 0.62, b: 0.13 }, Rgb { r: 1.0, g: 0.99, b: 0.80 })
+        }
+        .Candy => ramp(y, Rgb { r: 0.22, g: 0.07, b: 0.36 }, Rgb { r: 0.97, g: 0.43, b: 0.68 }, Rgb { r: 0.80, g: 1.0, b: 0.91 })
+    }
+}
+
+/// Runs a row of straight RGBA through an edit's colours.
+fn tone_row(e: Edit, mut row: [u8]) {
+    let light = e.light.to_f32() / 100.0
+    let con = e.contrast.to_f32() / 100.0
+    let k = if con >= 0.0 { 1.0 + con * 1.6 } else { 1.0 + con * 0.85 }
+    let sat = 1.0 + e.colour.to_f32() / 100.0
+    let warm = e.warmth.to_f32() / 100.0 * 0.16
+    let fade = e.opacity.to_f32() / 100.0
+    let basic = e.light != 0 || e.contrast != 0 || e.colour != 0 || e.warmth != 0
+    let n = row.len() / 4
+    for i in 0..n {
+        let o = i * 4
+        let al = row[o + 3]
+        if al != 0 {
+            let p = Rgb { r: row[o].to_f32() / 255.0, g: row[o + 1].to_f32() / 255.0, b: row[o + 2].to_f32() / 255.0 }
+            if basic {
+                p = Rgb { r: p.r + warm, g: p.g + warm * 0.2, b: p.b - warm }
+                let y = grey(p)
+                let lift = light * 0.6
+                p = Rgb {
+                    r: unit((y + (p.r - y) * sat - 0.5) * k + 0.5 + lift)
+                    g: unit((y + (p.g - y) * sat - 0.5) * k + 0.5 + lift)
+                    b: unit((y + (p.b - y) * sat - 0.5) * k + 0.5 + lift)
+                }
+            }
+            for l in e.looks { p = wear(p, l) }
+            row[o] = (unit(p.r) * 255.0 + 0.5).to_u8()
+            row[o + 1] = (unit(p.g) * 255.0 + 0.5).to_u8()
+            row[o + 2] = (unit(p.b) * 255.0 + 0.5).to_u8()
+            row[o + 3] = (al.to_f32() * fade + 0.5).to_u8()
+        }
+    }
+}

@@ -1,0 +1,94 @@
+/// Points, rectangles and the affine maps that carry a picture through its turns and flips.
+namespace nz
+
+@derive(Copy, Eq)
+pub struct P2 { pub x: f64, pub y: f64 }
+
+pub fn p2(x: f64, y: f64) -> P2 { P2 { x, y } }
+
+pub fn P2.gap(a: P2, b: P2) -> f64 { std.f64.hypot(b.x - a.x, b.y - a.y) }
+
+pub fn P2.mid(a: P2, b: P2) -> P2 { P2 { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 } }
+
+@derive(Copy, Eq)
+pub struct Box4 { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub fn box_of(a: P2, b: P2) -> Box4 {
+    let x = std.f64.min(a.x, b.x)
+    let y = std.f64.min(a.y, b.y)
+    Box4 { x, y, w: std.f64.max(a.x, b.x) - x, h: std.f64.max(a.y, b.y) - y }
+}
+
+/// What `a` and `b` share; empty boxes have no width or no height.
+pub fn Box4.meet(a: Box4, b: Box4) -> Box4 {
+    let x = std.f64.max(a.x, b.x)
+    let y = std.f64.max(a.y, b.y)
+    let r = std.f64.min(a.x + a.w, b.x + b.w)
+    let d = std.f64.min(a.y + a.h, b.y + b.h)
+    Box4 { x, y, w: std.f64.max(r - x, 0.0), h: std.f64.max(d - y, 0.0) }
+}
+
+pub fn Box4.grow(a: Box4, by: f64) -> Box4 { Box4 { x: a.x - by, y: a.y - by, w: a.w + by * 2.0, h: a.h + by * 2.0 } }
+
+pub fn Box4.holds(a: Box4, p: P2) -> bool { p.x >= a.x && p.y >= a.y && p.x < a.x + a.w && p.y < a.y + a.h }
+
+/// `x' = a x + c y + e`, `y' = b x + d y + f`.
+@derive(Copy, Eq)
+pub struct Affine { pub a: f64 = 1.0, pub b: f64 = 0.0, pub c: f64 = 0.0, pub d: f64 = 1.0, pub e: f64 = 0.0, pub f: f64 = 0.0 }
+
+pub fn Affine.at(m: Affine, p: P2) -> P2 { P2 { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f } }
+
+/// `m` first, then `n`.
+pub fn Affine.then(m: Affine, n: Affine) -> Affine {
+    Affine {
+        a: n.a * m.a + n.c * m.b
+        b: n.b * m.a + n.d * m.b
+        c: n.a * m.c + n.c * m.d
+        d: n.b * m.c + n.d * m.d
+        e: n.a * m.e + n.c * m.f + n.e
+        f: n.b * m.e + n.d * m.f + n.f
+    }
+}
+
+pub fn Affine.back(m: Affine) -> Affine {
+    let det = m.a * m.d - m.b * m.c
+    if det == 0.0 { return Affine {} }
+    let k = 1.0 / det
+    Affine {
+        a: m.d * k
+        b: 0.0 - m.b * k
+        c: 0.0 - m.c * k
+        d: m.a * k
+        e: (m.c * m.f - m.d * m.e) * k
+        f: (m.b * m.e - m.a * m.f) * k
+    }
+}
+
+/// How much longer a line gets.
+pub fn Affine.scale(m: Affine) -> f64 { (m.a * m.d - m.b * m.c).abs().sqrt() }
+
+/// Whether rows stay rows or become columns: quarter turns and flips do, a tilt does not.
+pub fn Affine.square(m: Affine) -> bool {
+    let near = 0.0000001
+    (m.b.abs() < near && m.c.abs() < near) || (m.a.abs() < near && m.d.abs() < near)
+}
+
+pub fn Affine.cover(m: Affine, r: Box4) -> Box4 {
+    let p = m.at(p2(r.x, r.y))
+    let q = m.at(p2(r.x + r.w, r.y))
+    let s = m.at(p2(r.x, r.y + r.h))
+    let t = m.at(p2(r.x + r.w, r.y + r.h))
+    let x = std.f64.min(std.f64.min(p.x, q.x), std.f64.min(s.x, t.x))
+    let y = std.f64.min(std.f64.min(p.y, q.y), std.f64.min(s.y, t.y))
+    let u = std.f64.max(std.f64.max(p.x, q.x), std.f64.max(s.x, t.x))
+    let v = std.f64.max(std.f64.max(p.y, q.y), std.f64.max(s.y, t.y))
+    Box4 { x, y, w: u - x, h: v - y }
+}
+
+pub fn shift(x: f64, y: f64) -> Affine { Affine { e: x, f: y } }
+
+pub fn zoomed(k: f64) -> Affine { Affine { a: k, d: k } }
+
+pub fn clampf(x: f64, lo: f64, hi: f64) -> f64 { std.f64.max(lo, std.f64.min(hi, x)) }
+
+pub fn clampi(x: i64, lo: i64, hi: i64) -> i64 { if x < lo { lo } else if x > hi { hi } else { x } }

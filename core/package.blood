@@ -1,0 +1,9 @@
+/// `nz`: everything noz does that is not a window. Pictures, edits, marks, the
+/// letters drawn on them, splits, and the Vim machine that drives it all.
+Package {
+    name: "nz"
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "fuzzy", source: .Blood }
+    ]
+}

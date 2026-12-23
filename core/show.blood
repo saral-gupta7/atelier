@@ -1,0 +1,257 @@
+/// What both faces of noz say and show in the same way.
+namespace nz
+
+/// The name of what is going on, for the pill in the corner.
+pub fn Session.mode_word(s: Session) -> str {
+    match s.mode {
+        .Normal => if s.before { "BEFORE" } else { "NORMAL" }
+        .Area => "VISUAL"
+        .Pen => "PEN"
+        .Shape => match s.shape { .Arrow => "ARROW", .Line => "LINE", .Frame => "FRAME", .Ring => "RING", .Glow => "HIGHLIGHT", .Blur => "BLUR", _ => "DRAW" }
+        .Words => "INSERT"
+        .Move => "MOVE"
+        .Adjust => "ADJUST"
+        .Looks => "FILTER"
+        .Command => "COMMAND"
+        .Search => "SEARCH"
+        .Save => "SAVE"
+        .Find => "FIND"
+        .Sheet => "SHEET"
+        .Help => "HELP"
+    }
+}
+
+/// The few keys worth knowing now.
+pub fn Session.hints(s: Session) -> Vec<Hint> {
+    match s.mode {
+        .Normal => if s.docs.len() == 0 { [] } else { [Hint { keys: "e", does: "filters" }, Hint { keys: "a", does: "adjust" }, Hint { keys: "A", does: "arrow" }, Hint { keys: "i", does: "write" }, Hint { keys: ":w", does: "save" }, Hint { keys: "?", does: "keys" }] }
+        .Area => [Hint { keys: "c", does: "crop" }, Hint { keys: "b", does: "blur" }, Hint { keys: "x", does: "hide" }, Hint { keys: "s", does: "frame" }, Hint { keys: "r", does: "ring" }, Hint { keys: "g", does: "highlight" }, Hint { keys: "o", does: "other corner" }]
+        .Pen => [Hint { keys: "Space", does: if s.held { "lift" } else { "draw" } }, Hint { keys: "c", does: "colour" }, Hint { keys: "+ -", does: "weight" }, Hint { keys: "u", does: "undo" }, Hint { keys: "Esc", does: "done" }]
+        .Shape => [Hint { keys: "Space", does: if s.held { "finish" } else { "start" } }, Hint { keys: "a s o n g b", does: "shape" }, Hint { keys: "c", does: "colour" }, Hint { keys: "+ -", does: "weight" }, Hint { keys: "Esc", does: "done" }]
+        .Words => [Hint { keys: "Esc", does: "done" }, Hint { keys: "Tab", does: "colour" }, Hint { keys: "^T ^D", does: "size" }, Hint { keys: "↑ ↓", does: "move" }]
+        .Move => [Hint { keys: "h j k l", does: "move" }, Hint { keys: "+ -", does: "size" }, Hint { keys: "c", does: "colour" }, Hint { keys: "x", does: "delete" }, Hint { keys: "Tab", does: "next" }]
+        .Adjust => [Hint { keys: "j k", does: "choose" }, Hint { keys: "h l", does: "change" }, Hint { keys: "0", does: "reset" }, Hint { keys: "\\", does: "before" }]
+        .Looks => [Hint { keys: "h l", does: "try" }, Hint { keys: "Space", does: "add" }, Hint { keys: "Enter", does: "keep" }, Hint { keys: "x", does: "none" }]
+        .Sheet => [Hint { keys: "Enter", does: "open" }, Hint { keys: "v s", does: "in a split" }, Hint { keys: "/", does: "search" }]
+        .Help => [Hint { keys: "j k", does: "scroll" }, Hint { keys: "Esc", does: "close" }]
+        .Find => [Hint { keys: "Enter", does: "open" }, Hint { keys: "^V ^S", does: "in a split" }]
+        _ => []
+    }
+}
+
+/// What has been done to the picture in focus, a word or two each.
+pub fn Session.changes(s: Session) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.docs.len() == 0 { return out }
+    let d = s.docs[s.here()]
+    let e = d.edit
+    for l in e.looks { out.push(look_info(l).name.clone()) }
+    if e.tilt != 0 { out.push("tilt ${e.tilt}°") }
+    if e.blur != 0 { out.push("blur ${e.blur}") }
+    if e.opacity != 100 { out.push("opacity ${e.opacity}") }
+    if e.light != 0 { out.push("light ${e.light}") }
+    if e.contrast != 0 { out.push("contrast ${e.contrast}") }
+    if e.colour != 0 { out.push("colour ${e.colour}") }
+    if e.warmth != 0 { out.push("warmth ${e.warmth}") }
+    let n = e.marks.len()
+    if n == 1 { out.push("1 mark") } else if n > 1 { out.push("$n marks") }
+    out
+}
+
+/// The picture in focus with one filter on, filling `w` by `h` pixels.
+pub fn Session.look_tile(s: Session, i: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    if !s.ready() || w == 0 || h == 0 { return blank(w, h) }
+    if s.docs[s.here()].pic is .Some(p) {
+        let e = s.docs[s.here()].edit.clone()
+        e.marks.clear()
+        e.looks.clear()
+        e.looks.push(LOOKS[i].look)
+        e.blur = 0
+        let k = std.f64.max(w.to_f64() / e.w, h.to_f64() / e.h)
+        let v = Affine { a: k, d: k, e: (w.to_f64() - e.w * k) * 0.5, f: (h.to_f64() - e.h * k) * 0.5 }
+        return draw(p, e, v, w, h, s.font)
+    }
+    blank(w, h)
+}
+
+/// A press on the sheet, in the screen's units: the first chooses a picture, the next opens it.
+pub fn Session.tap(mut s: Session, x: f64, y: f64) needs { std.sys.Fs, std.tasks.Tasks } {
+    for t in s.tiles() {
+        if t.at.holds(p2(x, y)) {
+            if t.on { s.press(key(ENTER)) } else { s.sheet_at = t.doc }
+            s.rev += 1
+            return
+        }
+    }
+}
+
+/// A card for things to sit on: a soft shadow, a hairline, and round corners.
+pub fn card(w: u64, h: u64, at: Box4, corner: f64, u: f64, th: Theme) -> image.Image {
+    let out = blank(w, h)
+    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    for i in 0..8u64 {
+        let g = (8 - i).to_f64() * 1.6 * u
+        let es: Vec<Edge> = []
+        let r = Box4 { y: at.y + 3.0 * u, ..at }.grow(g)
+        round_edges(r, corner + g, mut es)
+        let m = Mask.over(r, w, h)
+        m.fill(es)
+        ink(mut out, m, 0x000000, if th.light { 0.012 } else { 0.035 }, all)
+    }
+    let es: Vec<Edge> = []
+    round_edges(at, corner, mut es)
+    let m = Mask.over(at, w, h)
+    m.fill(es)
+    ink(mut out, m, between(th.panel, th.text, 0.16), 1.0, all)
+    let es2: Vec<Edge> = []
+    let inner = at.grow(0.0 - std.f64.max(0.5 * u, 1.0))
+    round_edges(inner, corner - 0.5 * u, mut es2)
+    let m2 = Mask.over(inner, w, h)
+    m2.fill(es2)
+    ink(mut out, m2, th.panel, 1.0, all)
+    out
+}
+
+/// A flat bar with round corners.
+pub fn slab(mut out: image.Image, r: Box4, corner: f64, tint: u32) {
+    let es: Vec<Edge> = []
+    round_edges(r, corner, mut es)
+    let m = Mask.over(r, out.w.to_u64(), out.h.to_u64())
+    m.fill(es)
+    ink(mut out, m, tint, 1.0, Box4 { x: 0.0, y: 0.0, w: out.w.to_f64(), h: out.h.to_f64() })
+}
+
+/// The mark: an eye looking over a ledge.
+pub fn emblem(w: u64, h: u64, at: Box4, th: Theme) -> image.Image {
+    let out = blank(w, h)
+    let k = at.w / 100.0
+    let ledge = at.y + 72.0 * k
+    let above = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: ledge }
+    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    spot(mut out, at.x + 50.0 * k, at.y + 60.0 * k, 38.0 * k, th.accent, above)
+    spot(mut out, at.x + 58.0 * k, at.y + 49.0 * k, 15.0 * k, th.ground, above)
+    spot(mut out, at.x + 63.5 * k, at.y + 43.5 * k, 4.6 * k, th.strong, above)
+    let es: Vec<Edge> = []
+    let b = Box4 { x: at.x, y: ledge + 5.0 * k, w: at.w, h: 8.0 * k }
+    round_edges(b, 4.0 * k, mut es)
+    let m = Mask.over(b, w, h)
+    m.fill(es)
+    ink(mut out, m, th.accent, 1.0, all)
+    out
+}
+
+fn spot(mut out: image.Image, x: f64, y: f64, r: f64, tint: u32, clip: Box4) {
+    let b = Box4 { x: x - r, y: y - r, w: r * 2.0, h: r * 2.0 }
+    let es: Vec<Edge> = []
+    round_edges(b, r, mut es)
+    let m = Mask.over(b, out.w.to_u64(), out.h.to_u64())
+    m.fill(es)
+    ink(mut out, m, tint, 1.0, clip)
+}
+
+/// Whether dark letters read better on it.
+pub fn pale(c: u32) -> bool { ((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 > 140000 }
+
+/// Puts `i` into `r`, which it fills, with round corners.
+pub fn inlay(mut out: image.Image, i: image.Image, r: Box4, corner: f64) {
+    let w = out.w.to_u64()
+    let h = out.h.to_u64()
+    let es: Vec<Edge> = []
+    round_edges(r, corner, mut es)
+    let hold = blank(w, h)
+    let m = Mask.over(r, w, h)
+    m.fill(es)
+    ink(mut hold, m, 0xffffff, 1.0, Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() })
+    let x0 = r.x.round().to_u64()
+    let y0 = r.y.round().to_u64()
+    for y in 0..std.num.min(i.h.to_u64(), h - std.num.min(y0, h)) {
+        for x in 0..std.num.min(i.w.to_u64(), w - std.num.min(x0, w)) {
+            let s = (y * i.w.to_u64() + x) * 4
+            let d = ((y0 + y) * w + x0 + x) * 4
+            let a = hold.pixels[d + 3].to_u32()
+            if a > 0 {
+                for c in 0..3u64 { out.pixels[d + c] = i.pixels[s + c] }
+                out.pixels[d + 3] = (i.pixels[s + 3].to_u32() * a / 255).to_u8()
+            }
+        }
+    }
+}
+
+/// Puts all of `i` in the middle of `out`, with round corners.
+pub fn inset(mut out: image.Image, i: image.Image, corner: f64) {
+    let w = out.w.to_f64()
+    let h = out.h.to_f64()
+    let k = std.f64.min(w / i.w.to_f64(), h / i.h.to_f64())
+    let tw = std.f64.max((i.w.to_f64() * k).floor(), 1.0)
+    let th = std.f64.max((i.h.to_f64() * k).floor(), 1.0)
+    let small = (try image.resample(i, tw.to_u32(), th.to_u32(), .Lanczos)).ok()
+    if small is .Some(q) { inlay(mut out, q, Box4 { x: ((w - tw) * 0.5).floor(), y: 0.0, w: tw, h: th }, corner) }
+}
+
+/// The sheet is what `/` was pressed over.
+pub fn Session.sheeted(s: Session) -> bool { s.mode is .Search && s.sheet_search }
+
+pub fn Item.doc_at(i: Item) -> u64 { i.doc }
+
+pub fn Session.splits_even(mut s: Session) { s.splits.even() }
+pub fn Session.usable(s: Session) -> bool { s.ready() }
+
+/// Runs `~/.config/noz/nozrc`, a command to a line. `"` starts a remark, as in Vim.
+pub fn Session.read_rc(mut s: Session, config: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let base = if config.is_empty() { "${s.tilde}/.config" } else { config.clone() }
+    let bytes = (try std.sys.Fs.read("$base/noz/nozrc")).ok()
+    if bytes is .Some(b) {
+        let text = std.text.from_utf8_lossy(b)
+        for l in text.split("\n") {
+            let t = l.trim()
+            if !t.is_empty() && !t.starts_with("\"") { s.run(t) }
+        }
+    }
+}
+
+/// Little line drawings for buttons, on a grid 24 wide.
+pub fn icon(name: str, side: u64, tint: u32) -> image.Image {
+    let out = blank(side, side)
+    let k = side.to_f64() / 24.0
+    let lines: Vec<Vec<f64>> = match name {
+        "find" => [[4.0, 10.5, 4.9, 7.2, 7.2, 4.9, 10.5, 4.0, 13.8, 4.9, 16.1, 7.2, 17.0, 10.5, 16.1, 13.8, 13.8, 16.1, 10.5, 17.0, 7.2, 16.1, 4.9, 13.8, 4.0, 10.5], [15.3, 15.3, 20.0, 20.0]]
+        "sheet" => [[4.0, 4.0, 10.0, 4.0, 10.0, 10.0, 4.0, 10.0, 4.0, 4.0], [14.0, 4.0, 20.0, 4.0, 20.0, 10.0, 14.0, 10.0, 14.0, 4.0], [4.0, 14.0, 10.0, 14.0, 10.0, 20.0, 4.0, 20.0, 4.0, 14.0], [14.0, 14.0, 20.0, 14.0, 20.0, 20.0, 14.0, 20.0, 14.0, 14.0]]
+        "turn" => [[19.0, 12.0, 18.1, 15.5, 15.5, 18.1, 12.0, 19.0, 8.5, 18.1, 5.9, 15.5, 5.0, 12.0, 5.9, 8.5, 8.5, 5.9, 12.0, 5.0, 15.5, 5.9, 18.6, 8.8], [19.0, 4.4, 19.0, 9.0, 14.4, 9.0]]
+        "flip" => [[12.0, 3.5, 12.0, 6.0], [12.0, 9.0, 12.0, 11.0], [12.0, 14.0, 12.0, 16.0], [12.0, 19.0, 12.0, 20.5], [9.0, 6.5, 9.0, 17.5, 3.5, 17.5, 9.0, 6.5], [15.0, 6.5, 15.0, 17.5, 20.5, 17.5, 15.0, 6.5]]
+        "crop" => [[7.0, 3.0, 7.0, 17.0, 21.0, 17.0], [3.0, 7.0, 17.0, 7.0, 17.0, 21.0]]
+        "adjust" => [[4.0, 7.0, 12.4, 7.0], [17.6, 7.0, 20.0, 7.0], [15.0, 4.6, 17.4, 7.0, 15.0, 9.4, 12.6, 7.0, 15.0, 4.6], [4.0, 17.0, 6.4, 17.0], [11.6, 17.0, 20.0, 17.0], [9.0, 14.6, 11.4, 17.0, 9.0, 19.4, 6.6, 17.0, 9.0, 14.6]]
+        "looks" => [[9.0, 4.0, 12.5, 5.0, 15.0, 8.0, 15.0, 12.0, 12.5, 15.0, 9.0, 16.0, 5.5, 15.0, 3.0, 12.0, 3.0, 8.0, 5.5, 5.0, 9.0, 4.0], [15.0, 8.0, 18.5, 9.0, 21.0, 12.0, 21.0, 16.0, 18.5, 19.0, 15.0, 20.0, 11.5, 19.0, 9.0, 16.0]]
+        "pen" => [[4.0, 20.0, 5.2, 15.4, 16.4, 4.2, 19.8, 7.6, 8.6, 18.8, 4.0, 20.0], [13.8, 6.8, 17.2, 10.2]]
+        "arrow" => [[5.0, 19.0, 19.0, 5.0], [9.5, 5.0, 19.0, 5.0, 19.0, 14.5]]
+        "frame" => [[4.0, 6.0, 20.0, 6.0, 20.0, 18.0, 4.0, 18.0, 4.0, 6.0]]
+        "text" => [[5.0, 8.0, 5.0, 5.0, 19.0, 5.0, 19.0, 8.0], [12.0, 5.0, 12.0, 19.0], [9.5, 19.0, 14.5, 19.0]]
+        "undo" => [[8.5, 5.0, 4.5, 9.0, 8.5, 13.0], [4.5, 9.0, 15.0, 9.0, 18.0, 10.2, 19.5, 13.5, 18.0, 16.8, 15.0, 18.0, 10.0, 18.0]]
+        "save" => [[12.0, 4.0, 12.0, 15.0], [7.5, 10.5, 12.0, 15.0, 16.5, 10.5], [4.5, 16.0, 4.5, 19.5, 19.5, 19.5, 19.5, 16.0]]
+        _ => []
+    }
+    let all = Box4 { x: 0.0, y: 0.0, w: side.to_f64(), h: side.to_f64() }
+    let m = Mask.over(all, side, side)
+    for l in lines {
+        let i: u64 = 0
+        while i + 3 < l.len() {
+            m.line(p2(l[i] * k, l[i + 1] * k), p2(l[i + 2] * k, l[i + 3] * k), 0.85 * k)
+            i += 2
+        }
+    }
+    ink(mut out, m, tint, 1.0, all)
+    out
+}
+
+/// Moves slider `i` to `v`.
+pub fn Session.slide_set(mut s: Session, i: u64, v: i64) {
+    let by = v - s.slide(i)
+    if by != 0 { s.act(slide_op(i, by)) }
+    s.note = ""
+}
+
+/// Rests the choice in a list on row `i`.
+pub fn Session.choose(mut s: Session, i: u64) {
+    if i >= s.items.len() { return }
+    s.item = .Some(i)
+    if s.mode is .Command { s.line = Line.of(s.items[i].value.clone()) }
+}

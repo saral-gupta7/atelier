@@ -1,0 +1,139 @@
+/// Soft-edged shapes. A `Mask` is how much of each pixel a shape covers, from 0 to 1.
+namespace nz
+
+pub struct Mask { x: i64, y: i64, w: u64, h: u64, on: Vec<f32> }
+
+/// An empty mask over `r`, cut to a page `w` by `h`.
+pub fn Mask.over(r: Box4, w: u64, h: u64) -> Mask {
+    let x0 = clampi(r.x.floor().to_i64() - 1, 0, w.to_i64())
+    let y0 = clampi(r.y.floor().to_i64() - 1, 0, h.to_i64())
+    let x1 = clampi((r.x + r.w).ceil().to_i64() + 1, x0, w.to_i64())
+    let y1 = clampi((r.y + r.h).ceil().to_i64() + 1, y0, h.to_i64())
+    let mw = (x1 - x0).to_u64()
+    let mh = (y1 - y0).to_u64()
+    Mask { x: x0, y: y0, w: mw, h: mh, on: Vec.filled(mw * mh, 0.0) }
+}
+
+/// A round-ended line `r` either side of the way from `a` to `b`.
+pub fn Mask.line(mut m: Mask, a: P2, b: P2, r: f64) { m.taper(a, b, r, r) }
+
+/// A round-ended line that goes from `ra` to `rb` either side.
+pub fn Mask.taper(mut m: Mask, a: P2, b: P2, ra: f64, rb: f64) {
+    let far = std.f64.max(ra, rb) + 1.0
+    let at = box_of(a, b).grow(far)
+    let x0 = clampi(at.x.floor().to_i64() - m.x, 0, m.w.to_i64())
+    let x1 = clampi((at.x + at.w).ceil().to_i64() - m.x, 0, m.w.to_i64())
+    let y0 = clampi(at.y.floor().to_i64() - m.y, 0, m.h.to_i64())
+    let y1 = clampi((at.y + at.h).ceil().to_i64() - m.y, 0, m.h.to_i64())
+    if x1 <= x0 { return }
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len2 = dx * dx + dy * dy
+    let inv = if len2 > 0.0 { 1.0 / len2 } else { 0.0 }
+    for y in y0..y1 {
+        let py = (y + m.y).to_f64() + 0.5 - a.y
+        let row = y.to_u64() * m.w
+        for x in x0..x1 {
+            let px = (x + m.x).to_f64() + 0.5 - a.x
+            let t = clampf((px * dx + py * dy) * inv, 0.0, 1.0)
+            let ex = px - dx * t
+            let ey = py - dy * t
+            let c = ra + (rb - ra) * t + 0.5 - (ex * ex + ey * ey).sqrt()
+            if c > 0.0 {
+                let v = std.f64.min(c, 1.0).to_f32()
+                let i = row + x.to_u64()
+                if v > m.on[i] { m.on[i] = v }
+            }
+        }
+    }
+}
+
+/// Fills closed outlines by summing the area each edge covers.
+pub fn Mask.fill(mut m: Mask, edges: [Edge]) {
+    if m.w == 0 || m.h == 0 { return }
+    let stride = m.w + 2
+    let acc: Vec<f32> = Vec.filled(stride * m.h, 0.0)
+    let wide = m.w.to_f64()
+    let ox = m.x.to_f64()
+    let oy = m.y.to_f64()
+    for e in edges {
+        let ax = e.a.x - ox
+        let ay = e.a.y - oy
+        let bx = e.b.x - ox
+        let by = e.b.y - oy
+        if ay != by {
+            let way = if ay < by { 1.0 } else { 0.0 - 1.0 }
+            let (tx, ty, ux, uy) = if ay < by { (ax, ay, bx, by) } else { (bx, by, ax, ay) }
+            let slope = (ux - tx) / (uy - ty)
+            let y0 = std.f64.max(ty, 0.0)
+            let y1 = std.f64.min(uy, m.h.to_f64())
+            let y = y0
+            while y < y1 {
+                let row = y.floor()
+                let next = std.f64.min(row + 1.0, y1)
+                let dy = next - y
+                let xa = clampf(tx + (y - ty) * slope, 0.0, wide)
+                let xb = clampf(tx + (next - ty) * slope, 0.0, wide)
+                let lo = std.f64.min(xa, xb)
+                let hi = std.f64.max(xa, xb)
+                let base = row.to_u64() * stride
+                let i0 = lo.floor()
+                let i1 = hi.floor()
+                if i0 == i1 {
+                    let cover = 1.0 - ((lo + hi) * 0.5 - i0)
+                    let k = base + i0.to_u64()
+                    acc[k] = acc[k] + (way * dy * cover).to_f32()
+                    acc[k + 1] = acc[k + 1] + (way * dy * (1.0 - cover)).to_f32()
+                } else {
+                    let per = dy / (hi - lo)
+                    let x = lo
+                    let done = 0.0
+                    while x < hi {
+                        let cell = x.floor()
+                        let stop = std.f64.min(cell + 1.0, hi)
+                        let part = (stop - x) * per
+                        let cover = 1.0 - ((x + stop) * 0.5 - cell)
+                        let k = base + cell.to_u64()
+                        acc[k] = acc[k] + (way * part * cover).to_f32()
+                        acc[k + 1] = acc[k + 1] + (way * part * (1.0 - cover)).to_f32()
+                        done += part
+                        x = stop
+                    }
+                }
+                y = next
+            }
+        }
+    }
+    for y in 0..m.h {
+        let sum: f32 = 0.0
+        for x in 0..m.w {
+            sum += acc[y * stride + x]
+            let v = std.f32.min(sum.abs(), 1.0)
+            let i = y * m.w + x
+            if v > m.on[i] { m.on[i] = v }
+        }
+    }
+}
+
+/// Turns a filled mask inside out.
+pub fn Mask.invert(mut m: Mask) { for i in 0..m.on.len() { m.on[i] = 1.0 - m.on[i] } }
+
+/// The four sides of a box with rounded corners.
+pub fn round_edges(r: Box4, corner: f64, mut out: Vec<Edge>) {
+    let c = std.f64.min(corner, std.f64.min(r.w, r.h) * 0.5)
+    // Enough steps that no side of the curve shows, however large it is.
+    let steps = std.num.max((c.sqrt() * 1.6).ceil().to_u64(), 8)
+    let first: Option<P2> = .None
+    let last = p2(0.0, 0.0)
+    for q in 0..4u64 {
+        let cx = if q == 0 || q == 3 { r.x + r.w - c } else { r.x + c }
+        let cy = if q < 2 { r.y + r.h - c } else { r.y + c }
+        for i in 0..=steps {
+            let t = (q.to_f64() + i.to_f64() / steps.to_f64()) * std.f64.HALF_PI
+            let p = p2(cx + c * t.cos(), cy + c * t.sin())
+            if first is .None { first = .Some(p) } else { out.push(Edge { a: last, b: p }) }
+            last = p
+        }
+    }
+    if first is .Some(p) { out.push(Edge { a: last, b: p }) }
+}

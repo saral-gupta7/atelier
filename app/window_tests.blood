@@ -1,0 +1,33 @@
+/// That what the window hears reaches the session.
+namespace nozoku
+
+priv fn hear(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.FakeShell, i: ui.Input) {
+    sc.input(mut a, i)
+    let _ = sc.step(a, mut sh, ui.OutlineText { advance: 8.5 })
+}
+
+test "keys, words and the pointer all come through" {
+    let a = App { f: Face { s: nz.Session { windowed: true } } }
+    let sc = ui.Scene.open<Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = sc.step(a, mut sh, ui.OutlineText { advance: 8.5 })
+    ui.dispatch(mut sc, mut a, Msg.Start)
+    let _ = sc.step(a, mut sh, ui.OutlineText { advance: 8.5 })
+    hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Escape })
+    hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Tab })
+    hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Space })
+    hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "r" })
+    hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Char { ch: 119u32 }, mods: ui.Mods { ctrl: true } })
+    let got = ""
+    for m in a.inbox {
+        got = "$got|${match m { .Key(k) => "key ${k.ch} ${k.ctrl}", .Text(t) => t.clone(), _ => "other" }}"
+    }
+    assert got == "|key ${nz.ESC} false|key ${nz.TAB} false|key 32 false|r|key 119 true"
+    a.inbox.clear()
+    hear(mut sc, mut a, mut sh, ui.Input.Down { x: 300.0, y: 200.0 })
+    hear(mut sc, mut a, mut sh, ui.Input.Move { x: 320.0, y: 210.0 })
+    hear(mut sc, mut a, mut sh, ui.Input.Up { x: 320.0, y: 210.0 })
+    let at = ""
+    for m in a.inbox { if m is .Point { how, x, .. } { at = "$at|${match how { .Down => "down", .Up => "up", _ => "move" }} ${x.to_u64()}" } }
+    assert at == "|down 300|move 320|up 320"
+}

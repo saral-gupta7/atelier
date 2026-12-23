@@ -1,0 +1,278 @@
+/// Arrows, pen lines, boxes and words, drawn into pixels.
+namespace nz
+
+/// Lays a colour over straight RGBA through a mask, inside `clip`.
+fn ink(mut out: image.Image, m: Mask, tint: u32, strength: f64, clip: Box4) {
+    let r = ((tint >> 16) & 255).to_f32()
+    let g = ((tint >> 8) & 255).to_f32()
+    let b = (tint & 255).to_f32()
+    let wide = out.w.to_u64()
+    let s = strength.to_f32()
+    let x0 = clampi(clip.x.round().to_i64() - m.x, 0, m.w.to_i64()).to_u64()
+    let x1 = clampi((clip.x + clip.w).round().to_i64() - m.x, 0, m.w.to_i64()).to_u64()
+    let y0 = clampi(clip.y.round().to_i64() - m.y, 0, m.h.to_i64()).to_u64()
+    let y1 = clampi((clip.y + clip.h).round().to_i64() - m.y, 0, m.h.to_i64()).to_u64()
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let c = m.on[y * m.w + x] * s
+            if c > 0.002 {
+                let o = ((y + m.y.to_u64()) * wide + x + m.x.to_u64()) * 4
+                let under = out.pixels[o + 3].to_f32() / 255.0
+                let all = c + under * (1.0 - c)
+                let t = c / all
+                out.pixels[o] = (out.pixels[o].to_f32() * (1.0 - t) + r * t + 0.5).to_u8()
+                out.pixels[o + 1] = (out.pixels[o + 1].to_f32() * (1.0 - t) + g * t + 0.5).to_u8()
+                out.pixels[o + 2] = (out.pixels[o + 2].to_f32() * (1.0 - t) + b * t + 0.5).to_u8()
+                out.pixels[o + 3] = (all * 255.0 + 0.5).to_u8()
+            }
+        }
+    }
+}
+
+/// A pen's points made round: each corner becomes a curve through the middles of its sides.
+priv fn rounded(at: Vec<P2>, t: Affine) -> Vec<P2> {
+    let out: Vec<P2> = []
+    let n = at.len()
+    if n < 3 {
+        for p in at { out.push(t.at(p)) }
+        return out
+    }
+    out.push(t.at(at[0]))
+    for i in 1..n - 1 {
+        let a = if i == 1 { t.at(at[0]) } else { t.at(at[i - 1].mid(at[i])) }
+        let c = t.at(at[i])
+        let b = if i == n - 2 { t.at(at[n - 1]) } else { t.at(at[i].mid(at[i + 1])) }
+        let steps = clampi(((a.gap(c) + c.gap(b)) / 3.0).to_i64(), 2, 24)
+        for s in 1..=steps {
+            let q = s.to_f64() / steps.to_f64()
+            let r = 1.0 - q
+            out.push(p2(r * r * a.x + 2.0 * r * q * c.x + q * q * b.x, r * r * a.y + 2.0 * r * q * c.y + q * q * b.y))
+        }
+    }
+    out
+}
+
+priv fn span_of(ps: [P2]) -> Box4 {
+    if ps.len() == 0 { return Box4 { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    let lo = ps[0]
+    let hi = ps[0]
+    for p in ps {
+        lo = p2(std.f64.min(lo.x, p.x), std.f64.min(lo.y, p.y))
+        hi = p2(std.f64.max(hi.x, p.x), std.f64.max(hi.y, p.y))
+    }
+    box_of(lo, hi)
+}
+
+priv fn edges_span(es: [Edge]) -> Box4 {
+    if es.len() == 0 { return Box4 { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    let lo = es[0].a
+    let hi = es[0].a
+    for e in es {
+        lo = p2(std.f64.min(lo.x, std.f64.min(e.a.x, e.b.x)), std.f64.min(lo.y, std.f64.min(e.a.y, e.b.y)))
+        hi = p2(std.f64.max(hi.x, std.f64.max(e.a.x, e.b.x)), std.f64.max(hi.y, std.f64.max(e.a.y, e.b.y)))
+    }
+    box_of(lo, hi)
+}
+
+/// Runs a soft shade under a mask so that a mark reads on any picture.
+priv fn shade(mut out: image.Image, m: Mask, by: f64, clip: Box4) needs { std.tasks.Tasks } {
+    let pad = (by * 2.0).ceil().to_i64() + 1
+    let r = Box4 { x: (m.x - pad).to_f64(), y: (m.y - pad).to_f64(), w: m.w.to_f64() + (pad * 2).to_f64(), h: m.h.to_f64() + (pad * 2).to_f64() }
+    let big = Mask.over(r, out.w.to_u64(), out.h.to_u64())
+    if big.w == 0 || big.h == 0 { return }
+    let tmp = blank(big.w, big.h)
+    for y in 0..m.h {
+        for x in 0..m.w {
+            let bx = x.to_i64() + m.x - big.x
+            let by2 = y.to_i64() + m.y - big.y
+            if bx >= 0 && by2 >= 0 && bx < big.w.to_i64() && by2 < big.h.to_i64() {
+                tmp.pixels[((by2.to_u64() * big.w + bx.to_u64()) * 4)] = (m.on[y * m.w + x] * 255.0).to_u8()
+            }
+        }
+    }
+    for i in 0..big.w * big.h { tmp.pixels[i * 4 + 3] = 255 }
+    soften(mut tmp, by)
+    for i in 0..big.w * big.h { big.on[i] = tmp.pixels[i * 4].to_f32() / 255.0 }
+    ink(mut out, big, 0x000000, 0.42, clip)
+}
+
+/// The corners of a two-point mark, as the picture is turned now.
+priv fn corners(m: Mark, t: Affine) -> Vec<P2> {
+    let a = m.at[0]
+    let b = m.at[m.at.len() - 1]
+    [t.at(a), t.at(p2(b.x, a.y)), t.at(b), t.at(p2(a.x, b.y))]
+}
+
+priv fn inside_edges(ps: [P2]) -> Vec<Edge> {
+    let es: Vec<Edge> = []
+    for i in 0..ps.len() { es.push(Edge { a: ps[i], b: ps[(i + 1) % ps.len()] }) }
+    es
+}
+
+/// The lines of some words, each standing on its own line.
+fn word_edges(f: Font, words: str, set: Affine) -> Vec<Edge> {
+    let es: Vec<Edge> = []
+    let y = 0.0
+    for line in words.split("\n") {
+        f.trace(line, shift(0.0, y).then(set), mut es)
+        y += 1.22
+    }
+    es
+}
+
+/// The room some words take, in letters: `y` is above the line they stand on.
+pub fn word_box(f: Font, words: str) -> Box4 {
+    let w: f64 = 0.0
+    let n: f64 = 0.0
+    for line in words.split("\n") {
+        w = std.f64.max(w, f.measure(line))
+        n += 1.0
+    }
+    Box4 { x: 0.0, y: 0.0 - 0.86, w, h: 1.22 * n - 0.1 }
+}
+
+/// Draws one mark. `t` goes from the file's pixels to `out`'s; `clip` is where the picture is.
+fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Font) needs { std.tasks.Tasks } {
+    let k = t.scale()
+    let w = out.w.to_u64()
+    let h = out.h.to_u64()
+    if m.at.len() == 0 { return }
+    let r = std.f64.max(m.size * k, 0.6)
+    match m.kind {
+        .Pen => {
+            let ps = rounded(m.at, t)
+            let mask = Mask.over(span_of(ps).grow(r + 1.0), w, h)
+            if ps.len() == 1 { mask.line(ps[0], ps[0], r) }
+            for i in 1..ps.len() { mask.line(ps[i - 1], ps[i], r) }
+            shade(mut out, mask, r * 0.7, clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Line | .Arrow => {
+            let a = t.at(m.at[0])
+            let b = t.at(m.at[m.at.len() - 1])
+            let len = a.gap(b)
+            let mask = Mask.over(box_of(a, b).grow(r * 7.0 + 2.0), w, h)
+            if m.kind is .Line || len < 1.0 { mask.line(a, b, r) } else {
+                // A shaft that swells toward a head with soft corners.
+                let ux = (b.x - a.x) / len
+                let uy = (b.y - a.y) / len
+                let head = std.f64.min(r * 6.4, len * 0.62)
+                let half = head * 0.56
+                let c = r * 0.62
+                let tip = p2(b.x - ux * c, b.y - uy * c)
+                let bx = b.x - ux * head
+                let by = b.y - uy * head
+                let l = p2(bx - uy * half, by + ux * half)
+                let q = p2(bx + uy * half, by - ux * half)
+                let notch = p2(b.x - ux * head * 0.80, b.y - uy * head * 0.80)
+                mask.taper(a, notch, r * 0.55, r * 1.05)
+                let es: Vec<Edge> = []
+                let ring: [P2; 4] = [tip, l, notch, q]
+                for i in 0..4u64 { es.push(Edge { a: ring[i], b: ring[(i + 1) % 4] }) }
+                mask.fill(es)
+                for i in 0..4u64 { mask.line(ring[i], ring[(i + 1) % 4], c) }
+            }
+            shade(mut out, mask, r * 0.8, clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Frame => {
+            let ps = corners(m, t)
+            let mask = Mask.over(span_of(ps).grow(r + 1.0), w, h)
+            for i in 0..4u64 { mask.line(ps[i], ps[(i + 1) % 4], r) }
+            shade(mut out, mask, r * 0.7, clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Ring => {
+            let a = m.at[0]
+            let b = m.at[m.at.len() - 1]
+            let c = a.mid(b)
+            let rx = (b.x - a.x).abs() * 0.5
+            let ry = (b.y - a.y).abs() * 0.5
+            let ps: Vec<P2> = []
+            for i in 0..=96u64 {
+                let q = i.to_f64() / 96.0 * std.f64.TAU
+                ps.push(t.at(p2(c.x + rx * q.cos(), c.y + ry * q.sin())))
+            }
+            let mask = Mask.over(span_of(ps).grow(r + 1.0), w, h)
+            for i in 1..ps.len() { mask.line(ps[i - 1], ps[i], r) }
+            shade(mut out, mask, r * 0.7, clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Glow => {
+            let ps = corners(m, t)
+            let mask = Mask.over(span_of(ps), w, h)
+            mask.fill(inside_edges(ps))
+            ink(mut out, mask, m.tint, 0.38, clip)
+        }
+        .Words => {
+            let es = word_edges(f, m.words, m.set.then(t))
+            if es.len() == 0 { return }
+            let mask = Mask.over(edges_span(es), w, h)
+            mask.fill(es)
+            shade(mut out, mask, m.set.scale() * k * 0.10, clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Blur | .Pixels => {
+            let ps = corners(m, t)
+            let mask = Mask.over(span_of(ps).meet(clip), w, h)
+            if mask.w == 0 || mask.h == 0 { return }
+            mask.fill(inside_edges(ps))
+            let far = if m.kind is .Blur { e.reach(m.size.to_i64()) * k } else { 0.0 }
+            let around = Mask.over(span_of(ps).meet(clip).grow(far * 2.0), w, h)
+            let tile = blank(around.w, around.h)
+            for y in 0..around.h {
+                let from = ((y + around.y.to_u64()) * w + around.x.to_u64()) * 4
+                for x in 0..around.w * 4 { tile.pixels[y * around.w * 4 + x] = out.pixels[from + x] }
+            }
+            if m.kind is .Blur { soften(mut tile, far) } else {
+                let side = std.f64.max(std.f64.max(m.size * k, 2.0), 1.0)
+                squares(mut tile, side, mask.x - around.x, mask.y - around.y)
+            }
+            for y in 0..mask.h {
+                for x in 0..mask.w {
+                    let c = mask.on[y * mask.w + x]
+                    if c > 0.0 {
+                        let o = ((y + mask.y.to_u64()) * w + x + mask.x.to_u64()) * 4
+                        let q = ((y + (mask.y - around.y).to_u64()) * around.w + x + (mask.x - around.x).to_u64()) * 4
+                        for i in 0..4u64 {
+                            out.pixels[o + i] = (out.pixels[o + i].to_f32() * (1.0 - c) + tile.pixels[q + i].to_f32() * c + 0.5).to_u8()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Replaces a picture by squares of its mean colours, counted from `(ox, oy)`.
+priv fn squares(mut i: image.Image, side: f64, ox: i64, oy: i64) {
+    let w = i.w.to_u64()
+    let h = i.h.to_u64()
+    let y0 = oy.to_f64()
+    while y0 < h.to_f64() {
+        let ya = y0.round().to_u64()
+        let yb = std.num.min((y0 + side).round().to_u64(), h)
+        let x0 = ox.to_f64()
+        while x0 < w.to_f64() {
+            let xa = x0.round().to_u64()
+            let xb = std.num.min((x0 + side).round().to_u64(), w)
+            let sum: [u64; 4] = [0, 0, 0, 0]
+            let n: u64 = 0
+            for y in ya..yb {
+                for x in xa..xb {
+                    for c in 0..4u64 { sum[c] = sum[c] + i.pixels[(y * w + x) * 4 + c].to_u64() }
+                    n += 1
+                }
+            }
+            if n > 0 {
+                for y in ya..yb {
+                    for x in xa..xb {
+                        for c in 0..4u64 { i.pixels[(y * w + x) * 4 + c] = (sum[c] / n).to_u8() }
+                    }
+                }
+            }
+            x0 += side
+        }
+        y0 += side
+    }
+}

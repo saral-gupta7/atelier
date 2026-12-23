@@ -1,0 +1,144 @@
+/// The window cut into panes, as Vim cuts it.
+namespace nz
+
+/// One cut, or one pane when `pane` is set.
+@derive(Copy)
+priv struct Node { pane: Option<u64> = .None, down: bool = false, share: f64 = 0.5, a: u64 = 0, b: u64 = 0, up: Option<u64> = .None }
+
+pub struct Splits { nodes: Vec<Node>, root: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum Way { Left, Down, Up, Right }
+
+@derive(Copy)
+pub struct Placed { pub pane: u64, pub at: Box4 }
+
+pub fn Splits.new(pane: u64) -> Splits { Splits { nodes: [Node { pane: .Some(pane) }] } }
+
+priv fn node_of(s: Splits, pane: u64) -> Option<u64> {
+    let todo: Vec<u64> = [s.root]
+    while todo.try_pop() is .Some(i) {
+        let n = s.nodes[i]
+        if n.pane is .Some(p) { if p == pane { return .Some(i) } } else {
+            todo.push(n.a)
+            todo.push(n.b)
+        }
+    }
+    .None
+}
+
+/// Cuts `pane` in two and puts `fresh` after it.
+pub fn Splits.cut(mut s: Splits, pane: u64, fresh: u64, down: bool) {
+    let .Some(i) = node_of(s, pane) else { return }
+    let a = s.nodes.len()
+    s.nodes.push(Node { pane: .Some(pane), up: .Some(i) })
+    s.nodes.push(Node { pane: .Some(fresh), up: .Some(i) })
+    let up = s.nodes[i].up
+    s.nodes[i] = Node { down, a, b: a + 1, up }
+    s.even()
+}
+
+/// Takes a pane out; what was beside it takes its room. False when it is the only one.
+pub fn Splits.drop(mut s: Splits, pane: u64) -> bool {
+    let .Some(i) = node_of(s, pane) else { return false }
+    let .Some(up) = s.nodes[i].up else { return false }
+    let other = if s.nodes[up].a == i { s.nodes[up].b } else { s.nodes[up].a }
+    let above = s.nodes[up].up
+    let n = s.nodes[other]
+    s.nodes[up] = Node { up: above, ..n }
+    if n.pane is .None {
+        s.nodes[n.a].up = .Some(up)
+        s.nodes[n.b].up = .Some(up)
+    }
+    s.even()
+    true
+}
+
+priv fn along(s: Splits, i: u64, down: bool) -> f64 {
+    let n = s.nodes[i]
+    if n.pane is .Some(_) || n.down != down { 1.0 } else { along(s, n.a, down) + along(s, n.b, down) }
+}
+
+/// Gives every pane in a row, or a column, the same room.
+pub fn Splits.even(mut s: Splits) {
+    for i in 0..s.nodes.len() {
+        let n = s.nodes[i]
+        if n.pane is .None {
+            let a = along(s, n.a, n.down)
+            let b = along(s, n.b, n.down)
+            s.nodes[i].share = a / (a + b)
+        }
+    }
+}
+
+/// Makes a pane wider or taller by `by` of what it is cut from.
+pub fn Splits.size(mut s: Splits, pane: u64, down: bool, by: f64) {
+    let at = node_of(s, pane)
+    while at is .Some(i) {
+        let .Some(up) = s.nodes[i].up else { return }
+        if s.nodes[up].down == down {
+            let sign = if s.nodes[up].a == i { by } else { 0.0 - by }
+            s.nodes[up].share = clampf(s.nodes[up].share + sign, 0.1, 0.9)
+            return
+        }
+        at = .Some(up)
+    }
+}
+
+/// Where every pane goes in `r`. `whole` keeps to whole units.
+pub fn Splits.place(s: Splits, r: Box4, gap_x: f64, gap_y: f64, whole: bool) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    put(s, s.root, r, gap_x, gap_y, whole, mut out)
+    out
+}
+
+priv fn put(s: Splits, i: u64, r: Box4, gx: f64, gy: f64, whole: bool, mut out: Vec<Placed>) {
+    let n = s.nodes[i]
+    if n.pane is .Some(p) {
+        out.push(Placed { pane: p, at: r })
+        return
+    }
+    let all = if n.down { r.h - gy } else { r.w - gx }
+    let first = all * n.share
+    if whole { first = first.round() }
+    first = clampf(first, 0.0, std.f64.max(all, 0.0))
+    if n.down {
+        put(s, n.a, Box4 { h: first, ..r }, gx, gy, whole, mut out)
+        put(s, n.b, Box4 { y: r.y + first + gy, h: std.f64.max(all - first, 0.0), ..r }, gx, gy, whole, mut out)
+    } else {
+        put(s, n.a, Box4 { w: first, ..r }, gx, gy, whole, mut out)
+        put(s, n.b, Box4 { x: r.x + first + gx, w: std.f64.max(all - first, 0.0), ..r }, gx, gy, whole, mut out)
+    }
+}
+
+/// The pane next to `pane` that way.
+pub fn neighbour(all: Vec<Placed>, pane: u64, way: Way) -> Option<u64> {
+    let me: Option<Box4> = .None
+    for p in all { if p.pane == pane { me = .Some(p.at) } }
+    let .Some(m) = me else { return .None }
+    let best: Option<u64> = .None
+    let least = 1.0e18
+    for p in all {
+        if p.pane != pane {
+            let o = p.at
+            let (gone, side) = match way {
+                .Left => (m.x - (o.x + o.w), m.y + m.h * 0.5 - (o.y + o.h * 0.5))
+                .Right => (o.x - (m.x + m.w), m.y + m.h * 0.5 - (o.y + o.h * 0.5))
+                .Up => (m.y - (o.y + o.h), m.x + m.w * 0.5 - (o.x + o.w * 0.5))
+                .Down => (o.y - (m.y + m.h), m.x + m.w * 0.5 - (o.x + o.w * 0.5))
+            }
+            let meets = match way {
+                .Left | .Right => o.y < m.y + m.h && o.y + o.h > m.y
+                .Up | .Down => o.x < m.x + m.w && o.x + o.w > m.x
+            }
+            if gone > 0.0 - 0.5 && meets {
+                let far = gone * 4.0 + side.abs()
+                if far < least {
+                    least = far
+                    best = .Some(p.pane)
+                }
+            }
+        }
+    }
+    best
+}

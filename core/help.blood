@@ -1,0 +1,70 @@
+/// Every key, in the order a person meets them.
+namespace nz
+
+pub struct Hint { pub keys: str, pub does: str }
+
+/// A line with no keys is a heading.
+pub const HELP: [Hint; 62] = [
+    Hint { keys: "", does: "Look" }
+    Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
+    Hint { keys: "n  N", does: "Next, previous; or the next name found by /" }
+    Hint { keys: "gg  G  7G", does: "First, last, seventh" }
+    Hint { keys: "+  -  0", does: "Larger, smaller, all of it" }
+    Hint { keys: "z1  z2  zf  zw", does: "Actual size, double, fill, full width" }
+    Hint { keys: "^D  ^U  ^F  ^B", does: "Half a screen, a whole screen" }
+    Hint { keys: "Space", does: "Find a picture by name" }
+    Hint { keys: "Tab", does: "All of them, small" }
+    Hint { keys: "\\", does: "Before and after" }
+    Hint { keys: "", does: "Change" }
+    Hint { keys: "r  R", does: "Turn right, left" }
+    Hint { keys: "f  F", does: "Flip across, down" }
+    Hint { keys: "<  >", does: "Tilt by a degree" }
+    Hint { keys: "b  B", does: "Blur more, less" }
+    Hint { keys: "o  O", does: "Fade out, back in" }
+    Hint { keys: "a", does: "Adjust: blur, opacity, light, contrast, colour, warmth" }
+    Hint { keys: "e", does: "Filters; then a letter, or h l and Enter" }
+    Hint { keys: "u  ^R  .", does: "Undo, redo, do it again" }
+    Hint { keys: "", does: "Choose an area: v" }
+    Hint { keys: "h j k l  o", does: "Move this corner; take the other one" }
+    Hint { keys: "c", does: "Crop to it" }
+    Hint { keys: "b  x", does: "Blur it, hide it in squares" }
+    Hint { keys: "s  r  g", does: "Frame it, ring it, highlight it" }
+    Hint { keys: "y", does: "Copy it" }
+    Hint { keys: "", does: "Draw" }
+    Hint { keys: "p", does: "Pen: drag, or Space and h j k l" }
+    Hint { keys: "A", does: "Arrow; Space sets each end" }
+    Hint { keys: "s", does: "Frame; then o ring, n line, g highlight, b blur" }
+    Hint { keys: "i", does: "Write. Esc when you are done" }
+    Hint { keys: "c  +  -", does: "Colour, heavier, lighter" }
+    Hint { keys: "Tab  ^T  ^D", does: "Colour, larger, smaller, while writing" }
+    Hint { keys: "m", does: "Pick up a mark: h j k l, + -, c, x" }
+    Hint { keys: "x", does: "Take off the last mark" }
+    Hint { keys: "", does: "Panes" }
+    Hint { keys: "^W v  ^W s", does: "Split beside, below" }
+    Hint { keys: "^W h j k l", does: "Move between them" }
+    Hint { keys: "^W > < + -", does: "Wider, narrower, taller, shorter" }
+    Hint { keys: "^W =  ^W z", does: "All the same; only this one for now" }
+    Hint { keys: "^W o  ^W q", does: "Close the others, close this" }
+    Hint { keys: ":set scrollbind", does: "Zoom and move them together" }
+    Hint { keys: "", does: "Save and leave" }
+    Hint { keys: ":w", does: "Save a copy; noz asks what to call it" }
+    Hint { keys: ":w name.jpg", does: "Save it as that, in that format" }
+    Hint { keys: "y", does: "Copy the picture" }
+    Hint { keys: ":q  :q!  ZZ", does: "Leave, leave anyway, save and leave" }
+    Hint { keys: "", does: "As in Vim" }
+    Hint { keys: "3r  20b  5n", does: "Numbers go before most keys" }
+    Hint { keys: "qa … q  @a  @@", does: "Record keys, play them, play them again" }
+    Hint { keys: ":  Tab  ↑", does: "Commands, what could come next, earlier ones" }
+    Hint { keys: "/", does: "Search names" }
+    Hint { keys: "", does: "Commands" }
+    Hint { keys: ":e file", does: "Open a picture or a folder" }
+    Hint { keys: ":vs file  :sp file", does: "Open it in a split" }
+    Hint { keys: ":rotate 12", does: "Any number of degrees" }
+    Hint { keys: ":crop 16:9", does: "Cut to a shape" }
+    Hint { keys: ":blur 20  :light +10", does: "Set one, or change it" }
+    Hint { keys: ":filter dusk", does: "A filter by name" }
+    Hint { keys: ":text words", does: "Write in the middle" }
+    Hint { keys: ":theme vague", does: "Other colours" }
+    Hint { keys: ":reset", does: "As it was when it was opened" }
+    Hint { keys: ":info", does: "Where it is and how large" }
+]

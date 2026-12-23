@@ -1,0 +1,200 @@
+/// A picture on disk, what has been done to it, and the way back.
+namespace nz
+
+pub struct Doc {
+    pub path: str
+    pub name: str
+    pub pic: Option<Pic> = .None
+    pub thumb: Option<image.Image> = .None
+    pub tried: bool = false
+    /// Why it could not be read.
+    pub why: str = ""
+    pub bytes: u64 = 0
+    /// How the file asks to be shown, before anything was done to it.
+    base: Edit = Edit {}
+    pub edit: Edit = Edit {}
+    undo: Vec<Edit> = []
+    redo: Vec<Edit> = []
+    tag: u64 = 0
+    pub rev: u64 = 1
+    saved: u64 = 1
+    used: u64 = 0
+}
+
+pub fn Doc.at(path: str) -> Doc {
+    let name = std.path.file_name(path) ?? path.clone()
+    Doc { path: path.clone(), name }
+}
+
+pub fn Doc.changed(d: Doc) -> bool { d.rev != d.saved && d.undo.len() > 0 }
+
+/// Remembers the picture as it is. Steps with the same `tag` in a row undo together.
+fn Doc.keep(mut d: Doc, tag: u64) {
+    if tag == 0 || tag != d.tag || d.undo.len() == 0 {
+        d.undo.push(d.edit.clone())
+        if d.undo.len() > 200 { let _ = try d.undo.remove(0) }
+    }
+    d.tag = tag
+    d.redo.clear()
+    d.rev += 1
+}
+
+fn Doc.back(mut d: Doc) -> bool {
+    let .Some(e) = d.undo.try_pop() else { return false }
+    let now = std.mem.replace(mut d.edit, move e)
+    d.redo.push(move now)
+    d.tag = 0
+    d.rev += 1
+    true
+}
+
+fn Doc.forth(mut d: Doc) -> bool {
+    let .Some(e) = d.redo.try_pop() else { return false }
+    let now = std.mem.replace(mut d.edit, move e)
+    d.undo.push(move now)
+    d.tag = 0
+    d.rev += 1
+    true
+}
+
+pub const KINDS: [str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "qoi", "ppm", "pgm", "jfif"]
+
+pub fn kind_of(path: str) -> str { (std.path.extension(path) ?? "").lower() }
+
+pub fn is_picture(path: str) -> bool {
+    let k = kind_of(path)
+    for x in KINDS { if x == k { return true } }
+    false
+}
+
+/// Names in the order a person expects: `2` before `10`.
+pub fn natural(a: str, b: str) -> Ordering {
+    let x: [u8] = a
+    let y: [u8] = b
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < x.len() && j < y.len() {
+        if digit(x[i]) && digit(y[j]) {
+            while i < x.len() && x[i] == '0' { i += 1 }
+            while j < y.len() && y[j] == '0' { j += 1 }
+            let p = i
+            let q = j
+            while i < x.len() && digit(x[i]) { i += 1 }
+            while j < y.len() && digit(y[j]) { j += 1 }
+            if i - p != j - q { return (i - p).cmp(j - q) }
+            for k in 0..i - p { if x[p + k] != y[q + k] { return x[p + k].cmp(y[q + k]) } }
+        } else {
+            let c = low(x[i])
+            let d = low(y[j])
+            if c != d { return c.cmp(d) }
+            i += 1
+            j += 1
+        }
+    }
+    (x.len() - i).cmp(y.len() - j)
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+priv fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// The pictures in a folder, by name.
+pub fn pictures_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(if dir.is_empty() { "." } else { dir }) ?? []
+    for e in found { if !(e.kind is .Dir) && !e.name.starts_with(".") && is_picture(e.name) { names.push(e.name.clone()) } }
+    names.sort_by { a, b => natural(a, b) }
+    let out: Vec<str> = []
+    for n in names { out.push(if dir.is_empty() { n.clone() } else { std.path.join(dir, n) }) }
+    out
+}
+
+/// The way up a camera wrote into a JPEG, 1 to 8.
+fn camera_way(b: [u8]) -> u64 {
+    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 { return 1 }
+    let at: u64 = 2
+    while at + 4 < b.len() && b[at] == 0xff {
+        let size = (b[at + 2].to_u64() << 8) | b[at + 3].to_u64()
+        if b[at + 1] == 0xda { return 1 }
+        if b[at + 1] == 0xe1 && at + 4 + 14 < b.len() && b[at + 4] == 'E' && b[at + 5] == 'x' && b[at + 6] == 'i' && b[at + 7] == 'f' {
+            let t = at + 10
+            let small = b[t] == 'I'
+            let dir = t + num(b, t + 4, 4, small)
+            let n = num(b, dir, 2, small)
+            for i in 0..n {
+                let e = dir + 2 + i * 12
+                if num(b, e, 2, small) == 0x0112 {
+                    let v = num(b, e + 8, 2, small)
+                    return if v >= 1 && v <= 8 { v } else { 1 }
+                }
+            }
+            return 1
+        }
+        at += 2 + size
+    }
+    1
+}
+
+priv fn num(b: [u8], at: u64, n: u64, small: bool) -> u64 {
+    if at + n > b.len() { return 0 }
+    let v: u64 = 0
+    for i in 0..n { v = (v << 8) | b[if small { at + n - 1 - i } else { at + i }].to_u64() }
+    v
+}
+
+fn stand_up(mut e: Edit, way: u64) {
+    match way {
+        2 => e.flip(false)
+        3 => e.turn(2)
+        4 => e.flip(true)
+        5 => { e.turn(1); e.flip(false) }
+        6 => e.turn(1)
+        7 => { e.turn(3); e.flip(false) }
+        8 => e.turn(3)
+        _ => ()
+    }
+}
+
+/// Reads and decodes the file if that hasn't been done.
+pub fn Doc.load(mut d: Doc) needs { std.sys.Fs } {
+    if d.pic is .Some(_) || d.tried { return }
+    d.tried = true
+    let got = try {
+        let bytes = std.sys.Fs.read(d.path)?
+        d.bytes = bytes.len()
+        let way = camera_way(bytes)
+        let i = image.decode(bytes, image.Caps { max_pixels: 67_000_000, max_chunks: 65536 })?
+        let e = Edit.fresh(i.w, i.h)
+        stand_up(mut e, way)
+        if d.undo.len() == 0 && d.redo.len() == 0 { d.edit = e.clone() }
+        d.base = move e
+        d.pic = .Some(Pic.of(move i))
+        ""
+    } catch {
+        std.sys.IoError { .. } => "There is no file here that can be read"
+        image.Error.PixelLimit { w, h } => "$w × $h is larger than noz can open"
+        image.Error.Unsupported => "This kind of picture isn’t one noz can read"
+        image.Error.Malformed => "The file is damaged, or isn’t a picture"
+    }
+    d.why = got
+}
+
+/// Turns a picture into a file of the kind its name asks for.
+pub fn encode(i: image.Image, kind: str) -> Vec<u8> fails { image.Error } {
+    match kind {
+        "jpg" | "jpeg" | "jfif" => image.jpeg_encode(image.flatten_rgba(i, 0xffffff), 93)?
+        "webp" => image.webp_encode(i)?
+        "bmp" => image.bmp_encode(i)?
+        "qoi" => image.qoi_encode(i)?
+        "ppm" => image.ppm_encode(image.flatten_rgba(i, 0xffffff))?
+        "gif" => image.gif_encode(i)?
+        _ => image.png_encode(i)?
+    }
+}
+
+pub fn can_write(kind: str) -> bool { kind == "png" || kind == "jpg" || kind == "jpeg" || kind == "webp" || kind == "bmp" || kind == "qoi" || kind == "ppm" || kind == "gif" }
+
+pub fn size_words(n: u64) -> str {
+    if n < 1000 { return "$n bytes" }
+    if n < 1_000_000 { return "${n / 1000} KB" }
+    "${n / 1_000_000}.${(n / 100_000) % 10} MB"
+}

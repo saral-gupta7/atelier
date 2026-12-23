@@ -1,0 +1,418 @@
+/// The line at the foot of the screen: `:` commands, `/` search, names for copies, and the finder.
+namespace nz
+
+pub struct Verb { pub name: str, pub args: str, pub note: str }
+
+pub const VERBS: [Verb; 34] = [
+    Verb { name: "w", args: "[name]", note: "Save a copy, beside the picture" }
+    Verb { name: "wq", args: "[name]", note: "Save a copy and close" }
+    Verb { name: "q", args: "", note: "Close this pane, or leave" }
+    Verb { name: "qa", args: "", note: "Leave" }
+    Verb { name: "e", args: "file", note: "Open a picture or a folder" }
+    Verb { name: "vs", args: "[file]", note: "Split, side by side" }
+    Verb { name: "sp", args: "[file]", note: "Split, one above the other" }
+    Verb { name: "only", args: "", note: "Keep only this pane" }
+    Verb { name: "filter", args: "name", note: "Put a filter on, or take it off" }
+    Verb { name: "rotate", args: "degrees", note: "Turn by any number of degrees" }
+    Verb { name: "flip", args: "h | v", note: "Mirror it" }
+    Verb { name: "crop", args: "16:9 | 800x600+0+0", note: "Cut it to a shape or an area" }
+    Verb { name: "blur", args: "0-100", note: "Soften the whole picture" }
+    Verb { name: "opacity", args: "0-100", note: "Let what is behind it through" }
+    Verb { name: "light", args: "-100-100", note: "Brighter or darker" }
+    Verb { name: "contrast", args: "-100-100", note: "Harder or softer" }
+    Verb { name: "colour", args: "-100-100", note: "More colour, or none" }
+    Verb { name: "warmth", args: "-100-100", note: "Toward amber, or blue" }
+    Verb { name: "text", args: "words", note: "Write in the middle of the view" }
+    Verb { name: "pen", args: "", note: "Draw" }
+    Verb { name: "arrow", args: "", note: "Point at something" }
+    Verb { name: "zoom", args: "percent | fit | fill", note: "How large it is shown" }
+    Verb { name: "next", args: "", note: "The next picture" }
+    Verb { name: "prev", args: "", note: "The picture before" }
+    Verb { name: "sheet", args: "", note: "All of them, small" }
+    Verb { name: "copy", args: "", note: "Copy the picture as it is now" }
+    Verb { name: "info", args: "", note: "Where it is and how large" }
+    Verb { name: "undo", args: "", note: "One step back" }
+    Verb { name: "redo", args: "", note: "One step on" }
+    Verb { name: "reset", args: "", note: "As it was when it was opened" }
+    Verb { name: "theme", args: "name", note: "Change the colours" }
+    Verb { name: "set", args: "scrollbind", note: "Move every pane together" }
+    Verb { name: "browse", args: "", note: "Choose files in a window" }
+    Verb { name: "help", args: "", note: "Every key" }
+]
+
+fn Session.ask(mut s: Session, m: Mode, text: str) needs { std.sys.Fs } {
+    if m is .Command { s.kept_theme = s.theme }
+    let sheet = s.mode is .Sheet && m is .Search
+    s.sheet_search = sheet
+    s.mode = m
+    s.line = Line.of(text.clone())
+    s.typed = text.clone()
+    s.note = ""
+    s.past_at = s.past.len()
+    s.items.clear()
+    s.item = .None
+    s.typed_more()
+}
+
+/// Opens the line for a copy's name, with one ready.
+fn Session.ask_name(mut s: Session) needs { std.sys.Fs } {
+    let name = s.copy_name()
+    s.mode = .Save
+    s.items.clear()
+    s.item = .None
+    let end = name.len() - kind_of(name).len() - 1
+    s.line = Line { text: name, at: end }
+}
+
+/// Works out what to offer after the line changed.
+fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
+    s.typed = s.line.text.clone()
+    s.item = .None
+    match s.mode {
+        .Command => {
+            s.items = s.offers(s.line.text)
+            s.theme = s.kept_theme
+        }
+        .Find => {
+            s.items = s.found(s.line.text)
+            if s.items.len() > 0 { s.item = .Some(0) }
+        }
+        _ => ()
+    }
+}
+
+/// Pictures by name, best first.
+fn Session.found(s: Session, want: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    if want.trim().is_empty() {
+        for i in 0..std.num.min(s.docs.len(), 400) { out.push(Item { label: s.docs[i].name.clone(), note: folder_of(s.docs[i].path), doc: i }) }
+        return out
+    }
+    let names: Vec<str> = []
+    for d in s.docs { names.push(d.name.clone()) }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(want, names, 100, .Fuzzy) {
+        let hits: Vec<u64> = if m.match_indices(want, names[r.index]) is .Some(h) { h.positions.clone() } else { [] }
+        out.push(Item { label: names[r.index].clone(), note: folder_of(s.docs[r.index].path), hits, doc: r.index })
+    }
+    out
+}
+
+fn folder_of(path: str) -> str {
+    let up = std.path.parent(path) ?? ""
+    std.path.file_name(up) ?? up
+}
+
+/// What could finish a command.
+fn Session.offers(s: Session, text: str) -> Vec<Item> needs { std.sys.Fs } {
+    let out: Vec<Item> = []
+    let gap = text.find(" ")  ?? text.len()
+    if gap == text.len() {
+        for v in VERBS {
+            if v.name.starts_with(text) && (s.windowed || v.name != "browse") {
+                let more = if v.args.is_empty() { v.name.clone() } else { "${v.name} ${v.args}" }
+                out.push(Item { label: more, note: v.note.clone(), value: v.name.clone() })
+            }
+        }
+        return out
+    }
+    let verb: str = text[..gap]
+    let rest = text[gap + 1..].clone()
+    match verb {
+        "filter" => for l in LOOKS { if l.name.starts_with(rest) { out.push(Item { label: l.name.clone(), note: l.note.clone(), value: "filter ${l.name}" }) } }
+        "theme" | "colorscheme" | "colo" => for t in THEMES {
+            if t.id.starts_with(rest.lower()) { out.push(Item { label: t.name.clone(), note: if t.light { "light" } else { "dark" }, value: "$verb ${t.id}" }) }
+        }
+        "flip" => for w in ["h", "v"] { out.push(Item { label: w.clone(), note: if w == "h" { "side to side" } else { "top to bottom" }, value: "flip $w" }) }
+        "zoom" => for w in ["fit", "fill", "100", "200"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "zoom $w" }) } }
+        "crop" => for w in ["1:1", "4:3", "3:2", "16:9", "9:16", "21:9"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "crop $w" }) } }
+        "set" => for w in ["scrollbind", "noscrollbind"] { if w.starts_with(rest) { out.push(Item { label: w.clone(), value: "set $w" }) } }
+        "e" | "edit" | "vs" | "vsplit" | "sp" | "split" => {
+            let cut: u64 = 0
+            for i in 0..rest.len() { if rest.byte(i) == '/' { cut = i + 1 } }
+            let dir = rest[..cut].clone()
+            let stem = rest[cut..].clone()
+            let from = if dir.is_empty() { "." } else { s.expand(dir) }
+            let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(from) ?? []
+            found.sort_by { a, b => natural(a.name, b.name) }
+            for f in found {
+                let folder = f.kind is .Dir
+                if out.len() < 200 && !f.name.starts_with(".") && (folder || is_picture(f.name)) && f.name.lower().starts_with(stem.lower()) {
+                    let name = if folder { "${f.name}/" } else { f.name.clone() }
+                    out.push(Item { label: name, note: if folder { "folder" } else { "" }, value: "$verb $dir$name" })
+                }
+            }
+        }
+        _ => ()
+    }
+    out
+}
+
+fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+    let n = s.items.len()
+    let down = k.ch == TAB || (k.ctrl && (k.ch == 'n' || k.ch == 'j'))
+    let up = k.ch == BACK_TAB || (k.ctrl && (k.ch == 'p' || k.ch == 'k'))
+    let listed = s.mode is .Find
+    if down || up || listed && (k.ch == UP || k.ch == DOWN) {
+        if n == 0 { return }
+        let go_up = up || k.ch == UP
+        let at = if s.item is .Some(i) {
+            if go_up { if i == 0 { n - 1 } else { i - 1 } } else { (i + 1) % n }
+        } else if go_up { n - 1 } else { 0 }
+        s.item = .Some(at)
+        if s.mode is .Command {
+            s.line = Line.of(s.items[at].value.clone())
+            s.try_theme()
+        }
+        return
+    }
+    if k.ch == ESC || k.ctrl && (k.ch == 'c' || k.ch == '[') || k.ch == RUBOUT && s.line.text.is_empty() {
+        let back = s.sheet_search
+        s.quiet()
+        if back { s.mode = .Sheet }
+        return
+    }
+    if s.mode is .Command && (k.ch == UP || k.ch == DOWN) {
+        if k.ch == UP && s.past_at > 0 { s.past_at -= 1 } else if k.ch == DOWN && s.past_at < s.past.len() { s.past_at += 1 } else { return }
+        s.line = Line.of(if s.past_at < s.past.len() { s.past[s.past_at].clone() } else { "" })
+        s.items.clear()
+        s.item = .None
+        return
+    }
+    if listed && k.ctrl && (k.ch == 'v' || k.ch == 's' || k.ch == 'x') {
+        if s.item is .Some(i) {
+            let d = s.items[i].doc
+            s.quiet()
+            s.cut(k.ch != 'v')
+            s.show(d)
+        }
+        return
+    }
+    if k.ch == ENTER {
+        s.enter()
+        return
+    }
+    if s.line.key(k) { s.typed_more() }
+}
+
+/// Tries on the theme the list is resting on.
+fn Session.try_theme(mut s: Session) {
+    let t = s.line.text.clone()
+    if t.starts_with("theme ") || t.starts_with("colo") {
+        let at = t.find(" ") ?? t.len()
+        if at < t.len() { if theme_at(t[at + 1..].clone()) is .Some(i) { s.theme = i } }
+    }
+}
+
+fn Session.enter(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    let m = s.mode
+    let text = s.line.text.clone()
+    // Enter on a folder looks inside it.
+    if m is .Command && text.ends_with("/") && s.item is .Some(_) {
+        s.typed_more()
+        s.line.at = s.line.text.len()
+        return
+    }
+    let picked: Option<u64> = if s.item is .Some(i) { if m is .Find { .Some(s.items[i].doc) } else { .None } } else { .None }
+    let sheet = s.sheet_search
+    s.quiet()
+    match m {
+        .Command => {
+            if !text.trim().is_empty() { s.past.push(text.clone()) }
+            s.run(text)
+        }
+        .Search => {
+            s.seek = text.trim()
+            if sheet { s.mode = .Sheet }
+            if !s.seek.is_empty() {
+                if s.find_from(1) is .Some(i) {
+                    if sheet { s.sheet_at = i } else { s.show(i) }
+                } else { s.warn("No name has “${s.seek}” in it") }
+            }
+        }
+        .Save => { let _ = s.write(text, false) }
+        .Find => if picked is .Some(d) { s.show(d) }
+        _ => ()
+    }
+}
+
+/// Runs a `:` command.
+pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.rev += 1
+    let line = raw.trim()
+    if line.is_empty() { return }
+    if line.byte(0) >= '0' && line.byte(0) <= '9' {
+        s.jump(std.num.parse_u64(line) ?? 1)
+        return
+    }
+    let gap = line.find(" ") ?? line.len()
+    let word = line[..gap].clone()
+    let arg: str = if gap < line.len() { line[gap + 1..].clone().trim() } else { "" }
+    let force = word.ends_with("!")
+    let verb: str = if force { word[..word.len() - 1].clone() } else { word.clone() }
+    match verb {
+        "w" | "write" | "sav" | "saveas" => if arg.is_empty() && !force { if s.need() { s.ask_name() } } else { let _ = s.write(arg, force) }
+        "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].changed() && arg.is_empty() || s.write(arg, force) { s.close_pane(true) }
+        "q" | "quit" | "close" | "clo" => s.close_pane(force)
+        "qa" | "qall" => s.leave(force)
+        "e" | "edit" | "o" | "open" => if arg.is_empty() { s.reload(force) } else { s.open([s.meant(arg)]) }
+        "vs" | "vsp" | "vsplit" | "vnew" => {
+            s.cut(false)
+            if !arg.is_empty() { s.open([s.meant(arg)]) }
+        }
+        "sp" | "split" | "new" => {
+            s.cut(true)
+            if !arg.is_empty() { s.open([s.meant(arg)]) }
+        }
+        "only" | "on" => s.only()
+        "n" | "next" | "bn" | "bnext" => s.step(1)
+        "prev" | "N" | "bp" | "bprev" | "previous" => s.step(0 - 1)
+        "first" | "bfirst" => s.jump(1)
+        "last" | "blast" => s.jump(s.docs.len())
+        "b" | "buffer" => if whole(arg) is .Some(i) { s.jump(std.num.max(i, 1).to_u64()) } else {
+            s.seek = arg.clone()
+            s.next_found(1)
+        }
+        "ls" | "buffers" | "files" | "sheet" => s.mode = .Sheet
+        "filter" | "look" => s.wear(arg)
+        "rotate" | "turn" | "rot" => {
+            let n = whole(arg) ?? 90
+            if s.need() { if n % 90 == 0 { s.act(.Turn(n / 90)) } else { s.act(.Lean(n)) } }
+        }
+        "flip" | "mirror" => s.act(.Flip(arg.starts_with("v")))
+        "blur" => s.set_slide(0, arg, 10)
+        "opacity" => s.set_slide(1, arg, 100)
+        "light" | "brightness" | "bright" => s.set_slide(2, arg, 0)
+        "contrast" => s.set_slide(3, arg, 0)
+        "colour" | "color" | "saturation" => s.set_slide(4, arg, 0)
+        "warmth" | "warm" => s.set_slide(5, arg, 0)
+        "crop" => if s.need() { if arg.is_empty() { s.normal(key('v')) } else { s.crop_to(arg) } }
+        "text" => if s.need() {
+            s.aim()
+            if arg.is_empty() { s.start_words() } else {
+                let tall = s.letter()
+                let wide = s.font.measure(arg) * tall
+                let m = s.words_mark(p2(s.cur.x - wide * 0.5, s.cur.y), tall, arg)
+                s.put(move m)
+            }
+        }
+        "pen" | "draw" => if s.need() { s.tool(.Pen, .Pen) }
+        "arrow" => if s.need() { s.tool(.Shape, .Arrow) }
+        "box" | "frame" => if s.need() { s.tool(.Shape, .Frame) }
+        "ring" | "circle" => if s.need() { s.tool(.Shape, .Ring) }
+        "zoom" => match arg {
+            "" | "fit" => s.set_zoom(0.0)
+            "fill" => {
+                s.wait = .Z
+                s.after(key('f'))
+            }
+            _ => if whole(arg.trim_matches("%")) is .Some(n) { if n > 0 { s.set_zoom(n.to_f64() / 100.0) } }
+        }
+        "copy" | "y" | "yank" => if s.need() { s.yank() }
+        "path" => if s.docs.len() > 0 { s.asks.push(.CopyText(s.docs[s.here()].path.clone())) }
+        "info" | "f" | "file" => s.tell()
+        "undo" | "u" => s.undo(1)
+        "redo" | "red" => s.redo(1)
+        "reset" => if s.need() {
+            let i = s.here()
+            s.docs[i].keep(0)
+            s.docs[i].edit = s.docs[i].base.clone()
+            s.set_zoom(0.0)
+            s.say("Back to how it was")
+        }
+        "theme" | "colorscheme" | "colo" => if theme_at(arg) is .Some(i) { s.theme = i } else { s.warn("There is no theme called “$arg”") }
+        "set" => match arg {
+            "scrollbind" | "scb" => {
+                s.bind = true
+                s.follow()
+            }
+            "noscrollbind" | "noscb" => s.bind = false
+            _ => s.warn("noz only knows scrollbind and noscrollbind")
+        }
+        "browse" => if s.windowed { s.asks.push(.Pick) } else { s.warn("That needs the app. :e opens a file or a folder here") }
+        "h" | "help" => {
+            s.mode = .Help
+            s.help_at = 0
+        }
+        "noh" | "nohl" | "nohlsearch" => s.seek = ""
+        "marks" => s.normal(key('m'))
+        _ => s.warn("There is no :$verb. Tab shows what there is")
+    }
+}
+
+fn whole(t: str) -> Option<i64> { (try std.num.parse_i64(t.trim())).ok() }
+
+fn Session.reload(mut s: Session, force: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.docs.len() == 0 { return }
+    let i = s.here()
+    if s.docs[i].changed() && !force {
+        s.warn("This has changes that aren’t saved. :e! lets them go")
+        return
+    }
+    s.docs[i] = Doc { rev: s.docs[i].rev + 1, saved: s.docs[i].rev + 1, ..Doc.at(s.docs[i].path) }
+    s.show(i)
+}
+
+fn Session.wear(mut s: Session, name: str) {
+    if !s.need() { return }
+    if name.is_empty() {
+        s.mode = .Looks
+        return
+    }
+    let want = name.lower()
+    if want == "none" || want == "off" {
+        let i = s.here()
+        s.docs[i].keep(0)
+        s.docs[i].edit.looks.clear()
+        s.say("No filters")
+        return
+    }
+    if want == "grayscale" || want == "gray" || want == "grey" || want == "bw" || want == "mono" { want = "greyscale" }
+    if want == "negative" { want = "invert" }
+    for l in LOOKS { if l.name.starts_with(want) {
+        s.act(.Wear(l.look))
+        return
+    } }
+    s.warn("There is no filter called “$name”. Tab shows them")
+}
+
+/// `blur 20` sets it, `blur +5` and `blur -5` change it.
+fn Session.set_slide(mut s: Session, i: u64, arg: str, bare: i64) {
+    if !s.need() { return }
+    let now = s.slide(i)
+    let v = whole(arg.trim_matches("%")) ?? bare
+    let by = if arg.starts_with("+") || arg.starts_with("-") && SLIDERS[i].lo == 0 { v } else { v - now }
+    s.act(slide_op(i, by))
+}
+
+/// `16:9` cuts the middle to a shape; `800x600+10+20` cuts an area.
+fn Session.crop_to(mut s: Session, arg: str) {
+    let i = s.here()
+    let (ew, eh) = (s.docs[i].edit.w, s.docs[i].edit.h)
+    let to: Option<Box4> = .None
+    let r = arg.split(":")
+    if r.len() == 2 {
+        let a = std.num.parse_f64(r[0]) ?? 0.0
+        let b = std.num.parse_f64(r[1]) ?? 0.0
+        if a > 0.0 && b > 0.0 {
+            let k = std.f64.min(ew / a, eh / b)
+            to = .Some(Box4 { x: (ew - a * k) * 0.5, y: (eh - b * k) * 0.5, w: a * k, h: b * k })
+        }
+    } else {
+        let p = arg.split("+")
+        let d = p[0].split("x")
+        if d.len() == 2 {
+            let w = std.num.parse_f64(d[0]) ?? 0.0
+            let h = std.num.parse_f64(d[1]) ?? 0.0
+            let x = if p.len() > 1 { std.num.parse_f64(p[1]) ?? 0.0 } else { (ew - w) * 0.5 }
+            let y = if p.len() > 2 { std.num.parse_f64(p[2]) ?? 0.0 } else if p.len() > 1 { 0.0 } else { (eh - h) * 0.5 }
+            if w >= 1.0 && h >= 1.0 { to = .Some(Box4 { x, y, w, h }) }
+        }
+    }
+    if to is .Some(b) {
+        s.docs[i].keep(0)
+        s.docs[i].edit.crop(b)
+        s.set_zoom(0.0)
+        s.say("Cropped to ${s.docs[i].edit.w.to_u64()} × ${s.docs[i].edit.h.to_u64()}")
+    } else { s.warn("Try :crop 16:9, or :crop 800x600+0+0") }
+}

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=nozoku
+Comment=Look at pictures, and change them
+Exec=nozoku-app %F
+Icon=nozoku
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;
+Terminal=false

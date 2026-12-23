@@ -1,0 +1,6 @@
+.blood/
+out/
+dist/
+.DS_Store
+.vercel/
+web/node_modules/
