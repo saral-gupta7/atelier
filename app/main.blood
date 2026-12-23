@@ -397,10 +397,16 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
 
 priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else { false } }
 
-/// Looks up the facts, when they are to be shown.
+/// Looks up the facts, when they are to be shown, and the colours there are most of.
 fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
     if !a.f.s.info || a.f.s.docs.len() == 0 { return }
     a.f.facts = a.f.s.about()
+    let d = a.f.s.sheet_or_here()
+    let there = a.f.s.docs[d].pic is .Some(_)
+    let mark = "$d ${a.f.s.docs[d].rev} $there"
+    if mark == a.f.hues_of { return }
+    a.f.hues_of = mark
+    a.f.hues = if there { nz.palette_of(a.f.s.whole_pic(d, 96, 96)) } else { [] }
 }
 
 /// Lets the bars go once the pointer has rested, and brings them back.
@@ -640,6 +646,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         .Tint(i) => { a.rest_on(.Tints); a.f.s.set_tint(i) }
         .Ratio(i) => { a.rest_on(.Shapes); a.f.s.set_ratio(i) }
         .Form(i) => { a.rest_on(.Forms); a.f.s.set_form(i) }
+        .Hue(i) => if i < a.f.hues.len() { a.f.s.asks.push(.CopyText(nz.hex(a.f.hues[i]))) }
         .Dress(i) => a.f.s.theme = i
         .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
         .Go(i) => {

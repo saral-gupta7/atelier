@@ -3,6 +3,156 @@ namespace nz
 
 pub struct Fact { pub name: str, pub value: str, pub head: bool = false }
 
+/// What the bytes of a file say about how its pixels are kept.
+struct Make { mime: str = "", bits: u64 = 0, kind: str = "", profile: str = "", more: str = "" }
+
+fn make_of(b: [u8]) -> Make {
+    let out = Make {}
+    if b.len() < 32 { return out }
+    if b[0] == 0x89 && b[1] == 'P' {
+        out.mime = "image/png"
+        out.bits = b[24].to_u64()
+        out.kind = match b[25] { 0 => "grey", 2 => "RGB", 3 => "palette", 4 => "grey + alpha", 6 => "RGBA", _ => "" }
+        if b[28] == 1 { out.more = "interlaced" }
+        let at: u64 = 33
+        while at + 12 <= b.len() {
+            let n = num(b, at, 4, false)
+            let what = std.text.from_utf8_lossy(b[at + 4..at + 8])
+            if what == "IDAT" || what == "IEND" { break }
+            if what == "sRGB" { out.profile = "sRGB" }
+            if what == "iCCP" {
+                let end = at + 8
+                while end < b.len() && end < at + 88 && b[end] != 0 { end += 1 }
+                out.profile = std.text.from_utf8_lossy(b[at + 8..end])
+            }
+            at += 12 + n
+        }
+        return out
+    }
+    if b[0] == 0xff && b[1] == 0xd8 {
+        out.mime = "image/jpeg"
+        let at: u64 = 2
+        while at + 10 < b.len() && b[at] == 0xff && b[at + 1] != 0xda {
+            let k = b[at + 1]
+            let n = num(b, at + 2, 2, false)
+            if k >= 0xc0 && k <= 0xcf && k != 0xc4 && k != 0xc8 && k != 0xcc {
+                out.bits = b[at + 4].to_u64()
+                out.kind = match b[at + 9] { 1 => "grey", 3 => "YCbCr", 4 => "CMYK", _ => "" }
+                if b[at + 9] == 3 && at + 11 < b.len() { out.kind = match b[at + 11] { 0x11 => "YCbCr 4:4:4", 0x21 => "YCbCr 4:2:2", 0x22 => "YCbCr 4:2:0", _ => "YCbCr" } }
+                if k == 0xc2 { out.more = "progressive" }
+            }
+            if k == 0xe2 && n > 160 && out.profile.is_empty() { out.profile = profile_name(b[at + 4..std.num.min(at + 2 + n, b.len())]) }
+            at += 2 + n
+        }
+        return out
+    }
+    if b[0] == 'R' && b[8] == 'W' {
+        out.mime = "image/webp"
+        out.bits = 8
+        out.kind = if b[15] == 'L' { "lossless" } else if b[15] == 'X' { if (b[20] & 0x10) != 0 { "RGBA" } else { "YCbCr 4:2:0" } } else { "YCbCr 4:2:0" }
+        return out
+    }
+    if b[0] == 'G' && b[1] == 'I' { out.mime = "image/gif"; out.bits = 8; out.kind = "palette" }
+    if b[0] == 'B' && b[1] == 'M' { out.mime = "image/bmp"; out.bits = num(b, 28, 2, true); out.kind = "a pixel" }
+    if b[0] == 'q' && b[1] == 'o' { out.mime = "image/qoi"; out.bits = 8; out.kind = if b[12] == 4 { "RGBA" } else { "RGB" } }
+    out
+}
+
+/// The name inside a colour profile: the text of its `desc` tag.
+fn profile_name(b: [u8]) -> str {
+    let i: u64 = 0
+    let seen: u64 = 0
+    while i + 28 < b.len() {
+        if b[i] == 'd' && b[i + 1] == 'e' && b[i + 2] == 's' && b[i + 3] == 'c' {
+            seen += 1
+            // The first is only where to look.
+            if seen > 1 {
+                let n = std.num.min(num(b, i + 8, 4, false), 64)
+                let end = std.num.min(i + 12 + n, b.len())
+                let t = ""
+                for k in i + 12..end { if b[k] >= 32 && b[k] < 127 { t = "$t${std.text.from_scalar(b[k].to_u32())}" } }
+                return t.trim()
+            }
+        }
+        if b[i] == 'm' && b[i + 1] == 'l' && b[i + 2] == 'u' && b[i + 3] == 'c' && i + 28 < b.len() {
+            let n = std.num.min(num(b, i + 20, 4, false), 96)
+            let from = i + num(b, i + 24, 4, false)
+            let t = ""
+            let k = from + 1
+            while k < from + n && k < b.len() {
+                if b[k] >= 32 && b[k] < 127 { t = "$t${std.text.from_scalar(b[k].to_u32())}" }
+                k += 2
+            }
+            return t.trim()
+        }
+        i += 1
+    }
+    ""
+}
+
+/// The colours a picture is mostly made of, the most common first.
+pub fn palette_of(i: image.Image) -> Vec<u32> {
+    let n: Vec<u64> = Vec.filled(4096, 0)
+    let r: Vec<u64> = Vec.filled(4096, 0)
+    let g: Vec<u64> = Vec.filled(4096, 0)
+    let b: Vec<u64> = Vec.filled(4096, 0)
+    let all = i.pixels.len() / 4
+    let step = std.num.max(all / 40_000, 1)
+    let k: u64 = 0
+    while k < all {
+        let o = k * 4
+        if i.pixels[o + 3] > 127 {
+            let (x, y, z) = (i.pixels[o].to_u64(), i.pixels[o + 1].to_u64(), i.pixels[o + 2].to_u64())
+            let c = (x >> 4 << 8) | (y >> 4 << 4) | (z >> 4)
+            n[c] += 1
+            r[c] += x
+            g[c] += y
+            b[c] += z
+        }
+        k += step
+    }
+    let out: Vec<u32> = []
+    // Each next one has to be unlike those before it.
+    for far in [90i64, 56, 30] {
+        for _ in 0..40u64 {
+            if out.len() >= 6 { return out }
+            let best: Option<u64> = .None
+            for c in 0..4096u64 {
+                if n[c] == 0 { continue }
+                if best is .Some(q) { if n[c] <= n[q] { continue } }
+                let near = false
+                for o in out {
+                    let d = ((o >> 16).to_i64() - (r[c] / n[c]).to_i64()).abs() + (((o >> 8) & 255).to_i64() - (g[c] / n[c]).to_i64()).abs() + ((o & 255).to_i64() - (b[c] / n[c]).to_i64()).abs()
+                    if d < far { near = true }
+                }
+                if !near { best = .Some(c) }
+            }
+            let .Some(c) = best else { break }
+            out.push(((r[c] / n[c]).to_u32() << 16) | ((g[c] / n[c]).to_u32() << 8) | (b[c] / n[c]).to_u32())
+        }
+    }
+    out
+}
+
+/// A colour the way it is written in code.
+pub fn hex(c: u32) -> str {
+    let d = "0123456789abcdef"
+    let out = "#"
+    for i in 0..6u32 { let k = ((c >> (20 - i * 4)) & 15).to_u64(); out = "$out${d[k..k + 1]}" }
+    out
+}
+
+/// The shape of a picture in small numbers, when it has one.
+fn shape_words(w: u64, h: u64) -> str {
+    let a = w
+    let b = h
+    while b != 0 { let t = a % b; a = b; b = t }
+    if a == 0 { return "" }
+    if w / a <= 32 && h / a <= 32 { return "${w / a}:${h / a}" }
+    let r = (w.to_f64() / h.to_f64() * 100.0).round().to_u64()
+    "${r / 100}.${(r % 100) / 10}${r % 10}:1"
+}
+
 /// The way a kind of file is written.
 fn kind_words(b: [u8], path: str) -> str {
     let h = image.probe(b, CAPS)
@@ -22,6 +172,7 @@ fn kind_words(b: [u8], path: str) -> str {
 
 fn Session.show_info(mut s: Session) {
     s.info = !s.info
+    if s.docs.len() == 0 { s.info = false }
     s.facts_of = ""
     if s.sheeted() { s.sheet_keep() }
     s.rev += 1
@@ -38,23 +189,32 @@ pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Cl
     let out: Vec<Fact> = []
     out.push(Fact { name: s.docs[i].name.clone(), value: "", head: true })
     if s.docs[i].made {
-        out.push(Fact { name: "Where", value: "Not saved yet" })
-        out.push(Fact { name: "Size", value: "${e.w.to_u64()} × ${e.h.to_u64()}" })
+        note_fact(mut out, "File", "Not saved yet")
+        note_fact(mut out, "Pixels", "${e.w.to_u64()} × ${e.h.to_u64()}")
         return out
     }
     let b: Vec<u8> = std.sys.Fs.read(path) ?? []
-    note_fact(mut out, "Kind", if b.len() == 0 { "" } else { kind_words(b, path) })
+    let m = make_of(b)
     let head = image.probe(b, CAPS)
+    note_fact(mut out, "Format", if b.len() == 0 { "" } else if m.mime.is_empty() { kind_words(b, path) } else { "${kind_words(b, path)}  ·  ${m.mime}" })
     if head is .Some(p) {
-        let mp = p.w.to_u64() * p.h.to_u64() / 100_000
-        note_fact(mut out, "Pixels", "${p.w} × ${p.h}${if mp >= 10 { "  ·  ${mp / 10}.${mp % 10} MP" } else { "" }}")
-    }
-    note_fact(mut out, "On disk", size_words(b.len()))
+        let n = p.w.to_u64() * p.h.to_u64()
+        let mp = n / 100_000
+        note_fact(mut out, "Pixels", "${p.w} × ${p.h}${if mp >= 1 { "  ·  ${mp / 10}.${mp % 10} MP" } else { "" }}  ·  ${shape_words(p.w.to_u64(), p.h.to_u64())}")
+        note_fact(mut out, "Depth", if m.bits == 0 { "" } else { "${m.bits} bit ${m.kind}${if m.more.is_empty() { "" } else { "  ·  ${m.more}" }}" })
+        note_fact(mut out, "Profile", if m.profile.is_empty() { "none, taken as sRGB" } else { m.profile.clone() })
+        note_fact(mut out, "Size", "${size_words(b.len())}  ·  ${size_words(n * 4)} unpacked")
+    } else { note_fact(mut out, "Size", size_words(b.len())) }
     note_fact(mut out, "Folder", s.short(std.path.parent(path) ?? "."))
     let st = (try std.sys.Fs.stat(path)).ok()
     if st is .Some(x) { note_fact(mut out, "Changed", day_words(x.modified)) }
+    // The start of what `b3sum` says about the file.
+    let sum = std.hash.blake3(b)
+    let d = "0123456789abcdef"
+    let t = ""
+    for k in 0..8u64 { let hi = (sum[k] >> 4).to_u64(); let lo = (sum[k] & 15).to_u64(); t = "$t${d[hi..hi + 1]}${d[lo..lo + 1]}" }
+    note_fact(mut out, "BLAKE3", "$t…")
     let x = exif_of(b)
-    if !x.model.is_empty() || !x.taken.is_empty() { out.push(Fact { name: "Camera", value: "", head: true }) }
     let made = if x.model.starts_with(x.make) || x.make.is_empty() { x.model.clone() } else { "${x.make} ${x.model}" }
     note_fact(mut out, "Camera", made)
     note_fact(mut out, "Lens", x.lens)
@@ -66,11 +226,9 @@ pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Cl
     if x.focal > 0.0 { how = "$how  ${tenth(x.focal)} mm" }
     note_fact(mut out, "Exposure", how.trim())
     if x.placed && (x.lat != 0.0 || x.lon != 0.0) { note_fact(mut out, "Place", "${coord(x.lat)}, ${coord(x.lon)}") }
-    let did = s.changes_of(i)
-    if did.len() > 0 {
-        out.push(Fact { name: if s.docs[i].changed() { "Changes, not saved" } else { "Changes" }, value: "", head: true })
-        for c in did { out.push(Fact { name: "", value: c.clone() }) }
-    }
+    let did = ""
+    for c in s.changes_of(i) { did = if did.is_empty() { c.clone() } else { "$did, $c" } }
+    note_fact(mut out, if s.docs[i].unsaved() { "Not saved" } else { "Tried on" }, did)
     s.facts = out.clone()
     s.facts_of = mark
     out

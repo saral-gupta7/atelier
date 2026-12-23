@@ -574,3 +574,18 @@ test "every filter does something, and none leaves the scale" {
     }
 }
 
+test "the facts say what a developer wants to know" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.type("i")
+        assert s.info
+        let all = ""
+        for f in s.about() { all = "$all|${f.name}=${f.value}" }
+        assert all.contains("|Format=PNG  ·  image/png") && all.contains("40 × 20") && all.contains("2:1") && all.contains("8 bit RGB") && all.contains("BLAKE3=")
+        assert hex(0x0c0e14) == "#0c0e14"
+        let i = blank(20, 20)
+        for k in 0..400u64 { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = if k < 300 { 250 } else { 10 } }
+        let p = palette_of(i)
+        assert p[0] == 0xfa0000 && p[1] == 0x0a0000
+    }
+}

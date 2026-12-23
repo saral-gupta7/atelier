@@ -22,7 +22,7 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | `r` `f`, `t`, `a` | turn, flip; filters; light and colour |
 | `y` or `⌘C` | copy the picture as it looks |
 | `U`, `gU` | take everything off this one, off all of them |
-| `i` | what the file is |
+| `i` | what the file is, with its colours |
 | `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
 | `⌘.` | nothing but the picture |
 

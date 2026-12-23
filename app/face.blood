@@ -37,7 +37,7 @@ pub struct Piece {
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Yes, No, Away, Out }
+pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Yes, No, Away, Out }
 
 @derive(Copy)
 pub struct Zone { pub at: nz.Box4, pub hit: Hit, pub layer: u64 = 0 }
@@ -70,6 +70,8 @@ pub struct Face {
     /// What to say to somebody who has just arrived.
     pub hello: str = "Hello"
     pub facts: Vec<nz.Fact> = []
+    pub hues: Vec<u32> = []
+    hues_of: str = ""
     /// The pointer has moved a moment ago, so the bars are out.
     pub awake: bool = true
     /// Another picture came up a moment ago, so its name is.

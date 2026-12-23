@@ -101,35 +101,54 @@ fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64) 
     f.pic(mut sh, 6, on, corner, mark, .Whole(d))
 }
 
-/// The facts about a picture.
+/// The facts about a picture, with the picture beside them.
 fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = nz.THEMES[f.s.theme]
     let d = f.s.sheet_or_here()
     if d >= f.s.docs.len() || f.facts.len() == 0 { return }
-    let w = std.f64.min(384.0, f.w - 40.0)
+    let beside = f.w >= 700.0
+    let lead = if beside { 316.0 } else { 0.0 }
+    let w = std.f64.min(lead + 384.0, f.w - 40.0)
     let row = 25.0
     let n: f64 = 0.0
     for x in f.facts { if !x.head { n += 1.0 } }
-    let h = std.f64.min(std.f64.max(62.0 + n * row + 14.0, 120.0), f.h - 60.0)
+    let hues = if f.hues.len() > 0 { 52.0 } else { 0.0 }
+    let h = std.f64.min(std.f64.max(62.0 + n * row + hues + 14.0, 260.0), f.h - 60.0)
     let at = box((f.w - w) * 0.5, (f.h - h) * 0.5, w, h)
     f.shade(0.28)
     f.zone(box(0.0, 0.0, f.w, f.h), .Go(3))
     f.board(at)
     f.zone(at, .Away)
-    let x0 = at.x + 18.0
+    if beside {
+        f.fill(box(at.x + 10.0, at.y + 10.0, 300.0, h - 20.0), Fill { tint: nz.between(th.ground, th.panel, 0.35), corner: 9.0 })
+        f.whole(mut sh, d, box(at.x + 22.0, at.y + 22.0, 276.0, h - 44.0), 5.0)
+    }
+    let x0 = at.x + lead + 18.0
     let right = at.x + w - 20.0
     let y = at.y + 32.0
     let first = true
     for x in f.facts.clone() {
-        if y > at.y + h - 12.0 { break }
+        if y > at.y + h - hues - 12.0 { break }
         if x.head {
             if first { let _ = f.words(sh, x0, y, right - x0 - 40.0, x.name, 14.5, BOLD, th.strong); y += 32.0 }
             first = false
             continue
         }
         let _ = f.words(sh, x0, y, 76.0, x.name, 11.5, SANS, th.muted)
-        let _ = f.words(sh, x0 + 78.0, y, right - x0 - 78.0, x.value, 11.5, MEDIUM, th.text)
+        let _ = f.words(sh, x0 + 78.0, y, right - x0 - 78.0, x.value, 11.5, if x.name == "BLAKE3" { MONO } else { MEDIUM }, th.text)
         y += row
     }
     let _ = f.key(sh, right - key_wide(sh, "i"), at.y + 32.0, "i", th.panel)
+    if f.hues.len() > 0 {
+        // Its colours. A press copies one.
+        let cy = at.y + h - 32.0
+        let each = (right - x0 + 6.0) / f.hues.len().to_f64()
+        for k in 0..f.hues.len() {
+            let c = f.hues[k]
+            let b = box(x0 + each * k.to_f64(), cy - 13.0, each - 6.0, 26.0)
+            f.fill(b, Fill { tint: c, corner: 7.0, edge: .Some(nz.between(c, th.text, if f.hover(b) { 0.7 } else { 0.18 })) })
+            if f.hover(b) { f.tip(sh, b.x + b.w * 0.5, b.y - 34.0, "Copy", nz.hex(c)) }
+            f.zone(b, .Hue(k))
+        }
+    }
 }
