@@ -15,7 +15,7 @@ addEventListener("pointermove", e => { if (e.pointerType === "mouse") { mx = e.c
    is cropped, filtered, and ends beside two others. Everything is a function of `q`. */
 const shot = $(".shot"), hold = $(".hold", shot), lead = $(".lead"), wave = $(".wave"), box = $(".box"), names = $(".names"), label = $(".label"), cap = $(".cap")
 const looks = $$(".look"), panes = $$(".pane"), BANDS = $$("span", names)
-const WAVE = -1, WIDE = 2400 / 1642
+const WAVE = -1, WIDE = 2400 / 1599
 const prints = $$(".print").map((el, i) => ({ i, el, ar: el.width / el.height })), big = { i: WAVE, el: wave, ar: WIDE }
 const all = [...prints, big]
 // Which print, where from the middle, how big, how near.
@@ -142,7 +142,7 @@ function draw(now) {
 /* The film: it plays by itself without a sound, and from the start with it. */
 const screen_ = $(".screen"), movie = $("video", screen_), seek = $(".bar input"), mute = $(".mute"), go = $(".go")
 let movieHeld = still
-const loadMovie = () => { if (!movie.src) movie.src = "/film/atelier.mp4?v=2" }
+const loadMovie = () => { if (!movie.src) movie.src = "/film/atelier.mp4?v=3" }
 const toggle = () => { loadMovie(); movieHeld = !movie.paused; movieHeld ? movie.pause() : movie.play().catch(() => {}) }
 $(".loud").addEventListener("click", () => { loadMovie(); movieHeld = false; movie.muted = false; movie.currentTime = 0; screen_.classList.add("heard"); movie.play().catch(() => {}); go.focus({ preventScroll: true }) })
 movie.addEventListener("click", () => screen_.classList.contains("heard") ? toggle() : $(".loud").click())
@@ -151,7 +151,7 @@ mute.addEventListener("click", () => movie.muted = !movie.muted)
 $(".full").addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : screen_.requestFullscreen ? screen_.requestFullscreen() : movie.webkitEnterFullscreen?.())
 seek.addEventListener("input", () => { movie.currentTime = +seek.value })
 for (const n of ["play", "pause", "volumechange"]) movie.addEventListener(n, () => { screen_.classList.toggle("rest", movie.paused); go.ariaLabel = movie.paused ? "Play" : "Pause"; mute.classList.toggle("off", movie.muted); mute.ariaLabel = movie.muted ? "Sound on" : "Sound off" })
-movie.addEventListener("timeupdate", () => { seek.value = movie.currentTime; seek.style.setProperty("--at", movie.currentTime / (movie.duration || 80) * 100 + "%") })
+movie.addEventListener("timeupdate", () => { seek.value = movie.currentTime; seek.style.setProperty("--at", movie.currentTime / (movie.duration || 53) * 100 + "%") })
 movie.addEventListener("ended", () => { movie.muted = true; screen_.classList.remove("heard"); movieHeld = true })
 new IntersectionObserver(([e]) => { if (e.isIntersecting && !movieHeld) { loadMovie(); movie.play().catch(() => {}) } else if (!e.isIntersecting) movie.pause() }, { threshold: .3 }).observe(screen_)
 
@@ -185,7 +185,7 @@ function tell() {
 
 /* A small Atelier to try. */
 const desk = $(".desk"), shown = $(".mat img"), caps = $(".caps"), what = $(".what")
-const TRY = [["13", "swordsman"], ["balloons", "pea-green"], ["17", "reach"], ["20", "purple-robe"], ["3", "fox-fire"], ["9", "reading"]]
+const TRY = [["13", "fuji-express"], ["balloons", "balloons-at-dawn"], ["17", "kingfisher"], ["20", "golden-gate"], ["3", "flamingo"], ["9", "great-wave"]]
 const LOOKS = [["none", "none"], ["greyscale", "grayscale(1)"], ["sepia", "sepia(.85)"], ["invert", "invert(1)"], ["noir", "grayscale(1) contrast(1.7)"], ["vivid", "saturate(1.9) contrast(1.08)"], ["fade", "contrast(.72) brightness(1.15) saturate(.7)"]]
 const KEYS = [["h", "previous"], ["l", "next"], ["t", "filter"], ["r", "turn"], ["f", "flip"], ["+", "closer"], ["-", "further"], ["u", "undo"], ["U", "take it off"]]
 let one = { i: 1, look: 0, turn: 0, flip: 1, zoom: 1 }, past = []
@@ -195,7 +195,7 @@ function pose(say) {
   shown.style.transform = `scale(${one.zoom * aside}) scaleX(${one.flip}) rotate(${one.turn}deg)`; shown.style.filter = LOOKS[one.look][1]
   $(".file").textContent = TRY[one.i][1] + ".jpg"; what.textContent = say || ""
 }
-function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp?v=2`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A drawing, " + TRY[one.i][1].replaceAll("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
+function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp?v=3`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A picture, " + TRY[one.i][1].replaceAll("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
 function press(k) {
   const was = { ...one }; let say
   if (k === "h" || k === "l") { one = { i: (one.i + (k === "l" ? 1 : TRY.length - 1)) % TRY.length, look: 0, turn: 0, flip: 1, zoom: 1 }; past = []; change(); say = `${one.i + 1} / ${TRY.length}` }
@@ -268,7 +268,7 @@ let e = 0, wet = false, wide = 0, deal = 0, cards, tile
 {
   tile = document.createElement("i"); tile.className = "tile"; deck.append(tile)
   cards = DECK.map((_, k) => { const el = document.createElement("i"), n = k - DECK.length + 3; let flat; if (n >= 0) { flat = document.createElement("span"); flat.className = "flat"; flat.style.background = NEST[n][1]; if (n === 2) flat.innerHTML = '<b class="sun"></b>'; el.append(flat) } deck.append(el); return { el, flat, n } })
-  new IntersectionObserver(([x], o) => { if (x.isIntersecting) { cards.forEach((c, k) => c.el.style.backgroundImage = `url(/art/${DECK[k]}.webp?v=2)`); o.disconnect() } }, { rootMargin: "100%" }).observe(foot)
+  new IntersectionObserver(([x], o) => { if (x.isIntersecting) { cards.forEach((c, k) => c.el.style.backgroundImage = `url(/art/${DECK[k]}.webp?v=3)`); o.disconnect() } }, { rootMargin: "100%" }).observe(foot)
 }
 function close(now) {
   const W = fhold.clientWidth, H = fhold.clientHeight, tall = W < 641, T = Math.min(H * .36, W * .5, 400), cx = W / 2, cy = H * (tall ? .24 : .3)
