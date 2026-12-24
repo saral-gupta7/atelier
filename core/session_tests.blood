@@ -147,15 +147,25 @@ test "rows only move when the choice would leave" {
         s.press(key(TAB))
         let g = s.grid()
         for _ in 1..g.rows { s.type("j") }
-        assert s.sheet_top == 0
+        assert s.scroll == 0.0
         s.type("j")
-        assert s.sheet_top == 1
+        assert (s.scroll - s.grid().tall).abs() < 0.01
         s.type("k")
-        assert s.sheet_top == 1
+        assert (s.scroll - s.grid().tall).abs() < 0.01
         // The last row ends where the padding starts.
-        let ts = s.tiles()
-        let low = ts[ts.len() - 1].at
-        assert (low.y + low.h - (s.room.h - 14.0)).abs() < 0.01
+        let low: f64 = 0.0
+        for t in s.tiles() { if t.at.y + t.at.h < s.room.h { low = std.f64.max(low, t.at.y + t.at.h) } }
+        assert (low - (s.room.h - 14.0)).abs() < 0.01
+        // Fingers move them by any amount, and never past the ends.
+        s.roll(30.0, true)
+        assert (s.shown - s.grid().tall - 30.0).abs() < 0.01
+        s.roll(0.0 - 9000.0, true)
+        assert s.shown == 0.0
+        s.roll(900000.0, true)
+        assert s.shown == s.scroll_end()
+        s.resize(Room { w: 1000.0, h: 700.0 })
+        s.lay_out(2)
+        assert s.compact && s.details && s.preview() is .Some(_)
     }
 }
 
@@ -820,4 +830,34 @@ test "a corner is taken before the sides that meet there" {
     assert grip_under(b, GRIPS, p2(100.0, 303.0), 11.0) == .Some(Grip.South)
     assert grip_under(b, GRIPS, p2(200.0, 150.0), 11.0) == .Some(Grip.Whole)
     assert grip_under(b, GRIPS, p2(500.0, 150.0), 11.0) == .None
+}
+
+test "going home asks about work that isn't saved, and both answers get there" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+        let s = scene()?
+        s.store = "/state"
+        s.go_home()
+        assert s.mode is .Sheet
+        s.type("~er")
+        s.go_home()
+        assert (s.mode is .Leaving) && s.homing
+        s.type("^")
+        assert !s.quit && !s.sheeting
+        // A crop that is only laid out counts.
+        s.type("eU")
+        s.type("c")
+        s.set_area(Box4 { x: 0.0, y: 0.0, w: 10.0, h: 10.0 })
+        s.go_home()
+        assert (s.mode is .Leaving) && s.edit().w == 10.0
+        s.type("n")
+        assert !s.quit && (s.mode is .Sheet) && s.unsaved().len() == 0 && s.docs[0].edit.w == 40.0
+        s.type("~erE")
+        s.go_home()
+        s.type("s")
+        assert !s.quit && (s.mode is .Sheet) && s.unsaved().len() == 0
+        assert make_of(std.sys.Fs.read("/pics/p1.png")?).mime == "image/png" && s.docs[0].edit.w == 20.0
+        // Leaving still leaves.
+        s.leave(false)
+        assert s.quit
+    }
 }

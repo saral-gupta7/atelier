@@ -213,13 +213,18 @@ fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
         let ts = s.tiles()
         s.in_view.clear()
         for t in ts { s.in_view.push(t.doc) }
-        for t in ts { if s.want_thumb(t.doc, (if s.compact { LINE_PIC } else { t.at.w }) * s.room.fine) is .Some(j) { return .Some(move j) } }
+        for t in ts { if s.want_thumb(t.doc, (if s.compact { s.line_pic() } else { t.at.w }) * s.room.fine) is .Some(j) { return .Some(move j) } }
         if ts.len() > 0 {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
+            // Only as many as there is room for: what is let go again would be read again, for ever.
+            let took: u64 = 0
+            for t in ts { took += s.small_size(t.doc, (if s.compact { s.line_pic() } else { t.at.w }) * s.room.fine) }
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
-                if s.want_thumb(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
+                took += s.small_size(all[i], (if s.compact { s.line_pic() } else { ts[0].at.w }) * s.room.fine)
+                if took > SMALL_ROOM { break }
+                if s.want_thumb(all[i], (if s.compact { s.line_pic() } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
             }
         }
     }
@@ -303,6 +308,18 @@ fn width_for(w: f64) -> f64 {
 fn fill_scale(e: Edit, w: f64) -> f64 { std.f64.min(std.f64.max(w / e.w, w * 0.66 / e.h), 1.0) }
 
 /// Asks for a small copy of a picture, when the one there is won't do for a tile `w` pixels wide.
+/// How much the small copies may take up, in bytes.
+const SMALL_ROOM: u64 = 40_000_000
+
+/// About how much the copy of a picture for a tile `w` pixels wide takes up.
+fn Session.small_size(s: Session, doc: u64, w: f64) -> u64 {
+    let q = width_for(w)
+    if doc >= s.docs.len() || !s.docs[doc].known() { return (q * q * 5.6).to_u64() }
+    let e = s.docs[doc].edit
+    let k = std.f64.min(fill_scale(e, q), 1.0)
+    (e.w * k * e.h * k * 5.6).to_u64()
+}
+
 fn Session.want_thumb(mut s: Session, doc: u64, w: f64) -> Option<Job> {
     if doc >= s.docs.len() || w < 1.0 { return .None }
     s.clock += 1
@@ -432,8 +449,7 @@ fn Session.trim(mut s: Session) {
         s.docs[spare[o]].tried = false
         let _ = spare.try_remove(o)
     }
-    let limit: u64 = 40_000_000
-    while small > limit {
+    while small > SMALL_ROOM {
         let o: Option<u64> = .None
         // Never one that is on the screen, however much they take up.
         for i in 0..s.docs.len() { if (s.docs[i].thumb is .Some(_)) && !s.in_view.contains(i) && !shown.contains(i) { if o is .Some(q) { if s.docs[i].thumb_used < s.docs[q].thumb_used { o = .Some(i) } } else { o = .Some(i) } } }

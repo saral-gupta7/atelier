@@ -64,11 +64,13 @@ pub struct Piece {
     pub swell: f64 = 0.0
     /// Whose growing it is, so that it goes on from where it was.
     pub whose: u64 = 0
+    /// How far what it lies on has been scrolled, which it follows at once.
+    pub drift: f64 = 0.0
 }
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
+pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Lay(u64), Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
 
 @derive(Copy)
 pub struct Zone { pub at: atelier.Box4, pub hit: Hit, pub layer: u64 = 0 }
@@ -154,6 +156,16 @@ pub struct Face {
     tile_wide: u64 = 0
     tile_since: u64 = 0
     pub more: bool = false
+    /// Something was on its way when this was laid out, so it has to be once more.
+    pub late: bool = false
+    /// Where the picture that is worked on goes while things move, and how much smaller it is.
+    lean: f64 = 1.0
+    /// When the rows of the sheet last moved.
+    rolled: u64 = 0
+    /// Which picture the choice rests on in the list, since when, and whether its facts are still to come.
+    pub rests_on: str = ""
+    pub rests_since: u64 = 0
+    pub waits: bool = false
     /// The bar at the bottom has said what there is to say.
     said_low: bool = false
     /// How far down the sliders are.
@@ -358,7 +370,9 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     f.layer = 0
     for i in 0..f.tex.len() { f.tex[i].seen = false }
     f.spent = 0
-    f.more = false
+    f.more = f.waits
+    f.waits = false
+    f.late = f.moving()
     f.said_low = false
     f.fit()
     f.turn_page()
@@ -560,16 +574,16 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     for i in goes { if !(sheet && i == 3 && f.w < 560.0) { right -= 30.0; f.go(mut sh, right, i); right -= 2.0 } }
     if sheet && !f.s.peek && f.w >= 560.0 {
         // Tiles, or a list.
-        right -= 74.0
-        let all = box(right, mid - 14.0, 62.0, 28.0)
+        right -= 103.0
+        let all = box(right, mid - 14.0, 91.0, 28.0)
         f.fill(all, Fill { tint: atelier.between(on, th.text, 0.06), corner: 8.0 })
-        f.slide_fill("kind", box(all.x + 2.0 + (if f.s.compact { 29.0 } else { 0.0 }), all.y + 2.0, 29.0, 24.0), Fill { tint: atelier.between(on, th.text, 0.14), corner: 6.0 })
-        for k in 0..2u64 {
+        f.slide_fill("kind", box(all.x + 2.0 + 29.0 * f.s.layout().to_f64(), all.y + 2.0, 29.0, 24.0), Fill { tint: atelier.between(on, th.text, 0.14), corner: 6.0 })
+        for k in 0..3u64 {
             let b = box(all.x + 2.0 + 29.0 * k.to_f64(), all.y + 2.0, 29.0, 24.0)
-            let lit = f.s.compact == (k == 1)
-            f.icon(mut sh, if k == 0 { "sheet" } else { "list" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { atelier.between(on, th.text, 0.6) })
-            if f.hover(b) && f.held is .None { f.tip(sh, b.x + 14.0, HEAD + 4.0, if k == 0 { "Tiles" } else { "A list" }, "c") }
-            f.zone(b, if k == 0 { .Tiles } else { .List })
+            let lit = f.s.layout() == k
+            f.icon(mut sh, if k == 0 { "sheet" } else if k == 1 { "list" } else { "details" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { atelier.between(on, th.text, 0.6) })
+            if f.hover(b) && f.held is .None { f.tip(sh, b.x + 14.0, HEAD + 4.0, atelier.LAYOUTS[k], "c") }
+            f.zone(b, .Lay(k))
         }
     }
     right -= 16.0
@@ -845,7 +859,12 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             let now = f.on_way(p.pane, on, t)
             f.pic_on(mut sh, 10 + p.pane, on, now, if many { 7.0 } else { 5.0 }, (if known || t >= 1.0 { 1.0 } else { t }) * (if many && !mine && f.s.room.cap == 0.0 { 0.55 } else { 1.0 }), f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
             spots.push(Spot { pane: p.pane, at: now })
-            if mine && t >= 1.0 { f.over(at, on) }
+            // What lies over it goes along with it, and is there from the start.
+            if mine && (t >= 1.0 || f.s.mode is .Crop | .Area) && on.w > 0.0 {
+                f.lean = now.w / on.w
+                f.over(box(now.x - (on.x - at.x) * f.lean, now.y - (on.y - at.y) * f.lean, at.w * f.lean, at.h * f.lean), now)
+                f.lean = 1.0
+            }
         } else {
             let why = f.s.docs[d].why.clone()
             f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w - 40.0, why, 13.0, SANS, th.muted)
@@ -907,7 +926,8 @@ fn Face.shine(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
 /// A box on the page of the picture in focus, in the window.
 fn Face.on_page(f: Face, pane: atelier.Box4, b: atelier.Box4) -> atelier.Box4 {
     let r = f.s.lens_here().cover(b)
-    box(pane.x + r.x / f.scale, pane.y + r.y / f.scale, r.w / f.scale, r.h / f.scale)
+    let k = f.lean / f.scale
+    box(pane.x + r.x * k, pane.y + r.y * k, r.w * k, r.h * k)
 }
 
 /// Where the pane in focus is in the window.

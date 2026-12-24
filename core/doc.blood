@@ -143,6 +143,13 @@ fn Doc.forth(mut d: Doc) -> bool {
 /// Coming back to what the file holds is not a change.
 fn Doc.settle(mut d: Doc) { if d.undo.len() == d.saved_at { d.saved = d.rev } }
 
+/// Lets go of work that isn't saved. Redo still has it.
+fn Doc.drop_work(mut d: Doc) {
+    while d.unsaved() && d.undo.len() > d.calm_at { if !d.back() { break } }
+    if d.unsaved() && !d.made { d.keep(0); d.edit = d.base.clone(); d.settle() }
+    d.worked = false
+}
+
 /// The file now holds the picture as it stands.
 fn Doc.keep_saved(mut d: Doc) {
     d.saved = d.rev

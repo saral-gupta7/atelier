@@ -184,13 +184,16 @@ fn Session.row_key(s: Session) -> Option<u32> {
 
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
 
+/// The ways to see all the pictures.
+pub const LAYOUTS: [str; 3] = ["Tiles", "List", "Details"]
+
 pub const SETTINGS: [Setting; 13] = [
     Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Calm", note: "No bars, nothing but the picture" }
     Setting { name: "Tile size", note: "In all pictures", head: "All pictures" }
     Setting { name: "Names", note: "On tiles, and on splits" }
-    Setting { name: "A list instead of tiles", note: "With the picture beside it" }
+    Setting { name: "Layout", note: "Also c, in all pictures" }
     Setting { name: "Splits fit their pictures", note: "Each as wide or tall as what is in it", head: "Pictures" }
     Setting { name: "Filters", note: "Where they are laid out" }
     Setting { name: "Scrolling zooms", note: "Without it, two fingers move the picture" }
@@ -208,7 +211,7 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         2 => (.Some(s.hush), "")
         3 => (.None, "${s.size + 1} of ${TILES.len()}")
         4 => (.None, match s.names { 0 => "On none", 1 => "On the chosen one", _ => "On all" })
-        5 => (.Some(s.compact), "")
+        5 => (.None, LAYOUTS[s.layout()])
         6 => (.Some(s.adapt), "")
         7 => (.None, if s.looks_tall { "In a column" } else { "In a row" })
         8 => (.Some(s.wheel_zooms), "")
@@ -231,7 +234,7 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         2 => s.hush = !s.hush
         3 => s.size = clampi(s.size.to_i64() + by, 0, TILES.len().to_i64() - 1).to_u64()
         4 => s.names = (((s.names.to_i64() + by) % 3 + 3) % 3).to_u64()
-        5 => { s.compact = !s.compact; s.sheet_top = 0 }
+        5 => s.lay_out((((s.layout().to_i64() + by) % 3 + 3) % 3).to_u64())
         6 => s.adapt = !s.adapt
         7 => s.looks_tall = !s.looks_tall
         8 => s.wheel_zooms = !s.wheel_zooms
@@ -285,9 +288,15 @@ fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Task
                     return
                 }
             }
-            s.quit = true
+            if s.homing { s.arrive_home() } else { s.quit = true }
         }
-        'n' | 'd' => s.quit = true
+        'n' | 'd' => if s.homing {
+            let made: Vec<u64> = []
+            for i in 0..s.docs.len() { if s.docs[i].made { made.push(i) } else if s.docs[i].unsaved() { s.docs[i].drop_work() } }
+            s.mode = s.base()
+            while made.try_pop() is .Some(d) { s.forget(d) }
+            s.arrive_home()
+        } else { s.quit = true }
         ESC | 'c' | 'q' => s.mode = s.base()
         _ => ()
     }

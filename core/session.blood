@@ -125,9 +125,17 @@ pub struct Session {
     /// The picture the choice rests on.
     pub sheet_at: u64 = 0
     /// The first row in view.
-    pub sheet_top: u64 = 0
+    pub scroll: f64 = 0.0
+    /// How far down it is now, on its way there.
+    pub shown: f64 = 0.0
+    /// Whether a window takes care of getting there slowly.
+    pub glides: bool = false
     /// A list with the picture beside it, in place of tiles.
     pub compact: bool = false
+    /// The list with the picture at the top right, and everything about it under that.
+    pub details: bool = false
+    /// Once nothing would be lost, all the pictures are next, not the end.
+    pub homing: bool = false
     /// How wide a tile wants to be, one of `TILES`.
     pub size: u64 = 3
     /// The picture the choice rests on has the whole sheet.
@@ -274,7 +282,7 @@ pub fn Session.move_to(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.T
         s.panes[s.focus] = Pane { doc: i }
         s.open_sheet()
         s.sheet_at = i
-        s.sheet_top = 0
+        s.to_top()
         s.sheet_keep()
     }
 }
@@ -743,6 +751,7 @@ pub fn Session.shut(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 
 /// Leaves, once nothing would be lost, or somebody said that it may be.
 pub fn Session.leave(mut s: Session, force: bool) {
+    s.homing = false
     if !force && s.asks_first && s.unsaved().len() > 0 {
         s.draft = .None
         s.held = false
@@ -751,6 +760,34 @@ pub fn Session.leave(mut s: Session, force: bool) {
         return
     }
     s.quit = true
+}
+
+/// Goes to all the pictures from wherever this is. Work that isn't in a file yet is asked about first.
+pub fn Session.go_home(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    if s.mode is .Welcome { return }
+    if s.docs.len() == 0 { s.mode = .Normal; s.rev += 1; return }
+    // What is only half done counts as done.
+    if s.mode is .Crop && s.chosen && s.area() != s.page() { let a = s.area(); s.crop_now(a) }
+    if s.mode is .Looks { s.close_rack(s.editing) }
+    if !s.sheeted() { s.stop_editing() }
+    if s.asks_first && s.unsaved().len() > 0 {
+        s.draft = .None
+        s.held = false
+        s.homing = true
+        s.mode = .Leaving
+        s.rev += 1
+        return
+    }
+    s.arrive_home()
+}
+
+fn Session.arrive_home(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+    s.homing = false
+    s.info = false
+    s.sift = ""
+    s.shelf_old = true
+    for p in 0..s.panes.len() { if s.panes[p].pick { s.panes[p].pick = false } }
+    if s.docs.len() > 0 { s.open_sheet() } else { s.mode = .Normal }
 }
 
 /// The pictures with work in them that isn't in a file yet.

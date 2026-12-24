@@ -108,7 +108,8 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let way = a.f.pieces[i].glide.clone()
     if !way.is_empty() && a.f.s.moves && !a.f.still {
         let t = ui.motion.INSTANT
-        at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", at.y.to_f32(), t).to_f64(), v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
+        let drift = a.f.pieces[i].drift
+        at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", (at.y - drift).to_f32(), t).to_f64() + drift, v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
     }
     if a.f.pieces[i].whose > 0 {
         let by = a.f.pieces[i].swell
@@ -120,43 +121,52 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let w = at.w + at.x - x
     let h = at.h + at.y - y
     if w <= 0.0 || h <= 0.0 { return }
+    if at.y < 0.0 && !(a.f.pieces[i].kind is .Words { .. }) {
+        // What goes out at the top keeps its size: a window onto its lower part.
+        let hole = ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: h.to_f32() }, pad: ui.Insets { left: x.to_f32(), top: 0.0, right: 0.0, bottom: 0.0, specified: true }, justify: .End }
+        v.col_at("p", i, hole) { mut v => a.face(mut v, i, w, at.h, light) }
+        return
+    }
     let room = ui.Box { w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: (y + h).to_f32() }, pad: ui.Insets { left: x.to_f32(), top: y.to_f32(), right: 0.0, bottom: 0.0, specified: true } }
-    v.col_at("p", i, room) { mut v =>
-        match a.f.pieces[i].kind {
-            .Fill(l) => {
-                let st = ui.Style { bg: if l.alpha > 0.0 { .Some(colour(l.tint, l.alpha)) } else { .None }, radius: l.corner.to_f32() }
-                if l.edge is .Some(c) {
-                    st.border_w = l.edge_w.to_f32()
-                    st.border = .Some(colour(c, l.edge_alpha))
-                }
-                if l.frost > 0.0 {
-                    st.overlay = true
-                    st.blocks_input = false
-                    st.frost = l.frost.to_f32()
-                }
-                if l.lift > 0.0 {
-                    st.shadow_blur = (44.0 * l.lift).to_f32()
-                    st.shadow_dy = (14.0 * l.lift).to_f32()
-                    st.shadow_alpha = if light { 0.15 } else { 0.42 }
-                }
-                v.rect("f", ui.Box { style: v.style(st), w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } })
+    v.col_at("p", i, room) { mut v => a.face(mut v, i, w, h, light) }
+}
+
+/// Draws piece `i`, `w` by `h`.
+fn App.face(a: App, mut v: ui.View<Msg>, i: u64, w: f64, h: f64, light: bool) {
+    match a.f.pieces[i].kind {
+        .Fill(l) => {
+            let st = ui.Style { bg: if l.alpha > 0.0 { .Some(colour(l.tint, l.alpha)) } else { .None }, radius: l.corner.to_f32() }
+            if l.edge is .Some(c) {
+                st.border_w = l.edge_w.to_f32()
+                st.border = .Some(colour(c, l.edge_alpha))
             }
-            .Words { text, size, face, tint, alpha } => {
-                let st = v.style(ui.Style { color: .Some(colour(tint, alpha)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
-                v.text_box("t", text, .Fixed { pt: w.to_f32() }, .Fixed { pt: h.to_f32() }, st)
+            if l.frost > 0.0 {
+                st.overlay = true
+                st.blocks_input = false
+                st.frost = l.frost.to_f32()
             }
-            .Pic { id, corner, alpha, w: iw, h: ih } => {
-                if iw > 0.0 {
-                    // More of it than fits: the middle shows.
-                    let k = std.f64.max(w / std.f64.max(iw, 1.0), h / std.f64.max(ih, 1.0))
-                    let q = if k > 1.0 { k } else { 1.0 }
-                    let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: true, opacity: alpha.to_f32() })
-                    v.row("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() }, align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: (iw * q).to_f32(), h: (ih * q).to_f32() }, id) }
-                } else if corner > 0.0 || alpha < 1.0 {
-                    let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: corner > 0.0, opacity: alpha.to_f32() })
-                    v.stack("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } }) { mut v => v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
-                } else { v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
+            if l.lift > 0.0 {
+                st.shadow_blur = (44.0 * l.lift).to_f32()
+                st.shadow_dy = (14.0 * l.lift).to_f32()
+                st.shadow_alpha = if light { 0.15 } else { 0.42 }
             }
+            v.rect("f", ui.Box { style: v.style(st), w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } })
+        }
+        .Words { text, size, face, tint, alpha } => {
+            let st = v.style(ui.Style { color: .Some(colour(tint, alpha)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
+            v.text_box("t", text, .Fixed { pt: w.to_f32() }, .Fixed { pt: h.to_f32() }, st)
+        }
+        .Pic { id, corner, alpha, w: iw, h: ih } => {
+            if iw > 0.0 {
+                // More of it than fits: the middle shows.
+                let k = std.f64.max(w / std.f64.max(iw, 1.0), h / std.f64.max(ih, 1.0))
+                let q = if k > 1.0 { k } else { 1.0 }
+                let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: true, opacity: alpha.to_f32() })
+                v.row("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() }, align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: (iw * q).to_f32(), h: (ih * q).to_f32() }, id) }
+            } else if corner > 0.0 || alpha < 1.0 {
+                let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: corner > 0.0, opacity: alpha.to_f32() })
+                v.stack("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } }) { mut v => v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
+            } else { v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
         }
     }
 }
@@ -287,6 +297,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 84.0 } else { 10.0 }, still: quiet } }
     a.f.scale = scale_of(sh, quiet)
     a.f.hello = greeting()
+    a.f.s.glides = !quiet
     a.f.fit()
     if files.len() > 0 { a.f.s.open(files) } else { a.f.s.begin() }
     if !keys.is_empty() || quiet { a.f.s.work_now() }
@@ -347,7 +358,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
     a.stirred = std.perf.now_ns()
     while !a.f.s.quit {
         // A window nobody can see gets no frames, and must not spin while it waits for one.
-        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
+        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.late || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
         let open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
             sh.poll_inputs(wait, mut into, mut sc, mut a, text)
@@ -412,7 +423,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             if atelier.THEMES[themed].light != atelier.THEMES[a.f.s.theme].light { let _ = sh.set_theme(if atelier.THEMES[a.f.s.theme].light { .Light } else { .Dark }) }
             themed = a.f.s.theme
         }
-        if a.f.s.rev != drawn || a.f.moving() || a.f.more || a.f.ghosts.len() > 0 {
+        if a.f.s.rev != drawn || a.f.moving() || a.f.late || a.f.more || a.f.ghosts.len() > 0 {
             a.know()
             a.f.lay(mut sh)
             drawn = a.f.s.rev
@@ -445,9 +456,16 @@ priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else
 /// Looks up the facts, when they are to be shown, and the colours there are most of.
 fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
     a.hang()
-    if !a.f.s.info || a.f.s.docs.len() == 0 { return }
-    a.f.facts = a.f.s.about()
+    let beside = a.f.s.sheet_whole() && a.f.s.details && !a.f.s.peek
+    if !a.f.s.info && !beside || a.f.s.docs.len() == 0 { return }
     let d = a.f.s.sheet_or_here()
+    if beside && !a.f.still {
+        // Reading a whole file takes a moment, so only once the choice rests.
+        if a.f.s.docs[d].path != a.f.rests_on { a.f.rests_on = a.f.s.docs[d].path.clone(); a.f.rests_since = a.f.now; a.f.facts = []; a.f.hues = []; a.f.hues_of = "" }
+        if a.f.now < a.f.rests_since + 110_000_000 { a.f.waits = true; return }
+    }
+    a.f.waits = false
+    a.f.facts = a.f.s.about()
     let there = a.f.s.docs[d].pic is .Some(_)
     let mark = "$d ${a.f.s.docs[d].rev} $there"
     if mark == a.f.hues_of { return }
@@ -554,6 +572,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
             return
         }
         '.' => { a.f.s.run("hush"); return }
+        'h' => { if shift && !(a.f.s.mode is .Leaving) { a.home() }; return }
         _ => ()
     }
     // The rest puts away what is open first.
@@ -596,6 +615,12 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     }
 }
 
+/// ⇧⌘H: all the pictures, from anywhere.
+fn App.home(mut a: App) needs { std.sys.Fs, std.tasks.Tasks } {
+    if a.f.s.mode is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Settings | .Words { a.key(atelier.ESC) }
+    a.f.s.go_home()
+}
+
 /// ⌘W: closes a split, or goes to all the pictures; there it closes the window.
 fn App.close_one(mut a: App) needs { std.sys.Fs, std.tasks.Tasks } {
     if a.f.s.docs.len() == 0 || a.f.s.sheet_whole() { a.f.s.leave(false); return }
@@ -613,12 +638,24 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
         a.pinch(2.0f64.pow(0.0 - dy * (if fine { 0.008 } else { 0.32 })))
         return
     }
-    if sheet || listed || looks {
+    if sheet {
+        // Fingers move the rows themselves; a notch of a wheel is a way for them to go.
+        if a.f.s.sheeting { a.f.s.roll(if fine { dy } else { dy * 96.0 }, fine); return }
         a.scrolled += dy
-        let step = if !fine { 1.0 } else if looks { 44.0 } else if listed { 30.0 } else if a.f.s.compact { 52.0 } else { 90.0 }
+        let step = if fine { 90.0 } else { 1.0 }
         while a.scrolled.abs() >= step {
             let down = a.scrolled > 0.0
-            if listed || looks { a.key(if down { atelier.DOWN } else { atelier.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
+            a.f.s.roll(a.f.s.row_tall() * (if down { 1.0 } else { 0.0 - 1.0 }), true)
+            a.scrolled -= if down { step } else { 0.0 - step }
+        }
+        return
+    }
+    if listed || looks {
+        a.scrolled += dy
+        let step = if !fine { 1.0 } else if looks { 44.0 } else { 30.0 }
+        while a.scrolled.abs() >= step {
+            let down = a.scrolled > 0.0
+            a.key(if down { atelier.DOWN } else { atelier.UP })
             a.scrolled -= if down { step } else { 0.0 - step }
         }
         return
@@ -725,7 +762,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         .Form(i) => { a.rest_on(.Forms); a.f.s.set_form(i) }
         .Hue(i) => if i < a.f.hues.len() { a.f.s.asks.push(.CopyText(atelier.hex(a.f.hues[i]))) }
         .Dress(i) => a.f.s.theme = i
-        .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
+        .Lay(i) => { a.f.s.lay_out(i); a.f.s.unkept = true }
         .Go(i) => {
             let does = GOES[i].does
             if does == "settings" { a.f.s.ask_settings() } else { a.f.s.run(does) }

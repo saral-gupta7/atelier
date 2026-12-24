@@ -148,7 +148,7 @@ fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
         .Search => if s.sheeted() {
             s.sift = s.line.text.clone()
             s.shelf_old = true
-            s.sheet_top = 0
+            s.to_top()
             s.sheet_keep()
         }
         _ => ()
@@ -474,8 +474,9 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "reveal" => if s.docs.len() > 0 { s.asks.push(.Reveal(s.docs[s.sheet_or_here()].path.clone())) }
         "hush" | "quiet" | "zen" => s.hush = !s.hush
         "welcome" => s.greet()
-        "tiles" | "list" => {
-            s.compact = verb == "list"
+        "home" => s.go_home()
+        "tiles" | "list" | "details" => {
+            s.lay_out(if verb == "tiles" { 0 } else if verb == "list" { 1 } else { 2 })
             s.keep_state()
             s.open_sheet()
         }

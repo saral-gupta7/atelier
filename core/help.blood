@@ -38,7 +38,7 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "Enter  Space", does: "Open it, or all those chosen side by side" }
     Hint { keys: "+  -", does: "Larger and smaller tiles" }
     Hint { keys: "0", does: "One at a time, as large as they go" }
-    Hint { keys: "c", does: "Tiles, or a list with the picture beside it" }
+    Hint { keys: "c", does: "Tiles, a list, or a list with everything about the picture" }
     Hint { keys: "/", does: "Only names with this in them" }
     Hint { keys: "m  a", does: "Choose it; choose all" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }

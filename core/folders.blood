@@ -32,7 +32,7 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
         match word {
             "folder" => if !s.recent.contains(rest) && !fleeting(rest) { s.recent.push(rest) }
             "theme" => if theme_at(rest) is .Some(i) { s.theme = i }
-            "compact" => s.compact = rest == "1"
+            "compact" => { s.compact = rest != "0"; s.details = rest == "2" }
             "look" => s.may_look = std.num.parse_u64(rest) ?? 0
             "size" => s.size = std.num.min(std.num.parse_u64(rest) ?? 3, TILES.len() - 1)
             "adapt" => s.adapt = rest == "1"
@@ -56,7 +56,7 @@ pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.unkept { s.unk
 
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
-    let t = "theme ${THEMES[s.theme].id}\ncompact ${if s.compact { 1u64 } else { 0u64 }}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\nlabels ${s.names}\n"
+    let t = "theme ${THEMES[s.theme].id}\ncompact ${s.layout()}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\nlabels ${s.names}\n"
     let all: [(str, bool); 7] = [("glows", s.glows), ("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
     for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
