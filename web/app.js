@@ -169,7 +169,7 @@ function caps_() {
     if (r.el.dataset.reel === "export") { const n = Math.max(0, c.filter(x => x[1] === "l" && x[0] <= t && x[0] < 2.6).length - 1); if (r.kind !== n) { r.kind = n; kinds.forEach((b, k) => b.classList.toggle("lit", k === n)) } }
   }
 }
-const fox = $(".fox"), GROUND = ["#ff5a33", "#ffd25e", "#4fae97", "#f3b3c4", "#8fa8f5"]
+const fox = $(".fox"), GROUND = ["#ff2d78", "#ffd400", "#00d5a0", "#ff8a1f", "#9a8cff"]
 let hops = 0
 fox.addEventListener("click", () => { hops++; fox.closest(".cut").style.setProperty("--g", GROUND[hops % GROUND.length]); fox.style.setProperty("--f", hops % 2 ? -1 : 1); fox.classList.remove("hop"); void fox.offsetWidth; fox.classList.add("hop") })
 
@@ -185,7 +185,7 @@ function tell() {
 
 /* A small Atelier to try. */
 const desk = $(".desk"), shown = $(".mat img"), caps = $(".caps"), what = $(".what")
-const TRY = [["8", "dancing-fox"], ["red-fuji", "red-fuji"], ["10", "lake-misaka"], ["6", "night-snow"], ["4", "hakone"], ["3", "full-moon"]]
+const TRY = [["13", "powerful"], ["balloons", "heart-balloons"], ["17", "first-flight"], ["20", "moon-dragon"], ["4", "hidden-waterfall"], ["9", "enchanted-pages"]]
 const LOOKS = [["none", "none"], ["greyscale", "grayscale(1)"], ["sepia", "sepia(.85)"], ["invert", "invert(1)"], ["noir", "grayscale(1) contrast(1.7)"], ["vivid", "saturate(1.9) contrast(1.08)"], ["fade", "contrast(.72) brightness(1.15) saturate(.7)"]]
 const KEYS = [["h", "previous"], ["l", "next"], ["t", "filter"], ["r", "turn"], ["f", "flip"], ["+", "closer"], ["-", "further"], ["u", "undo"], ["U", "take it off"]]
 let one = { i: 1, look: 0, turn: 0, flip: 1, zoom: 1 }, past = []
@@ -195,7 +195,7 @@ function pose(say) {
   shown.style.transform = `scale(${one.zoom * aside}) scaleX(${one.flip}) rotate(${one.turn}deg)`; shown.style.filter = LOOKS[one.look][1]
   $(".file").textContent = TRY[one.i][1] + ".jpg"; what.textContent = say || ""
 }
-function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A print, " + TRY[one.i][1].replace("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
+function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A painting, " + TRY[one.i][1].replaceAll("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
 function press(k) {
   const was = { ...one }; let say
   if (k === "h" || k === "l") { one = { i: (one.i + (k === "l" ? 1 : TRY.length - 1)) % TRY.length, look: 0, turn: 0, flip: 1, zoom: 1 }; past = []; change(); say = `${one.i + 1} / ${TRY.length}` }
