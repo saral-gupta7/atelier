@@ -23,7 +23,7 @@ Atelier opens to look. Turn a picture, flip it, try a filter, move the sliders: 
 | `r` `f`, `a` | turn, flip; light and colour |
 | `t` | filters: go through them, `Enter` keeps one, `t` or `Esc` leaves the picture as it was |
 | `y` or `⌘C` | copy the picture as it looks |
-| `\\` | before and after, with a line to pull |
+| `\` | before and after, with a line to pull |
 | `gy` `gp` | copy the edits of one picture, paste them on others |
 | `gw` | put it on the desktop |
 | `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
