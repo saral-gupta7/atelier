@@ -1162,7 +1162,7 @@ fn Face.selecting(mut f: Face, mut sh: ui.Window, pane: atelier.Box4, pic: ateli
 /// Where a place on the page is in the window.
 fn Face.spot_of(f: Face, pane: atelier.Box4, p: atelier.P2) -> atelier.P2 { let b = f.on_page(pane, box(p.x, p.y, 0.0, 0.0)); atelier.p2(b.x, b.y) }
 
-/// A small card over the picture, for what has to be seen: that a tool is for editing, or that something went wrong.
+/// A line in a small plate over the picture, for what has to be seen: that a tool is for editing, or that something went wrong.
 fn Face.notice(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let there = !f.s.note.is_empty() && f.s.notice is .Some(_) && !(f.s.mode is .Command | .Search | .Find | .Rename)
     if there { if f.s.notice is .Some(n) { f.heard = n.clone() } }
@@ -1178,29 +1178,26 @@ fn Face.notice(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
     let th = atelier.THEMES[f.s.theme]
     f.layer = TOPMOST
     let n = f.heard.clone()
-    let parts = keyed(n.line)
     let room = if f.carded() { f.w - SIDE } else { f.w }
-    let most = std.f64.max(room - 150.0, 160.0)
-    let (title, tw) = cut(sh, n.title, most, 13.5, BOLD)
+    let most = std.f64.max(room - 110.0, 140.0)
+    // One line: its sign, a few words, and the keys among them.
+    let parts = keyed(n.line)
+    if parts.is_empty() {
+        let (t, _) = cut(sh, n.title, most, 12.5, MEDIUM)
+        parts.push(Part { text: t, cap: false })
+    }
     let lw: f64 = 0.0
-    for q in parts { lw += if q.cap { key_wide(sh, q.text) + 8.0 } else { wide(sh, q.text, 12.0, SANS) } }
-    let two = parts.len() > 0
-    let w = (std.f64.max(tw, lw) + 82.0).ceil()
-    let h = 64.0
-    let y = (f.top() + (f.h - f.top() - f.foot()) * 0.5 - h * 0.5 + (1.0 - see) * 10.0).round()
-    let at = box(((room - w) * 0.5).round(), y, w, h)
-    let ground = atelier.between(th.panel, th.accent, 0.07)
+    for q in parts { lw += if q.cap { key_wide(sh, q.text) } else { wide(sh, q.text, 12.5, MEDIUM) } }
+    let w = (lw + 49.0).ceil()
+    let h: f64 = 36.0
+    // Low over the picture, clear of the bar, where it hides the least.
+    let at = box(((room - w) * 0.5).round(), (f.h - f.foot() - 20.0 - h + (1.0 - see) * 8.0).round(), w, h)
     let from = f.pieces.len()
-    f.fill(at, Fill { tint: ground, corner: 17.0, edge: .Some(atelier.between(th.panel, th.accent, 0.42)), lift: 0.95 })
-    // Its sign, on a lit ground.
-    let b = box(at.x + 12.0, at.y + 12.0, 40.0, 40.0)
-    f.fill(b, Fill { tint: atelier.between(ground, th.accent, 0.24), corner: 11.0 })
-    f.icon(mut sh, n.icon, box(b.x + 11.0, b.y + 11.0, 18.0, 18.0), th.accent)
-    let x = b.x + b.w + 13.0
-    let _ = f.words(sh, x, at.y + (if two { 22.0 } else { 32.0 }), tw + 4.0, title, 13.5, BOLD, th.strong)
-    let lx = x
+    f.fill(at, Fill { tint: th.panel, corner: 12.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.6 })
+    f.icon(mut sh, n.icon, box(at.x + 13.0, at.y + 10.5, 15.0, 15.0), atelier.between(th.panel, th.text, 0.62))
+    let x = at.x + 36.0
     for q in parts {
-        if q.cap { lx += f.key(sh, lx + 4.0, at.y + 43.0, q.text, ground) + 8.0 } else { lx += f.words(sh, lx, at.y + 43.0, 400.0, q.text, 12.0, SANS, atelier.between(ground, th.text, 0.78)) }
+        x += if q.cap { f.key(sh, x, at.y + h * 0.5, q.text, th.panel) } else { f.words(sh, x, at.y + h * 0.5, lw + 4.0, q.text, 12.5, MEDIUM, th.strong) }
     }
     for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
 }

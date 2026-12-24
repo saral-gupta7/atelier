@@ -542,6 +542,27 @@ test "tiles grow and shrink, and 0 shows one at a time" {
     }
 }
 
+test "the rows on the screen stay there while tiles change size" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        s.resize(Room { w: 1200.0, h: 800.0 })
+        for n in 4..200u64 { s.docs.push(Doc.at("/pics/q$n.png")) }
+        s.shelf_old = true
+        s.glides = true
+        s.press(key(TAB))
+        s.type("G")
+        s.shown = s.scroll
+        // Far down a long folder, and before anything has had time to glide.
+        for k in "++-------+++".split("") {
+            if k.is_empty() { continue }
+            s.type(k)
+            let seen = false
+            for t in s.tiles() { if t.doc == s.sheet_at && t.at.y + t.at.h > 0.0 && t.at.y < s.room.h { seen = true } }
+            assert seen && s.shown <= s.scroll_end()
+        }
+    }
+}
+
 test "splits that fit leave nothing over between pictures" {
     let sp = Splits.new(0)
     sp.cut(0, 1, false)

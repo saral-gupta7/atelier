@@ -143,7 +143,9 @@ pub fn Session.tiles(s: Session) -> Vec<Tile> {
 /// Makes the tiles larger, or smaller.
 pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
     if s.compact { return }
-    let cols = s.grid().cols
+    let was = s.grid()
+    let cols = was.cols
+    let place = (s.shelf_at() / cols).to_f64() * was.tall - s.shown
     // A step that changes nothing here isn't one.
     loop {
         let to = s.size.to_i64() + by
@@ -152,6 +154,11 @@ pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
         if s.grid().cols != cols { break }
     }
     s.sheet_keep()
+    if s.glides && s.moves && s.sheeting {
+        // The rows are of another height now. The choice stays where it is seen, and what is left to go is glided.
+        let g = s.grid()
+        s.shown = clampf((s.shelf_at() / g.cols).to_f64() * g.tall - place, 0.0, s.scroll_end())
+    }
     s.unkept = true
     s.rev += 1
 }
@@ -290,7 +297,7 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks,
         HOME => if n > 0 { s.sheet_at = s.shelved[0] }
         '+' | '=' => s.resize_tiles(1)
         '-' => s.resize_tiles(0 - 1)
-        'e' => s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Press [Enter], then [e]")
+        'e' => s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Open a picture first with  [Enter]")
         'U' => s.strip_these()
         'u' => if n > 0 { s.undo(1) }
         'g' => {

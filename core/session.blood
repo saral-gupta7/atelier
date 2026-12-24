@@ -921,7 +921,7 @@ pub fn Session.toggle_edit(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, 
         return
     }
     if s.sheeted() || !(s.mode is .Normal | .Adjust | .Looks) {
-        s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Press [Enter], then [e]")
+        s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Open a picture first with  [Enter]")
         return
     }
     if !s.need() { return }
@@ -953,7 +953,7 @@ pub fn Session.stop_editing(mut s: Session) {
 fn Session.may_edit(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if !s.need() { return false }
     if s.editing { return true }
-    s.heed("pen", "Press e to edit first", "This is for editing", "Press [e] to start")
+    s.heed("pen", "Press e to edit first", "This is for editing", "Press  [e]  to edit")
     false
 }
 

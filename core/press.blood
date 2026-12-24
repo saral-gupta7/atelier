@@ -209,7 +209,7 @@ fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sig
                 return
             }
             '[' | ']' | 'n' | 'N' | 'G' | HOME | END | PAGE_UP | PAGE_DOWN | RUBOUT | '/' => {
-                s.heed("check", "e or Esc first, to go to another picture", "Still editing this one", "Press [e] or [Esc] to go to another")
+                s.heed("check", "e or Esc first, to go to another picture", "Still editing this one", "Finish editing first with  [Esc]")
                 s.clear()
                 return
             }
