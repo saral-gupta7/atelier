@@ -41,13 +41,7 @@ pub fn Session.shelf(s: Session) -> Vec<u64> { s.shelved.clone() }
 fn Session.stock(mut s: Session) {
     s.shelved.clear()
     let want = s.sift.trim()
-    if want.is_empty() { for i in 0..s.docs.len() { s.shelved.push(i) } } else {
-        let names: Vec<str> = []
-        for d in s.docs { names.push(d.name.clone()) }
-        let m = fuzzy.Matcher.new(.Smart)
-        for r in m.rank_lines(want, names, 2000, .Fuzzy) { s.shelved.push(r.index) }
-        s.shelved.sort()
-    }
+    if want.is_empty() { for i in 0..s.docs.len() { s.shelved.push(i) } } else { s.shelved = s.sought(want) }
     s.shelf_old = false
 }
 
@@ -275,7 +269,7 @@ pub fn Session.picks(s: Session) -> u64 {
     n
 }
 
-fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.wait is .G {
         s.clear()
         match k.ch {
@@ -284,7 +278,7 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
             'w' => s.wallpaper()
             'f' => s.ask_folder()
             'q' => s.hush = !s.hush
-            _ => ()
+            _ => if s.after_g(k) { return }
         }
         s.sheet_keep()
         return
@@ -365,6 +359,9 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
             for i in s.shelved { s.docs[i].picked = !all }
         }
         'i' | 'I' => s.show_info()
+        'w' => s.save_these()
+        'T' => if n > 0 { s.ask_offers(.Tools); return }
+        'O' => { s.ask_offers(.Orders); return }
         'r' => if n > 0 { s.ask_rename() }
         'd' | 'x' | DELETE | RUBOUT => if n > 0 {
             s.mode = .Sure
@@ -415,7 +412,7 @@ fn Session.peek_by(mut s: Session, by: i64) {
 }
 
 /// Esc lets go of one thing at a time.
-fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if slowly && s.info {
         s.info = false
         return
@@ -440,7 +437,7 @@ fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.
 }
 
 /// Opens what is chosen; several go side by side.
-fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.shelved.len() == 0 { return }
     let all = s.meant_ones()
     let many = s.picks() > 1
@@ -464,7 +461,7 @@ fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 }
 
 /// A press on the sheet: the first chooses a picture, the next opens it.
-pub fn Session.tap(mut s: Session, x: f64, y: f64, add: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.tap(mut s: Session, x: f64, y: f64, add: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     for t in s.tiles() {
         if t.at.holds(p2(x, y)) {
             if add { s.sheet_at = t.doc; s.docs[t.doc].picked = !s.docs[t.doc].picked }
@@ -515,6 +512,15 @@ fn Session.ask_rename(mut s: Session) {
     let d = s.sheet_or_here()
     if d >= s.docs.len() { return }
     let name = s.docs[d].name.clone()
+    if s.sheeted() && s.picks() > 1 {
+        // Many at once are named by a pattern.
+        s.mode = .Rename
+        s.items.clear()
+        s.item = .None
+        s.line = Line.of("${std.path.file_name(std.path.parent(s.docs[d].path) ?? "") ?? "Picture"} #")
+        s.rev += 1
+        return
+    }
     let end = name.len() - (if kind_of(name).is_empty() { 0 } else { kind_of(name).len() + 1 })
     s.mode = .Rename
     s.items.clear()
@@ -523,7 +529,7 @@ fn Session.ask_rename(mut s: Session) {
     s.rev += 1
 }
 
-fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let d = s.sheet_or_here()
     if d >= s.docs.len() { return }
     let name = to.trim()
@@ -551,6 +557,7 @@ fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks }
             return
         }
         s.follow_original(from, path)
+        s.remark(from, path)
     }
     if s.docs[d].source == s.docs[d].path { s.docs[d].source = path.clone() }
     s.docs[d].path = path.clone()
@@ -562,17 +569,19 @@ fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// Puts a folder's pictures back in order after a name changed.
-fn Session.tend_order(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.tend_order(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let names = pictures_in(dir)
     let order: Vec<Option<u64>> = []
     let used: Vec<bool> = Vec.filled(s.docs.len(), false)
     for n in names { for k in 0..s.docs.len() { if !used[k] && same_file(s.docs[k].path, n) { used[k] = true; order.push(.Some(k)) } } }
     for k in 0..s.docs.len() { if !used[k] { order.push(.Some(k)) } }
     s.rearrange(order, [])
+    s.disordered = true
+    s.resort()
 }
 
 /// Takes a picture off the list. Its file, if it has one, is left alone.
-fn Session.forget(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.forget(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let order: Vec<Option<u64>> = []
     for i in 0..s.docs.len() { if i != doc { order.push(.Some(i)) } }
     s.rearrange(order, [])
@@ -588,7 +597,7 @@ fn bin_name() -> str { if std.os.target_os() == 1 { "Trash" } else { "bin" } }
 
 fn Session.sure_ones(s: Session) -> Vec<u64> { if s.sheeted() { s.meant_ones() } else { [s.here()] } }
 
-fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if k.ch == 'y' || k.ch == 'Y' || k.ch == ENTER {
         let paths: Vec<str> = []
         let loose: Vec<u64> = []
@@ -601,7 +610,7 @@ fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// The front end moved these files to the bin.
-pub fn Session.binned(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.binned(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let order: Vec<Option<u64>> = []
     for i in 0..s.docs.len() { if !paths.contains(s.docs[i].path) { order.push(.Some(i)) } }
     let n = s.docs.len() - order.len()

@@ -4,13 +4,14 @@ namespace atelier
 pub struct Tool { pub icon: str, pub key: str, pub name: str, pub does: str, pub gap: bool = false }
 
 /// What can be done to a picture that is only being looked at. None of it touches the file.
-pub const LOOKING: [Tool; 7] = [
+pub const LOOKING: [Tool; 8] = [
     Tool { icon: "turn", key: "r", name: "Turn", does: "r" }
     Tool { icon: "flip", key: "f", name: "Flip", does: "f" }
     Tool { icon: "adjust", key: "a", name: "Light and colour", does: "a", gap: true }
     Tool { icon: "looks", key: "t", name: "Filters", does: "t" }
     Tool { icon: "undo", key: "U", name: "Take it all off", does: "U" }
     Tool { icon: "copy", key: "y", name: "Copy as it looks", does: "y", gap: true }
+    Tool { icon: "spark", key: "T", name: "Export, cut out and more", does: "T" }
     Tool { icon: "pen", key: "e", name: "Edit", does: "e" }
 ]
 
@@ -52,7 +53,7 @@ pub const FORM_NAMES: [str; 6] = ["Arrow", "Line", "Frame", "Ring", "Marker", "B
 
 /// What a row in a tool holds.
 @derive(Copy, Eq)
-pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act }
+pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act, Choice, Toggle, Note, Grounds }
 
 pub struct Row { pub name: str, pub kind: RowKind, pub value: str = "", pub key: u32 = 0, pub icon: str = "" }
 
@@ -77,18 +78,19 @@ pub fn Session.rows(s: Session) -> Vec<Row> {
             out.push(deed("Take it off", 'x', "close"))
             out
         }
-        _ => []
+        _ => s.studio_rows()
     }
 }
 
 /// Changes row `i` by `by`. A row that does something does it.
-pub fn Session.row_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.row_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let all = s.rows()
     if i >= all.len() { return }
     s.opt_at = i
     let n = TINTS.len().to_i64()
+    if s.in_studio_mode() { s.studio_by(all[i], by); s.rev += 1; return }
     match all[i].kind {
-        .Act => ()
+        .Act | .Choice | .Toggle | .Note | .Grounds => ()
         .Tints => {
             let now = s.tint
             if s.words_look() is .Some((_, ink)) { for t in 0..TINTS.len() { if TINTS[t] == ink { now = t } } }
@@ -152,7 +154,7 @@ fn Session.swell(mut s: Session, by: f64) {
 }
 
 /// `j` and `k` choose a row, `h` and `l` change it, more with Shift. True when `k` was one of them.
-fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if k.ctrl || k.alt { return false }
     let n = s.rows().len()
     if n == 0 { return false }
@@ -161,8 +163,9 @@ fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks
     let big = if !much { 1 } else if s.mode is .Crop { 10 * std.num.max(s.room.fine.to_i64(), 1) } else { 4 }
     let step: i64 = if much && (s.mode is .Crop) { std.num.max((4.0 * s.room.fine / s.lens_here().a).round().to_i64(), 1) } else { 1 }
     match k.ch {
-        'j' => s.opt_at = (s.opt_at + 1) % n
-        'k' => s.opt_at = (s.opt_at + n - 1) % n
+        // Rows that only say something are passed by.
+        'j' => for _ in 0..n { s.opt_at = (s.opt_at + 1) % n; if !(s.rows()[s.opt_at].kind is .Note) { break } }
+        'k' => for _ in 0..n { s.opt_at = (s.opt_at + n - 1) % n; if !(s.rows()[s.opt_at].kind is .Note) { break } }
         'l' => s.row_by(s.opt_at, step * s.n())
         'h' => s.row_by(s.opt_at, 0 - step * s.n())
         'L' => s.row_by(s.opt_at, big * step)
@@ -187,7 +190,7 @@ pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
 /// The ways to see all the pictures.
 pub const LAYOUTS: [str; 3] = ["Tiles", "List", "Details"]
 
-pub const SETTINGS: [Setting; 13] = [
+pub const SETTINGS: [Setting; 14] = [
     Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Calm", note: "No bars, nothing but the picture" }
@@ -200,6 +203,7 @@ pub const SETTINGS: [Setting; 13] = [
     Setting { name: "Glow", note: "A picture’s light on what is round it" }
     Setting { name: "Single letter keys", note: "Without them: arrows, ⌘ keys and buttons", head: "Habits" }
     Setting { name: "Ask before closing", note: "When edits aren’t saved" }
+    Setting { name: "Screenshots", note: "⌃⌥4 takes one, and opens it here" }
     Setting { name: "Look for folders", note: "In Pictures, Desktop, Downloads, Documents" }
 ]
 
@@ -218,6 +222,7 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         9 => (.Some(s.glows), "")
         10 => (.Some(s.letters), "")
         11 => (.Some(s.asks_first), "")
+        12 => (.Some(s.shoots), "")
         _ => (.Some(s.may_look == 1), "")
     }
 }
@@ -241,6 +246,7 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         9 => s.glows = !s.glows
         10 => s.letters = !s.letters
         11 => s.asks_first = !s.asks_first
+        12 => s.shoots = !s.shoots
         _ => s.may_look = if s.may_look == 1 { 2 } else { 1 }
     }
     s.sheet_keep()
@@ -274,7 +280,7 @@ pub fn Session.leaving_words(s: Session) -> str {
     if all.len() == 1 { "Save the changes to “${s.docs[all[0]].name}”?" } else { "Save the changes to ${all.len()} pictures?" }
 }
 
-fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     match k.ch {
         'y' | 's' | ENTER => {
             s.mode = s.base()

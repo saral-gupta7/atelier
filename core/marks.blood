@@ -255,6 +255,18 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             mask.fill(inside_edges(ps))
             ink(mut out, mask, m.tint, 0.38, clip)
         }
+        .Bar => {
+            // A bar over something nobody should read: no soft edge that lets any of it through.
+            let ps = corners(m, t)
+            let b = span_of(ps)
+            for y in std.f64.max(b.y.floor(), 0.0).to_u64()..std.num.min(std.f64.max((b.y + b.h).ceil(), 0.0).to_u64(), h) { for x in std.f64.max(b.x.floor(), 0.0).to_u64()..std.num.min(std.f64.max((b.x + b.w).ceil(), 0.0).to_u64(), w) {
+                let c = p2(x.to_f64() + 0.5, y.to_f64() + 0.5)
+                if !clip.grow(0.5).holds(c) { continue }
+                let q = (y * w + x) * 4
+                for n in 0..3u64 { out.pixels[q + n] = ((m.tint >> (16 - n.to_u32() * 8)) & 255).to_u8() }
+                out.pixels[q + 3] = 255
+            } }
+        }
         .Words => {
             let to = m.set.then(t)
             let em = to.scale()

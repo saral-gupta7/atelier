@@ -191,7 +191,7 @@ fn Face.look_strip(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.ta
 }
 
 /// How tall a row of the open tool is.
-fn row_tall(k: atelier.RowKind) -> f64 { match k { .Amount => 36.0, .Act => 40.0, .Tints => 58.0, .Backs => 62.0, .Forms => 92.0, .Shapes => 92.0 } }
+fn row_tall(k: atelier.RowKind) -> f64 { match k { .Amount => 36.0, .Act => 40.0, .Tints => 58.0, .Backs => 62.0, .Forms => 92.0, .Shapes => 92.0, .Choice => 36.0, .Toggle => 36.0, .Note => 27.0, .Grounds => 100.0 } }
 
 /// What the open tool can be told: a card at the right, a row to each.
 fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
@@ -200,6 +200,16 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     let rows = f.s.rows()
     let at = f.panel(mut sh, f.s.mode_word(), 0.0)
     let y = at.y
+    if f.s.mode is .Eye {
+        // The pixels round the cross, large enough to count, and the colour of the one in it.
+        let side = 156.0
+        let b = box(at.x + 16.0, y + 2.0, side, side)
+        f.pic(mut sh, 4, b, 9.0, std.hash.xxh64("${f.s.cur.x.floor()} ${f.s.cur.y.floor()} ${f.s.stamp(f.s.focus, 1, 1)}", 1), .Loupe)
+        let c = side / 13.0
+        f.fill(box(b.x + c * 6.0 - 1.0, b.y + c * 6.0 - 1.0, c + 2.0, c + 2.0), Fill { tint: 0, alpha: 0.0, corner: 2.0, edge: .Some(if atelier.pale(f.s.eye) { 0x000000 } else { 0xffffff }), edge_w: 1.5 })
+        f.fill(box(b.x + side + 10.0, b.y, at.w - 42.0 - side, side), Fill { tint: f.s.eye, corner: 9.0, edge: .Some(atelier.between(f.s.eye, th.text, 0.18)) })
+        y += side + 14.0
+    }
     for i in 0..rows.len() {
         let r = rows[i]
         let h = row_tall(r.kind)
@@ -220,12 +230,21 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
                 f.zone(b, .Opt(i))
                 continue
             }
-            let b = box(line.x + 3.0, line.y + 2.0, line.w - 6.0, 34.0)
+            let b = box(line.x + 3.0, line.y + 8.0, line.w - 6.0, 34.0)
             let over = f.hover(b)
             let ground = if main { if over || on { atelier.between(th.accent, 0xffffff, 0.12) } else { th.accent } } else { th.panel }
             f.fill(b, Fill { tint: ground, corner: 9.0 })
+            y += 6.0
             f.words_mid(sh, b.x + b.w * 0.5, b.y + 17.0, b.w - 20.0, r.name, 12.5, if main { BOLD } else { MEDIUM }, if !main { if on || over { th.strong } else { th.text } } else if atelier.pale(th.accent) { 0x12140f } else { 0xffffff })
             f.zone(b, .Opt(i))
+            continue
+        }
+        if r.kind is .Note {
+            // Something to know, not to change.
+            let _ = f.words(sh, at.x + 16.0, mid, 110.0, r.name, 12.0, SANS, atelier.between(th.panel, th.text, 0.6))
+            let (t, n) = cut(sh, r.value, at.w - 130.0, 12.0, MEDIUM)
+            let _ = f.words(sh, at.x + at.w - 16.0 - n, mid, n + 3.0, t, 12.0, MEDIUM, th.strong)
+            f.zone(line, .Away)
             continue
         }
         if on { f.slide_fill("opt", line, Fill { tint: atelier.between(th.panel, th.text, 0.07), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: atelier.between(th.panel, th.text, 0.035), corner: 9.0 }) }
@@ -235,7 +254,35 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         let x = at.x + 16.0
         let right = at.x + at.w - 16.0
         match r.kind {
-            .Act => ()
+            .Act | .Note => ()
+            .Choice => {
+                let nw = f.words(sh, x, mid, 100.0, r.name, 12.0, face, ink)
+                let _ = f.button_icon(mut sh, box(right - 22.0, mid - 12.0, 24.0, 24.0), "next", false, .More(i))
+                let (t, n) = cut_name(sh, r.value, right - x - nw - 62.0, 12.0, MEDIUM)
+                let _ = f.words(sh, right - 26.0 - n, mid, n + 3.0, t, 12.0, MEDIUM, th.strong)
+                let _ = f.button_icon(mut sh, box(right - 54.0 - n, mid - 12.0, 24.0, 24.0), "back", false, .Less(i))
+            }
+            .Toggle => {
+                let _ = f.words(sh, x, mid, 180.0, r.name, 12.0, face, ink)
+                let lit = !r.value.is_empty()
+                let b = box(right - 32.0, mid - 9.0, 32.0, 18.0)
+                f.fill(b, Fill { tint: if lit { th.accent } else { atelier.between(th.panel, th.text, 0.2) }, corner: 9.0 })
+                f.slide_fill("flip$i", box(if lit { b.x + 16.0 } else { b.x + 2.0 }, b.y + 2.0, 14.0, 14.0), Fill { tint: if lit && atelier.pale(th.accent) { 0x12140f } else { 0xffffff }, corner: 7.0 })
+            }
+            .Grounds => {
+                let now = f.s.ground_at()
+                let _ = f.words(sh, x, line.y + 15.0, 100.0, r.name, 12.0, face, ink)
+                let name = atelier.GROUNDS[now].name.clone()
+                let nw = wide(sh, name, 12.0, MEDIUM)
+                let _ = f.words(sh, right - nw, line.y + 15.0, nw + 3.0, name, 12.0, MEDIUM, th.strong)
+                let each = (at.w - 32.0 + 6.0) / 6.0
+                for k in 0..atelier.GROUNDS.len() {
+                    let b = box(x + each * (k % 6).to_f64(), line.y + 30.0 + (k / 6).to_f64() * 32.0, each - 6.0, 26.0)
+                    f.pic(mut sh, 700 + k, b, 7.0, std.hash.xxh64("${f.s.theme} ${f.s.ground_mark()}", k), .Ground(k))
+                    f.fill(b.grow(if k == now { 2.0 } else { 0.0 }), Fill { tint: 0, alpha: 0.0, corner: if k == now { 9.0 } else { 7.0 }, edge: .Some(if k == now { th.accent } else { atelier.between(th.panel, th.text, if f.hover(b) { 0.5 } else { 0.16 }) }), edge_w: if k == now { 1.75 } else { 1.0 } })
+                    f.zone(b, .Ground(k))
+                }
+            }
             .Amount => {
                 let _ = f.words(sh, x, mid, 100.0, r.name, 12.0, face, ink)
                 let _ = f.button_icon(mut sh, box(right - 24.0, mid - 12.0, 24.0, 24.0), "more", false, .More(i))
@@ -398,7 +445,7 @@ fn Face.column(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
 
 /// The first row of the open list to show. The rows stay where they are while the choice is among them.
 fn Face.first_row(mut f: Face, row: u64, rows: u64, all: u64) -> u64 {
-    let of = "${f.s.list is .Folders} ${f.s.list is .Themes} ${f.s.list is .Pictures} ${f.s.line.text}"
+    let of = "${f.s.list is .Folders} ${f.s.list is .Tools} ${f.s.list is .Orders} ${f.s.list is .After} ${f.s.list is .Filters} ${f.s.list is .Themes} ${f.s.list is .Pictures} ${f.s.line.text}"
     if of != f.list_of {
         f.list_of = of
         f.list_top = if row >= rows { row - rows / 2 } else { 0 }
@@ -551,6 +598,7 @@ fn Face.line(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
 fn Face.naming(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = atelier.THEMES[f.s.theme]
     let new = f.s.mode is .Save
+    let many = !new && f.s.sheeted() && f.s.picks() > 1
     let w = std.f64.min(480.0, f.w - 40.0)
     let at = box(((f.w - w) * 0.5).round(), std.f64.max((f.h * 0.5 - 118.0).round(), 20.0), w, 196.0)
     f.board(at)
@@ -561,8 +609,13 @@ fn Face.naming(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
         f.whole(mut sh, d, box(x, at.y + 20.0, 52.0, 44.0), 5.0)
         x += 66.0
     }
-    let _ = f.words(sh, x, at.y + 33.0, w - 120.0, if new { "Save a copy" } else { "Rename" }, 15.0, BOLD, th.strong)
-    if d < f.s.docs.len() {
+    let _ = f.words(sh, x, at.y + 33.0, w - 120.0, if new { "Save a copy".clone() } else if many { "Rename ${f.s.picks()} pictures" } else { "Rename".clone() }, 15.0, BOLD, th.strong)
+    if many {
+        // What the first and the last will be called.
+        let names = f.s.named(f.s.line.text)
+        let t = if names.len() == 0 { "# is a number, * the name it has" } else { "${names[0]}  to  ${names[names.len() - 1]}" }
+        let _ = f.words(sh, x, at.y + 53.0, at.x + w - 22.0 - x, t, 12.0, SANS, th.muted)
+    } else if d < f.s.docs.len() {
         let (t, n) = cut_name(sh, f.s.docs[d].name, at.x + w - 22.0 - x, 12.0, SANS)
         let _ = f.words(sh, x, at.y + 53.0, n + 2.0, t, 12.0, SANS, th.muted)
     }

@@ -62,7 +62,7 @@ pub fn look_info(l: Look) -> LookInfo {
 }
 
 @derive(Copy, Eq)
-pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels }
+pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels, Bar }
 
 /// What words stand on.
 pub struct Back { pub name: str, pub fill: u32, pub ink: u32, pub alpha: f64, pub soft: bool = false, pub edge: f64 = 0.0 }

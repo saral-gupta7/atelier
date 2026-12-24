@@ -42,6 +42,13 @@ pub struct Doc {
     /// Something was done while editing since it was last saved, and how many steps there were before.
     worked: bool = false
     calm_at: u64 = 0
+    /// What is known of it, and whether somebody is finding out or could not.
+    pub traits: Option<Traits> = .None
+    learning: bool = false
+    unlearnt: bool = false
+    /// 1 is kept, 2 is rejected; and how many stars.
+    pub flag: u64 = 0
+    pub stars: u64 = 0
 }
 
 pub fn Doc.at(path: str) -> Doc {
@@ -161,13 +168,29 @@ fn Doc.keep_saved(mut d: Doc) {
 }
 
 pub const KINDS: [str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "qoi", "ppm", "pgm", "jfif"]
+/// Kinds that the system opens.
+pub const LENT: [str; 8] = ["heic", "heif", "avif", "tif", "tiff", "svg", "jp2", "icns"]
+/// What cameras write before they make a picture of it.
+pub const RAWS: [str; 14] = ["dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "sr2", "raf", "orf", "rw2", "pef", "srw", "3fr"]
+
+/// Whether only the system can read it.
+fn lent(kind: str) -> bool {
+    for x in LENT { if x == kind { return true } }
+    raw(kind)
+}
+
+/// Whether a camera wrote it that hasn't made up its mind yet.
+fn raw(kind: str) -> bool {
+    for x in RAWS { if x == kind { return true } }
+    false
+}
 
 pub fn kind_of(path: str) -> str { (std.path.extension(path) ?? "").lower() }
 
 pub fn is_picture(path: str) -> bool {
     let k = kind_of(path)
     for x in KINDS { if x == k { return true } }
-    false
+    lent(k)
 }
 
 /// Names in the order a person expects: `2` before `10`.
@@ -319,7 +342,7 @@ pub fn encode(i: image.Image, kind: str) -> Vec<u8> fails { image.Error } {
     }
 }
 
-pub fn can_write(kind: str) -> bool { kind == "png" || kind == "jpg" || kind == "jpeg" || kind == "webp" || kind == "bmp" || kind == "qoi" || kind == "ppm" || kind == "gif" }
+pub fn can_write(kind: str) -> bool { kind == "png" || kind == "jpg" || kind == "jpeg" || kind == "webp" || kind == "bmp" || kind == "qoi" || kind == "ppm" || kind == "gif" || kind == "heic" || kind == "tif" || kind == "tiff" || kind == "avif" }
 
 pub fn size_words(n: u64) -> str {
     if n < 1000 { return "$n bytes" }

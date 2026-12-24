@@ -38,12 +38,12 @@ priv fn shown(w: u64, h: u64) -> Vec<u8> {
     image.png_encode(i) ?? []
 }
 
-priv fn cmd(mut a: App, c: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tasks } { a.take(Msg.Cmd { ch: c, shift }) }
+priv fn cmd(mut a: App, c: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } { a.take(Msg.Cmd { ch: c, shift }) }
 
-priv fn words(mut a: App, t: str) needs { std.sys.Fs, std.tasks.Tasks } { a.take(Msg.Text(t.clone())) }
+priv fn words(mut a: App, t: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } { a.take(Msg.Text(t.clone())) }
 
 test "splits, folders, crops and saves by the keys a window has" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         std.sys.Fs.make_dir_all("/p/one")?
         std.sys.Fs.make_dir_all("/p/two")?
         for n in ["/p/one/a.png", "/p/one/b.png", "/p/two/c.png"] { std.sys.Fs.write(n, shown(400, 200))? }
@@ -110,7 +110,7 @@ test "splits, folders, crops and saves by the keys a window has" {
     }
 }
 
-priv fn window() -> App needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn window() -> App needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/p/one")?
     for n in ["/p/one/a.png", "/p/one/b.png", "/p/one/c.png"] { std.sys.Fs.write(n, shown(400, 200))? }
     let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
@@ -121,7 +121,7 @@ priv fn window() -> App needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.Io
 }
 
 test "the bars have a place of their own, and nothing is ever under them" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         assert a.f.barred() && a.f.top() == HEAD && a.f.s.room.w == 1000.0 && a.f.s.room.h == 700.0 - HEAD - FOOT
         // Looking, choosing, editing: the bars are the same.
@@ -160,7 +160,7 @@ test "rows only move when the choice would leave them" {
 }
 
 test "⌘W closes a split, then goes to all the pictures, then leaves" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         words(mut a, ":vs")
         a.take(Msg.Key(atelier.key(atelier.ENTER)))
@@ -176,7 +176,7 @@ test "⌘W closes a split, then goes to all the pictures, then leaves" {
 }
 
 test "without single letters, only the other keys do something" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         a.f.s.letters = false
         words(mut a, "rfe")
@@ -193,7 +193,7 @@ test "without single letters, only the other keys do something" {
 }
 
 test "themes, settings, folders and copying by ⌘" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         let was = a.f.s.theme
         cmd(mut a, 't', false)
@@ -229,7 +229,7 @@ test "themes, settings, folders and copying by ⌘" {
 }
 
 test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zooms" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         let z = a.f.s.zoom_of(0)
         a.take(Msg.Wheel { dx: 0.0, dy: -2.0, x: 300.0, y: 300.0, zoom: false, fine: false })
@@ -252,7 +252,7 @@ test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zo
 }
 
 test "whatever ⌘ opens is drawn at once" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         std.sys.Fs.make_dir_all("/p")?
         std.sys.Fs.write("/p/a.png", shown(400, 200))?
         let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
@@ -270,7 +270,7 @@ test "whatever ⌘ opens is drawn at once" {
 }
 
 test "a click tries a filter on, and only a second one or Keep it keeps it" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         std.sys.Fs.make_dir_all("/p")?
         std.sys.Fs.write("/p/a.png", shown(400, 200))?
         let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
@@ -295,7 +295,7 @@ test "a click tries a filter on, and only a second one or Keep it keeps it" {
 }
 
 test "the name over a split goes to it, and its cross closes it" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?
         words(mut a, ":vs")
         a.take(Msg.Key(atelier.key(atelier.ENTER)))

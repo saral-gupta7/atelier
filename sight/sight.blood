@@ -1,0 +1,339 @@
+/// What a picture has in it, and pictures of kinds that only the system reads.
+namespace sight
+
+/// A picture the right way up, and how large the file's own is.
+pub struct Look { pub img: image.Image, pub w: u32, pub h: u32 }
+
+/// What a file says about itself.
+pub struct Facts { pub w: u64 = 0, pub h: u64 = 0, pub bits: u64 = 0, pub model: str = "", pub profile: str = "", pub make: str = "", pub camera: str = "", pub lens: str = "", pub taken: str = "", pub iso: u64 = 0, pub stop: f64 = 0.0, pub open: f64 = 0.0, pub focal: f64 = 0.0, pub lat: f64 = 0.0, pub lon: f64 = 0.0, pub placed: bool = false }
+
+/// A part of a picture, from 0 to 1, from the top left.
+@derive(Copy)
+pub struct Spot { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+/// Words in a picture, and where they are.
+pub struct Said { pub text: str, pub at: Spot, pub parts: Vec<Part> = [] }
+
+/// Some of the words: from byte `from` to `to`.
+pub struct Part { pub text: str, pub at: Spot }
+
+pub service Sight default Sight.Live {
+    /// Opens a file no larger than `most` pixels on its longer side; 0 is all of it.
+    fn open(bytes: [u8], kind: str, most: u64) -> Option<Look>
+    /// How large it is, the right way up.
+    fn size(bytes: [u8], kind: str) -> Option<(u32, u32)>
+    fn about(bytes: [u8], kind: str) -> Facts
+    /// Writes one picture, or several into one file: heic, avif, tiff, jpg, png or pdf.
+    /// `like` is the file the picture came from: `keep` takes over what the camera wrote in it, and `own` says that
+    /// the pixels still have its colours, as they do unless this opened it.
+    fn write(pages: [image.Image], kind: str, quality: f64, like: [u8], keep: bool, own: bool) -> Option<Vec<u8>>
+    fn faces(i: image.Image) -> Vec<Spot>
+    fn words(i: image.Image) -> Vec<Said>
+    /// How much of each pixel belongs to what the picture is of.
+    fn subject(i: image.Image) -> Option<Vec<u8>>
+    /// The corners of a page, from the top left and round: x, y, from 0 to 1.
+    fn page(i: image.Image) -> Option<Vec<f64>>
+}
+
+/// Sees nothing. For tests, and where there is no Mac.
+pub layer Sight.Blind: Sight {
+    fn open(bytes: [u8], kind: str, most: u64) -> Option<Look> { .None }
+    fn size(bytes: [u8], kind: str) -> Option<(u32, u32)> { .None }
+    fn about(bytes: [u8], kind: str) -> Facts { Facts {} }
+    fn write(pages: [image.Image], kind: str, quality: f64, like: [u8], keep: bool, own: bool) -> Option<Vec<u8>> { .None }
+    fn faces(i: image.Image) -> Vec<Spot> { [] }
+    fn words(i: image.Image) -> Vec<Said> { [] }
+    fn subject(i: image.Image) -> Option<Vec<u8>> { .None }
+    fn page(i: image.Image) -> Option<Vec<f64>> { .None }
+}
+
+pub layer Sight.Live: Sight needs { Mac } {
+    fn open(bytes: [u8], kind: str, most: u64) -> Option<Look> { let p = Mac.hold(); let r = opened(bytes, kind, most); Mac.free(p); r }
+    fn size(bytes: [u8], kind: str) -> Option<(u32, u32)> { let p = Mac.hold(); let r = sized(bytes, kind); Mac.free(p); r }
+    fn about(bytes: [u8], kind: str) -> Facts { let p = Mac.hold(); let r = told(bytes, kind); Mac.free(p); r }
+    fn write(pages: [image.Image], kind: str, quality: f64, like: [u8], keep: bool, own: bool) -> Option<Vec<u8>> { let p = Mac.hold(); let r = written(pages, kind, quality, like, keep, own); Mac.free(p); r }
+    fn faces(i: image.Image) -> Vec<Spot> { let p = Mac.hold(); let r = faces_in(i); Mac.free(p); r }
+    fn words(i: image.Image) -> Vec<Said> { let p = Mac.hold(); let r = words_in(i); Mac.free(p); r }
+    fn subject(i: image.Image) -> Option<Vec<u8>> { let p = Mac.hold(); let r = subject_of(i); Mac.free(p); r }
+    fn page(i: image.Image) -> Option<Vec<f64>> { let p = Mac.hold(); let r = page_in(i); Mac.free(p); r }
+}
+
+/// What the system calls a kind of file.
+fn type_of(kind: str) -> str {
+    match kind {
+        "heic" | "heif" => "public.heic"
+        "avif" => "public.avif"
+        "tif" | "tiff" => "public.tiff"
+        "jpg" | "jpeg" => "public.jpeg"
+        "png" => "public.png"
+        "pdf" => "com.adobe.pdf"
+        "svg" => "public.svg-image"
+        "dng" => "com.adobe.raw-image"
+        "cr2" => "com.canon.cr2-raw-image"
+        "cr3" => "com.canon.cr3-raw-image"
+        "nef" => "com.nikon.raw-image"
+        "arw" => "com.sony.arw-raw-image"
+        "raf" => "com.fuji.raw-image"
+        "orf" => "com.olympus.raw-image"
+        "rw2" => "com.panasonic.rw2-raw-image"
+        "pef" => "com.pentax.raw-image"
+        "srw" => "com.samsung.raw-image"
+        _ => ""
+    }
+}
+
+fn source_of(bytes: [u8], kind: str) -> u64 needs { Mac } {
+    let how = table()
+    let t = type_of(kind)
+    if !t.is_empty() { put(how, "kCGImageSourceTypeIdentifierHint", theirs(t)) }
+    Mac.source(data_of(bytes), how)
+}
+
+fn sized(bytes: [u8], kind: str) -> Option<(u32, u32)> needs { Mac } {
+    if kind == "svg" { return if drawing(bytes) is .Some((_, w, h)) { .Some((w.to_u32(), h.to_u32())) } else { .None } }
+    let src = source_of(bytes, kind)
+    if src == 0 { return .None }
+    let f = Mac.facts(src, 0, 0)
+    let w = real_of(f, "PixelWidth").to_u32()
+    let h = real_of(f, "PixelHeight").to_u32()
+    let way = real_of(f, "Orientation").to_u64()
+    if f != 0 { Mac.drop(f) }
+    Mac.drop(src)
+    if w == 0 || h == 0 { return .None }
+    .Some(if way >= 5 { (h, w) } else { (w, h) })
+}
+
+fn opened(bytes: [u8], kind: str, most: u64) -> Option<Look> needs { Mac } {
+    let .Some((fw, fh)) = sized(bytes, kind) else { return .None }
+    let long = std.num.max(fw, fh).to_u64()
+    let want = if most == 0 || most > long { long } else { most }
+    if kind == "svg" { return drawn(bytes, want) }
+    let src = source_of(bytes, kind)
+    if src == 0 { return .None }
+    let how = table()
+    put(how, "kCGImageSourceCreateThumbnailWithTransform", yes(true))
+    put(how, "kCGImageSourceThumbnailMaxPixelSize", number(want.to_f64()))
+    let img: u64 = 0
+    if want < long {
+        // The small one a camera put in does, when it is large enough.
+        put(how, "kCGImageSourceCreateThumbnailFromImageIfAbsent", yes(true))
+        img = Mac.thumb(src, 0, how)
+        if img != 0 && std.num.max(Mac.wide(img), Mac.tall(img)) * 10 < want * 9 { Mac.drop(img); img = 0 }
+    }
+    if img == 0 {
+        put(how, "kCGImageSourceCreateThumbnailFromImageAlways", yes(true))
+        img = Mac.thumb(src, 0, how)
+    }
+    Mac.drop(src)
+    if img == 0 { return .None }
+    let (w, h) = (Mac.wide(img), Mac.tall(img))
+    if w == 0 || h == 0 { Mac.drop(img); return .None }
+    let out = pixels(img, w, h)
+    Mac.drop(img)
+    // Some cameras say how large the sensor is, not the picture.
+    if want == long { return .Some(Look { w: out.w, h: out.h, img: out }) }
+    .Some(Look { img: out, w: fw, h: fh })
+}
+
+/// A drawing has no pixels of its own, so it gets a good many.
+const FINE: f64 = 2048.0
+
+fn drawing(bytes: [u8]) -> Option<(u64, f64, f64)> needs { Mac } {
+    let img = Mac.ask(Mac.one(Mac.ask(Mac.kind(c"NSImage"), Mac.name(c"alloc")), Mac.name(c"initWithData:"), data_of(bytes)), Mac.name(c"autorelease"))
+    if img == 0 { return .None }
+    let s = reals(img, "size", 2)
+    if s[0] < 1.0 || s[1] < 1.0 { return .None }
+    let k = std.f64.max(FINE / std.f64.max(s[0], s[1]), 1.0)
+    .Some((img, (s[0] * k).round(), (s[1] * k).round()))
+}
+
+fn drawn(bytes: [u8], want: u64) -> Option<Look> needs { Mac } {
+    let .Some((img, fw, fh)) = drawing(bytes) else { return .None }
+    let k = want.to_f64() / std.f64.max(fw, fh)
+    let w = std.f64.max((fw * k).round(), 1.0)
+    let h = std.f64.max((fh * k).round(), 1.0)
+    let out: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0)
+    let sp = srgb()
+    let ctx = Mac.canvas(mut out, w.to_u64(), h.to_u64(), 8, w.to_u64() * 4, sp, 1)
+    if sp != 0 { Mac.drop(sp) }
+    if ctx == 0 { return .None }
+    let ns = Mac.kind(c"NSGraphicsContext")
+    let _ = Mac.ask(ns, Mac.name(c"saveGraphicsState"))
+    let _ = Mac.one(ns, Mac.name(c"setCurrentContext:"), Mac.two(ns, Mac.name(c"graphicsContextWithCGContext:flipped:"), ctx, 0))
+    Mac.at(img, Mac.name(c"drawInRect:"), 0.0, 0.0, w, h)
+    let _ = Mac.ask(ns, Mac.name(c"restoreGraphicsState"))
+    Mac.drop(ctx)
+    loosen(mut out)
+    .Some(Look { img: image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }, w: fw.to_u32(), h: fh.to_u32() })
+}
+
+fn told(bytes: [u8], kind: str) -> Facts needs { Mac } {
+    let out = Facts {}
+    if kind == "svg" { if sized(bytes, kind) is .Some((w, h)) { out.w = w.to_u64(); out.h = h.to_u64() }; return out }
+    let src = source_of(bytes, kind)
+    if src == 0 { return out }
+    let f = Mac.facts(src, 0, 0)
+    if f != 0 {
+        let e = get(f, "{Exif}")
+        let t = get(f, "{TIFF}")
+        let g = get(f, "{GPS}")
+        out.w = real_of(f, "PixelWidth").to_u64()
+        out.h = real_of(f, "PixelHeight").to_u64()
+        if real_of(f, "Orientation") >= 5.0 { let w = out.w; out.w = out.h; out.h = w }
+        out.bits = real_of(f, "Depth").to_u64()
+        out.model = ours(get(f, "ColorModel"))
+        out.profile = ours(get(f, "ProfileName"))
+        out.make = ours(get(t, "Make")).trim()
+        out.camera = ours(get(t, "Model")).trim()
+        out.lens = ours(get(e, "LensModel")).trim()
+        out.taken = ours(get(e, "DateTimeOriginal"))
+        let all = get(e, "ISOSpeedRatings")
+        if count(all) > 0 { out.iso = Mac.real(item(all, 0), Mac.name(c"doubleValue")).to_u64() }
+        out.stop = real_of(e, "FNumber")
+        out.open = real_of(e, "ExposureTime")
+        out.focal = real_of(e, "FocalLength")
+        if g != 0 && get(g, "Latitude") != 0 {
+            out.placed = true
+            out.lat = real_of(g, "Latitude") * (if ours(get(g, "LatitudeRef")) == "S" { 0.0 - 1.0 } else { 1.0 })
+            out.lon = real_of(g, "Longitude") * (if ours(get(g, "LongitudeRef")) == "W" { 0.0 - 1.0 } else { 1.0 })
+        }
+        Mac.drop(f)
+    }
+    Mac.drop(src)
+    out
+}
+
+fn written(pages: [image.Image], kind: str, quality: f64, like: [u8], keep: bool, own: bool) -> Option<Vec<u8>> needs { Mac } {
+    let t = type_of(kind)
+    if t.is_empty() || pages.len() == 0 { return .None }
+    let into = Mac.ask(Mac.kind(c"NSMutableData"), Mac.name(c"data"))
+    let to = Mac.writer(into, theirs(t), pages.len(), 0)
+    if to == 0 { return .None }
+    let src = if like.len() > 0 { Mac.source(data_of(like), 0) } else { 0 }
+    let how = table()
+    if keep && src != 0 {
+        let f = Mac.facts(src, 0, 0)
+        if f != 0 {
+            how = copy_of(f)
+            Mac.drop(f)
+            for n in ["PixelWidth", "PixelHeight", "Depth", "ColorModel", "ProfileName"] { let _ = Mac.one(how, Mac.name(c"removeObjectForKey:"), theirs(n)) }
+            // The picture is the right way up now.
+            put(how, "Orientation", number(1.0))
+            let q = get(how, "{TIFF}")
+            if q != 0 { let c = copy_of(q); put(c, "Orientation", number(1.0)); put(how, "{TIFF}", c) }
+        }
+    }
+    let from = if own && src != 0 { Mac.whole(src, 0, 0) } else { 0 }
+    let sp = if from != 0 { Mac.space_of(from) } else { 0 }
+    if sp != 0 && Mac.model(sp) != 1 { sp = 0 }
+    put(how, "kCGImageDestinationLossyCompressionQuality", number(quality))
+    if kind == "tif" || kind == "tiff" { let q = get(how, "{TIFF}"); let c = if q != 0 { copy_of(q) } else { table() }; put(c, "Compression", number(5.0)); put(how, "{TIFF}", c) }
+    for p in pages {
+        let img = picture(p, sp)
+        if img != 0 { Mac.page(to, img, how); Mac.drop(img) }
+    }
+    let ok = Mac.done(to) != 0
+    Mac.drop(to)
+    if from != 0 { Mac.drop(from) }
+    if src != 0 { Mac.drop(src) }
+    let out = bytes_of(into)
+    if ok && out.len() > 0 { .Some(out) } else { .None }
+}
+
+fn copy_of(d: u64) -> u64 needs { Mac } { Mac.ask(Mac.ask(d, Mac.name(c"mutableCopy")), Mac.name(c"autorelease")) }
+
+// ---------------------------------------------------------------- finding things
+
+/// Has the system look through a picture for one thing. The first number has to be let go of.
+fn look_for(i: image.Image, want: u64) -> (u64, u64) needs { Mac } {
+    let img = picture(i, 0)
+    if img == 0 || want == 0 { return (0, 0) }
+    let h = Mac.ask(Mac.two(Mac.ask(Mac.kind(c"VNImageRequestHandler"), Mac.name(c"alloc")), Mac.name(c"initWithCGImage:options:"), img, table()), Mac.name(c"autorelease"))
+    Mac.drop(img)
+    let all = Mac.one(Mac.kind(c"NSArray"), Mac.name(c"arrayWithObject:"), want)
+    let ok = Mac.two(h, Mac.name(c"performRequests:error:"), all, 0) & 255
+    (h, if ok == 0 { 0 } else { Mac.ask(want, Mac.name(c"results")) })
+}
+
+fn request(kind: std.ffi.CStr) -> u64 needs { Mac } { Mac.ask(Mac.ask(Mac.ask(Mac.kind(kind), Mac.name(c"alloc")), Mac.name(c"init")), Mac.name(c"autorelease")) }
+
+/// Theirs count up from the bottom.
+fn spot(o: u64) -> Spot needs { Mac } {
+    let r = reals(o, "boundingBox", 4)
+    Spot { x: r[0], y: 1.0 - r[1] - r[3], w: r[2], h: r[3] }
+}
+
+fn faces_in(i: image.Image) -> Vec<Spot> needs { Mac } {
+    let (_, all) = look_for(i, request(c"VNDetectFaceRectanglesRequest"))
+    let out: Vec<Spot> = []
+    for k in 0..count(all) { out.push(spot(item(all, k))) }
+    out
+}
+
+fn words_in(i: image.Image) -> Vec<Said> needs { Mac } {
+    let want = request(c"VNRecognizeTextRequest")
+    // Numbers and addresses are not words to be put right.
+    let _ = Mac.one(want, Mac.name(c"setUsesLanguageCorrection:"), 0)
+    let (_, all) = look_for(i, want)
+    let out: Vec<Said> = []
+    for k in 0..count(all) {
+        let o = item(all, k)
+        let best = Mac.one(o, Mac.name(c"topCandidates:"), 1)
+        if count(best) == 0 { continue }
+        let t = item(best, 0)
+        let s = Mac.ask(t, Mac.name(c"string"))
+        let said = Said { text: ours(s), at: spot(o) }
+        // Each word by itself, so that only what matters need be hidden. Their letters are counted in halves
+        // of four bytes, which are ours for as long as all of them are plain.
+        let plain = Mac.ask(s, Mac.name(c"length")) == said.text.len()
+        if plain {
+            let from: u64 = 0
+            for w in said.text.split(" ") {
+                if !w.is_empty() {
+                    let b = Mac.three(t, Mac.name(c"boundingBoxForRange:error:"), from, w.len(), 0)
+                    said.parts.push(Part { text: w.clone(), at: if b != 0 { spot(b) } else { said.at } })
+                }
+                from += w.len() + 1
+            }
+        }
+        out.push(said)
+    }
+    out
+}
+
+fn subject_of(i: image.Image) -> Option<Vec<u8>> needs { Mac } {
+    let (h, all) = look_for(i, request(c"VNGenerateForegroundInstanceMaskRequest"))
+    if count(all) == 0 { return .None }
+    let o = item(all, 0)
+    let b = Mac.three(o, Mac.name(c"generateScaledMaskForImageForInstances:fromRequestHandler:error:"), Mac.ask(o, Mac.name(c"allInstances")), h, 0)
+    if b == 0 { return .None }
+    let _ = Mac.lock(b, 1)
+    let (w, t, row) = (Mac.buf_wide(b), Mac.buf_tall(b), Mac.row(b))
+    let raw = bytes_of(Mac.two(Mac.kind(c"NSData"), Mac.name(c"dataWithBytes:length:"), Mac.base(b), row * t))
+    let _ = Mac.unlock(b, 1)
+    Mac.drop(b)
+    if w == 0 || t == 0 || raw.len() < row * t || row < w * 4 { return .None }
+    let out: Vec<u8> = Vec.filled(i.w.to_u64() * i.h.to_u64(), 0)
+    for y in 0..i.h.to_u64() {
+        let sy = y * t / i.h.to_u64()
+        for x in 0..i.w.to_u64() {
+            let at = sy * row + (x * w / i.w.to_u64()) * 4
+            let v = f32.from_bits(raw[at].to_u32() | raw[at + 1].to_u32() << 8 | raw[at + 2].to_u32() << 16 | raw[at + 3].to_u32() << 24).to_f64()
+            out[y * i.w.to_u64() + x] = (std.f64.min(std.f64.max(v, 0.0), 1.0) * 255.0).round().to_u8()
+        }
+    }
+    .Some(out)
+}
+
+fn page_in(i: image.Image) -> Option<Vec<f64>> needs { Mac } {
+    let (_, all) = look_for(i, request(c"VNDetectDocumentSegmentationRequest"))
+    if count(all) == 0 { return .None }
+    let o = item(all, 0)
+    let out: Vec<f64> = []
+    for c in ["topLeft", "topRight", "bottomRight", "bottomLeft"] {
+        let p = reals(o, c, 2)
+        out.push(p[0])
+        out.push(1.0 - p[1])
+    }
+    .Some(out)
+}

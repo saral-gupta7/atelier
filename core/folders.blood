@@ -24,6 +24,7 @@ pub fn bring_over(from: str, to: str) needs { std.sys.Fs } {
 
 pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
     s.store = dir.clone()
+    s.read_marks()
     let b: Vec<u8> = std.sys.Fs.read("$dir/state") ?? []
     for l in std.text.from_utf8_lossy(b).split("\n") {
         let gap = l.find(" ") ?? l.len()
@@ -43,6 +44,8 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
             "letters" => s.letters = rest == "1"
             "glows" => s.glows = rest == "1"
             "asks" => s.asks_first = rest == "1"
+            "order" => s.order = std.num.min(std.num.parse_u64(rest) ?? 0, ORDERS.len() - 1)
+            "shoots" => s.shoots = rest == "1"
             "welcomed" => s.welcomed = true
             "back" => s.back = std.num.min(std.num.parse_u64(rest) ?? 1, BACKS.len() - 1)
             _ => ()
@@ -52,12 +55,12 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
 
 /// Writes the settings if they changed. Writing takes as long as the disk likes, so what is done many times
 /// in a row, such as making the tiles larger, only says that there is something to write.
-pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.unkept { s.unkept = false; s.keep_state() } }
+pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.marks_unkept { s.keep_marks() }; if s.unkept { s.unkept = false; s.keep_state() } }
 
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
-    let t = "theme ${THEMES[s.theme].id}\ncompact ${s.layout()}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\nlabels ${s.names}\n"
-    let all: [(str, bool); 7] = [("glows", s.glows), ("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
+    let t = "theme ${THEMES[s.theme].id}\ncompact ${s.layout()}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\norder ${s.order}\nlabels ${s.names}\n"
+    let all: [(str, bool); 8] = [("shoots", s.shoots), ("glows", s.glows), ("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
     for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
     for f in s.recent { t = "${t}folder $f\n" }
@@ -153,7 +156,7 @@ pub fn Session.greet(mut s: Session) {
 /// The first thing to see when nothing was asked for.
 pub fn Session.begin(mut s: Session) needs { std.sys.Fs } { if s.welcomed { s.ask_folder() } else { s.greet() } }
 
-fn Session.in_welcome(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_welcome(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let n = FIRST_THEMES
     if k.ch == ESC || k.ch == 'q' {
         s.end_welcome()

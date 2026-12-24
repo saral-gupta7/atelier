@@ -1,0 +1,270 @@
+/// Going through many pictures: keep, reject or rate each with one key, then deal with all of them at once.
+/// Pictures that are nearly the same are gone through side by side, with the sharpest pointed out.
+namespace atelier
+
+/// The pictures that are gone through, a group at a time when there are groups.
+pub struct Cull { pub groups: Vec<Vec<str>> = [], pub at: u64 = 0, best: str = "" }
+
+const FLAGS: [str; 3] = ["", "Kept", "Rejected"]
+
+/// Starts, with the picture the choice rests on.
+pub fn Session.start_cull(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.docs.len() == 0 { return }
+    let i = s.sheet_or_here()
+    s.stop_editing()
+    s.close_sheet()
+    s.only()
+    s.info = false
+    s.show(i)
+    s.cull = .Some(Cull {})
+    s.say("k keeps it, x rejects it, 1 to 5 are stars. Enter when you are done")
+}
+
+/// Looks for pictures that are nearly the same.
+pub fn Session.find_alike(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.docs.len() < 2 { s.say("There is only one picture here"); return }
+    s.learn_all()
+    if s.unread() > 0 { s.seeking_alike = true; s.say("Looking at them all first") } else { s.show_alike() }
+}
+
+/// The groups of pictures that are nearly the same, each with the best first.
+pub fn Session.alike(s: Session) -> Vec<Vec<u64>> {
+    let n = s.docs.len()
+    let lead: Vec<u64> = []
+    for i in 0..n { lead.push(i) }
+    for i in 0..n {
+        let .Some(a) = s.docs[i].traits else { continue }
+        for k in i + 1..n {
+            let .Some(b) = s.docs[k].traits else { continue }
+            if near(a, b) {
+                let (x, y) = (root(lead, i), root(lead, k))
+                if x != y { lead[std.num.max(x, y)] = std.num.min(x, y) }
+            }
+        }
+    }
+    let out: Vec<Vec<u64>> = []
+    for i in 0..n {
+        if root(lead, i) != i { continue }
+        let g: Vec<u64> = []
+        for k in i..n { if root(lead, k) == i { g.push(k) } }
+        if g.len() < 2 { continue }
+        g.sort_by { a, b => if s.merit(a) > s.merit(b) { .Less } else if s.merit(a) < s.merit(b) { .Greater } else { a.cmp(b) } }
+        out.push(move g)
+    }
+    out
+}
+
+fn root(lead: Vec<u64>, i: u64) -> u64 { let k = i; while lead[k] != k { k = lead[k] }; k }
+
+/// How good a copy it is: sharp, and large.
+fn Session.merit(s: Session, i: u64) -> f64 { if s.docs[i].traits is .Some(t) { t.sharp * (t.w * t.h).to_f64().sqrt() } else { 0.0 } }
+
+fn near(a: Traits, b: Traits) -> bool {
+    if a.w == 0 || b.w == 0 { return false }
+    let (p, q) = (a.w.to_f64() / a.h.to_f64(), b.w.to_f64() / b.h.to_f64())
+    if (p / q - 1.0).abs() > 0.06 { return false }
+    let far: i64 = 0
+    for k in [16u32, 8, 0] { far += (((a.mean >> k) & 255).to_i64() - ((b.mean >> k) & 255).to_i64()).abs() }
+    let x = a.sign ^ b.sign
+    let bits: u64 = 0
+    while x != 0 { x &= x - 1; bits += 1 }
+    // Shots within a few seconds of each other may differ more.
+    let burst = a.taken.len() >= 19 && b.taken.len() >= 19 && a.taken[..17] == b.taken[..17]
+    if burst { bits <= 16 && far < 75 } else { bits <= 7 && far < 42 }
+}
+
+fn Session.show_alike(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let all = s.alike()
+    if all.len() == 0 { s.say("No two pictures here are nearly the same"); return }
+    let groups: Vec<Vec<str>> = []
+    for g in all { let q: Vec<str> = []; for i in g { q.push(s.docs[i].path.clone()) }; groups.push(move q) }
+    let n = groups.len()
+    s.stop_editing()
+    s.info = false
+    s.close_sheet()
+    s.cull = .Some(Cull { groups })
+    s.open_group(0)
+    s.say(if n == 1 { "One group. Enter keeps the sharpest" } else { "$n groups. Enter keeps the sharpest of each" })
+}
+
+fn Session.at_path(s: Session, p: str) -> Option<u64> { for i in 0..s.docs.len() { if s.docs[i].path == p { return .Some(i) } }; .None }
+
+/// Puts group `k` side by side, the best first.
+fn Session.open_group(mut s: Session, k: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let paths: Vec<str> = if s.cull is .Some(c) { if k < c.groups.len() { c.groups[k].clone() } else { [] } } else { [] }
+    if s.cull is .Some(c) { s.cull = .Some(Cull { groups: c.groups.clone(), at: k, best: if paths.len() > 0 { paths[0].clone() } else { "" } }) }
+    s.only()
+    let first = s.focus
+    let n = std.num.min(paths.len(), 6)
+    for q in 0..n {
+        let .Some(i) = s.at_path(paths[q]) else { continue }
+        if q > 0 { s.cut(q % 2 == 0) }
+        s.show(i)
+    }
+    s.look_at(first)
+    s.adapt = true
+    s.bind = true
+}
+
+pub fn Session.culling(s: Session) -> bool { s.cull is .Some(_) }
+
+/// Which group is open, and how many there are; 0 of 0 without groups.
+pub fn Session.cull_group(s: Session) -> (u64, u64) { if s.cull is .Some(c) { if c.groups.len() > 0 { (c.at + 1, c.groups.len()) } else { (0, 0) } } else { (0, 0) } }
+
+/// Whether this is the picture to keep of its group.
+pub fn Session.is_best(s: Session, doc: u64) -> bool { if s.cull is .Some(c) { !c.best.is_empty() && doc < s.docs.len() && s.docs[doc].path == c.best } else { false } }
+
+/// How many are kept and rejected.
+pub fn Session.tally(s: Session) -> (u64, u64) {
+    let (a, b) = (0u64, 0u64)
+    for d in s.docs { if d.flag == 1 { a += 1 } else if d.flag == 2 { b += 1 } }
+    (a, b)
+}
+
+fn Session.flag(mut s: Session, i: u64, to: u64) {
+    s.docs[i].flag = to
+    s.marks_unkept = true
+    s.rev += 1
+}
+
+/// Rates a picture. No stars take its mark off as well.
+pub fn Session.star(mut s: Session, i: u64, n: u64) {
+    s.docs[i].stars = n
+    s.docs[i].flag = if n > 0 { 1 } else { 0 }
+    s.marks_unkept = true
+    s.rev += 1
+}
+
+/// On to the next picture that is gone through.
+fn Session.cull_next(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let (at, n) = s.cull_group()
+    if n > 0 {
+        let to = at.to_i64() - 1 + by
+        if to >= n.to_i64() { s.end_cull() } else if to >= 0 { s.open_group(to.to_u64()) }
+        return
+    }
+    if by > 0 && s.here() + 1 >= s.docs.len() { s.end_cull(); return }
+    s.step(by)
+    s.note = ""
+}
+
+fn Session.in_cull(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let (_, groups) = s.cull_group()
+    let i = s.here()
+    if k.ctrl || !(s.wait is .None) || s.panes[s.focus].pick { s.normal(k); return }
+    match k.ch {
+        'k' | 'p' | UP => { s.flag(i, 1); if groups > 0 { s.cycle(1) } else { s.cull_next(1) } }
+        'x' | 'j' | DOWN | RUBOUT => { s.flag(i, 2); if groups > 0 { s.cycle(1) } else { s.cull_next(1) } }
+        '1' | '2' | '3' | '4' | '5' => { s.star(i, (k.ch - '0').to_u64()); if groups > 0 { s.cycle(1) } else { s.cull_next(1) } }
+        'u' | '0' => s.star(i, 0)
+        'l' | ' ' | RIGHT => if groups > 0 { s.cycle(1) } else { s.cull_next(1) }
+        'h' | LEFT => if groups > 0 { s.cycle(0 - 1) } else { s.cull_next(0 - 1) }
+        ']' | 'n' => s.cull_next(1)
+        '[' | 'N' => s.cull_next(0 - 1)
+        ENTER => if groups > 0 { s.keep_best(); s.cull_next(1) } else { s.end_cull() }
+        ESC | 'q' | TAB => s.end_cull()
+        '+' | '=' | '-' | 'z' | 'i' | 'I' | '\\' | ':' | '?' => s.normal(k)
+        _ => ()
+    }
+    s.clear_unless_waiting()
+}
+
+fn Session.clear_unless_waiting(mut s: Session) { if s.wait is .None { s.clear() } }
+
+/// Keeps the best of the group that is open and rejects the others, but for those already decided.
+fn Session.keep_best(mut s: Session) {
+    let .Some(c) = s.cull else { return }
+    let paths = c.groups[c.at].clone()
+    let best = c.best.clone()
+    let any = false
+    for p in paths { if s.at_path(p) is .Some(i) { if s.docs[i].flag == 1 { any = true } } }
+    for p in paths { if s.at_path(p) is .Some(i) { if s.docs[i].flag == 0 { s.flag(i, if p == best && !any { 1 } else { 2 }) } } }
+}
+
+/// Done going through them: what now?
+fn Session.end_cull(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let grouped = s.cull_group().1 > 0
+    s.cull = .None
+    if grouped { s.only(); s.bind = false }
+    s.keep_marks()
+    s.open_sheet()
+    let (a, b) = s.tally()
+    if a + b > 0 { s.ask_offers(.After) }
+}
+
+fn Session.after_offers(s: Session) -> Vec<Offer> {
+    let (a, b) = s.tally()
+    let out: Vec<Offer> = []
+    if b > 0 { out.push(offer("Move the $b rejected to the ${bin_name()}", "", ":bin-rejected")) }
+    if a > 0 {
+        out.push(offer("Move the $a kept into a folder “Kept”", "", ":move-kept"))
+        out.push(offer("Show only the kept", "", ":only-kept"))
+        out.push(offer("Choose the kept, to do something with them", "", ":choose-kept"))
+    }
+    out.push(offer("Go on", "", ":cull"))
+    out.push(offer("Leave them as they are", "Esc", ":sheet"))
+    out.push(offer("Forget who was kept and rejected", "", ":forget-marks"))
+    out
+}
+
+/// The bin is asked about first, with all the rejected ones chosen.
+fn Session.bin_rejected(mut s: Session) {
+    for i in 0..s.docs.len() { s.docs[i].picked = s.docs[i].flag == 2 }
+    if s.picks() == 0 { s.say("None are rejected"); return }
+    if !s.sheeted() { s.open_sheet() }
+    s.mode = .Sure
+}
+
+fn Session.move_kept(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let gone: Vec<str> = []
+    let bad: u64 = 0
+    for i in 0..s.docs.len() {
+        if s.docs[i].flag != 1 || s.docs[i].made { continue }
+        // Work that isn't in the file yet would lose it.
+        if s.docs[i].unsaved() { bad += 1; continue }
+        let from = s.docs[i].path.clone()
+        let dir = std.path.join(std.path.parent(from) ?? ".", "Kept")
+        let to = unused(std.path.join(dir, s.docs[i].name))
+        let ok = try { std.sys.Fs.make_dir_all(dir)?; std.sys.Fs.rename(from, to)?; true } catch { _ => false }
+        if ok { s.follow_original(from, to); s.remark(from, to); gone.push(from) } else { bad += 1 }
+    }
+    let order: Vec<Option<u64>> = []
+    for i in 0..s.docs.len() { if !gone.contains(s.docs[i].path) { order.push(.Some(i)) } }
+    s.rearrange(order, [])
+    s.keep_marks()
+    let n = gone.len()
+    if bad > 0 { s.warn("Moved $n into “Kept”. $bad stayed: they have unsaved changes, or can’t be moved") } else { s.say("Moved $n into “Kept”") }
+}
+
+// ---------------------------------------------------------------- remembering them
+
+fn Session.read_marks(mut s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let b: Vec<u8> = std.sys.Fs.read("${s.store}/marks") ?? []
+    for l in std.text.from_utf8_lossy(b).split("\n") { if l.len() > 4 && l.byte(1) == ' ' && l.byte(3) == ' ' { s.marked.insert(l[4..].clone(), ((l.byte(0) - '0').to_u64() % 3) * 10 + (l.byte(2) - '0').to_u64() % 6) } }
+}
+
+/// Gives a picture the marks it had.
+fn Session.marks_for(s: Session, path: str) -> (u64, u64) { if s.marked.lookup(std.path.normalize(path)) is .Some(v) { (v / 10, v % 10) } else { (0, 0) } }
+
+fn Session.keep_marks(mut s: Session) needs { std.sys.Fs } {
+    s.marks_unkept = false
+    for d in s.docs { if !d.made { s.marked.insert(std.path.normalize(d.path), d.flag * 10 + d.stars) } }
+    if s.store.is_empty() { return }
+    let t: Vec<u8> = []
+    for p in s.marked.keys_view() { let v = s.marked.lookup(p) ?? 0; if v > 0 && !p.contains("\n") { pour(mut t, "${v / 10} ${v % 10} $p\n") } }
+    let dir = s.store.clone()
+    let _ = (try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic("$dir/marks", t)?
+    }).ok()
+}
+
+/// A file has another name now; its marks go along.
+fn Session.remark(mut s: Session, from: str, to: str) {
+    let v = s.marked.lookup(std.path.normalize(from)) ?? 0
+    if v == 0 { return }
+    s.marked.insert(std.path.normalize(from), 0)
+    s.marked.insert(std.path.normalize(to), v)
+    s.marks_unkept = true
+}

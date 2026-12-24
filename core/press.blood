@@ -1,7 +1,7 @@
 /// What each key does. Counts, `.`, `Q` and `@`, `gg`, `zz` and `Ctrl-W` work as they do in Vim.
 namespace atelier
 
-pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     s.rev += 1
     if s.taping is .Some(_) { if s.depth == 0 { s.tape.push(k) } }
     if s.note.len() > 0 && !(s.mode is .Command | .Save | .Search | .Rename) { s.note = "" }
@@ -13,7 +13,8 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
         return
     }
     match s.mode {
-        .Normal => if s.editing { s.idle(k) } else { s.normal(k) }
+        .Normal => if s.editing { s.idle(k) } else if s.culling() { s.in_cull(k) } else { s.normal(k) }
+        .Export | .Hide | .Page | .Eye | .Rule | .Stage | .Collage => s.in_studio(k)
         .Area => s.in_area(k)
         .Crop => s.in_crop(k)
         .Pen | .Shape => s.in_tool(k)
@@ -32,7 +33,7 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks
 }
 
 /// Text put in all at once.
-pub fn Session.paste(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.paste(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.mode is .Command | .Search | .Save | .Find | .Words | .Rename {
         let clean = if s.mode is .Words { t.replace("\r", "") } else { t.replace("\r", "").replace("\n", " ") }
         s.line.put(clean)
@@ -80,7 +81,7 @@ fn way_of(k: Key) -> Option<Way> {
     }
 }
 
-fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 {
         // Before there are pictures, most keys are for opening some.
         match k.ch {
@@ -197,7 +198,7 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
             s.chosen = true
         }
         'c' => if s.may_edit() { s.start_crop() }
-        'w' => if s.may_edit() { let _ = s.save() }
+        'w' => if s.docs[s.here()].made || s.may_edit() { let _ = s.save() }
         'W' => if s.may_edit() { let _ = s.write("", false) }
         'p' => if s.may_edit() { s.tool(.Pen, .Pen) }
         'A' => if s.may_edit() { s.tool(.Shape, .Arrow) }
@@ -222,8 +223,11 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
         }
         'y' => if s.need() { s.yank() }
         'Y' => s.asks.push(.CopyText(s.docs[s.here()].path.clone()))
-        '\\' => if s.need() { s.before = !s.before }
+        '\\' => if s.need() { s.before = !s.before; s.wipe = .None }
+        '|' => s.toggle_wipe()
+        'T' => s.ask_offers(.Tools)
         ESC => {
+            if s.wipe is .Some(_) { s.wipe = .None; s.clear(); return }
             // One thing at a time.
             if s.info { s.info = false } else if s.editing { s.toggle_edit() } else if s.hush && !s.before && !s.alone { s.hush = false }
             s.before = false
@@ -239,7 +243,7 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
 
 /// A key while editing, with no tool open: `h` `j` `k` `l` go along the tools, Enter opens one, and
 /// the pictures stay where they are.
-fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let n = EDITING.len()
     let waits = !(s.wait is .None)
     if !waits && !k.ctrl {
@@ -260,7 +264,7 @@ fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
         }
     }
     if k.ctrl && (k.ch == 'w' || k.ch == 'n' || k.ch == 'p' || k.ch == 'k') { return }
-    if waits && k.ch != 'U' && k.ch != 'w' && (s.wait is .G) && k.ch != 'q' && k.ch != '?' {
+    if waits && (s.wait is .G) && !(k.ch == 'U' || k.ch == 'w' || k.ch == 'q' || k.ch == '?' || k.ch == 'x' || k.ch == 'y' || k.ch == 'p' || k.ch == 'h' || k.ch == 'c' || k.ch == 'm') {
         s.clear()
         return
     }
@@ -269,7 +273,7 @@ fn Session.idle(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
 }
 
 /// The key after `g`, `z`, `Z`, `Q`, `@` or `Ctrl-W`.
-fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let w = s.wait
     if w is .Window { if s.counts(k) { return } }
     let n = s.n()
@@ -288,7 +292,7 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'q' => s.hush = !s.hush
             'U' => s.strip_all()
             'w' => s.wallpaper()
-            _ => ()
+            _ => { let _ = s.after_g(k) }
         }
         .Z => match k.ch {
             'z' | 'e' => s.set_zoom(0.0)
@@ -330,6 +334,7 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
             'o' => s.only()
             'z' => s.alone = !s.alone
             'a' => s.set_adapt(!s.adapt)
+            'b' => s.set_bind(!s.bind)
             '=' => {
                 s.set_adapt(false)
                 s.splits.even()
@@ -344,11 +349,48 @@ fn Session.after(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
+/// The keys after `g` that are the same everywhere.
+fn Session.after_g(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    match k.ch {
+        'x' => s.ask_export()
+        'y' => s.copy_edits()
+        'p' => s.paste_edits()
+        'b' => s.cut_subject()
+        'h' => s.start_private()
+        'd' => s.start_page()
+        'o' => s.start_stage()
+        'c' => s.start_eye(false)
+        'm' => s.start_eye(true)
+        'l' => s.start_collage()
+        's' => s.start_cull()
+        'n' => s.find_alike()
+        _ => return false
+    }
+    true
+}
+
 /// Has splits take the shape of their pictures, or keep to even shares.
 pub fn Session.set_adapt(mut s: Session, on: bool) needs { std.sys.Fs } {
     s.adapt = on
     s.keep_state()
     s.say(if on { "Splits fit their pictures" } else { "Splits share the window evenly" })
+}
+
+/// Has all the splits zoom and move together, or each by itself.
+pub fn Session.set_bind(mut s: Session, on: bool) {
+    s.bind = on
+    if on { s.follow() }
+    s.say(if on { "Splits zoom and move together" } else { "Each split zooms and moves by itself" })
+}
+
+/// Shows the picture as it was beside how it is, with a line between them to pull.
+pub fn Session.toggle_wipe(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.wipe is .Some(_) { s.wipe = .None; s.rev += 1; return }
+    if !s.need() { return }
+    if !s.docs[s.here()].changed() { s.say("Nothing has been done to this one yet"); return }
+    s.before = false
+    s.wipe = .Some(0.5)
+    s.rev += 1
 }
 
 /// Makes a split larger by hand, which only means something when they don't fit themselves.
@@ -358,7 +400,7 @@ fn Session.widen(mut s: Session, down: bool, by: f64) needs { std.sys.Fs } {
 }
 
 /// Whether there is a picture to work on. One that is still being read is read now.
-fn Session.need(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.need(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() > 0 && !s.panes[s.focus].pick { s.fetch(s.here()) }
     if s.ready() { return true }
     if s.docs.len() == 0 { s.say("Open a folder first: ⌘N") }
@@ -370,7 +412,7 @@ fn Session.find_picture(mut s: Session) needs { std.sys.Fs } {
     s.ask(.Find, "")
 }
 
-fn Session.undo(mut s: Session, n: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.undo(mut s: Session, n: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 { return }
     let i = s.sheet_or_here()
     let did: i64 = 0
@@ -390,7 +432,7 @@ fn Session.redo(mut s: Session, n: i64) {
 }
 
 /// The next picture, or one `by` further on.
-pub fn Session.step(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.step(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 { return }
     let to = clampi(s.here().to_i64() + by, 0, s.docs.len().to_i64() - 1).to_u64()
     if to == s.here() {
@@ -400,12 +442,12 @@ pub fn Session.step(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks
     s.show(to)
 }
 
-fn Session.jump(mut s: Session, to: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.jump(mut s: Session, to: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 { return }
     s.show(std.num.min(std.num.max(to, 1), s.docs.len()) - 1)
 }
 
-fn Session.next_found(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.next_found(mut s: Session, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.seek.is_empty() {
         s.step(by)
         return
@@ -440,20 +482,20 @@ fn Session.tell(mut s: Session) {
 }
 
 /// Hands the picture, as it looks now, to whoever can copy it.
-pub fn Session.yank(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.yank(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 { return }
     let i = s.sheet_or_here()
     s.fetch_all(i)
     s.hand_over(i, s.docs[i].edit.clone())
 }
 
-fn Session.hand_over(mut s: Session, i: u64, e: Edit) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.hand_over(mut s: Session, i: u64, e: Edit) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let out = s.finished(i, e)
     if move out is .Some(p) { s.asks.push(.CopyPicture(move p)) } else { s.warn("The picture can’t be read any more") }
 }
 
 /// Puts the picture, as it looks now, behind everything on the screen.
-pub fn Session.wallpaper(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.wallpaper(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs.len() == 0 { return }
     let i = s.sheet_or_here()
     let path = s.docs[i].path.clone()
@@ -488,7 +530,7 @@ fn Session.untape(mut s: Session, r: u32) {
     s.say("Kept $n keys in @${std.text.from_scalar(r)}")
 }
 
-fn Session.play(mut s: Session, r: u32, times: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.play(mut s: Session, r: u32, times: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let .Some(keys) = s.macros.lookup(r) else {
         s.warn("Nothing is kept in @${std.text.from_scalar(r)}")
         return
@@ -598,7 +640,7 @@ fn Session.settle_draft(mut s: Session) {
     }
 }
 
-fn Session.in_tool(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_tool(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.counts(k) { return }
     if s.on_rows(k) { return }
     if s.steer(k) {
@@ -637,7 +679,7 @@ fn Session.in_tool(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
     s.clear()
 }
 
-fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.counts(k) { return }
     if s.on_rows(k) { return }
     let i = s.here()
@@ -687,7 +729,7 @@ fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// Opens an area beside its picture, as a picture of its own that isn't saved yet.
-fn Session.open_area(mut s: Session, a: Box4) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.open_area(mut s: Session, a: Box4) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.w < 1.0 || a.h < 1.0 { return }
     let e = s.docs[s.here()].edit.clone()
     e.crop(a)
@@ -753,7 +795,7 @@ fn Session.reshape(mut s: Session) {
     s.set_area(Box4 { x: clampf(mid.x - w * 0.5, 0.0, page.w - w), y: clampf(mid.y - h * 0.5, 0.0, page.h - h), w, h })
 }
 
-fn Session.in_crop(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_crop(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.counts(k) { return }
     if s.on_rows(k) { return }
     let page = s.page()
@@ -867,7 +909,7 @@ fn Session.next_tint(mut s: Session, by: i64) {
     s.own_tint = true
 }
 
-fn Session.in_move(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_move(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let i = s.here()
     let n = s.docs[i].edit.marks.len()
     if n == 0 || k.ch == ESC || k.ch == 'm' {
@@ -938,7 +980,7 @@ fn Session.nudge(mut s: Session, p: u64, by: P2) {
     s.docs[i].edit.marks[p].set = Affine { e: m.e + dx, f: m.f + dy, ..m }
 }
 
-fn Session.in_adjust(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_adjust(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let i = s.slider
     let n = SLIDERS.len()
     // A number is a tenth of the way each: 5 is 50.
@@ -1038,7 +1080,7 @@ pub fn Session.close_rack(mut s: Session, keep: bool) {
 
 /// The filters. Going through them only tries them on: Enter keeps one, and any other way out leaves
 /// the picture as it was.
-fn Session.in_looks(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_looks(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let at = s.look.to_i64()
     let down = if s.looks_tall { LOOK_COLS.to_i64() } else { 1 }
     let to = at
@@ -1079,7 +1121,7 @@ fn Session.in_help(mut s: Session, k: Key) {
 pub enum Poke { Down, Drag, Up, Move }
 
 /// The pointer in `pane`, in its pixels.
-pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) needs { std.sys.Fs } {
+pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) needs { std.sys.Fs, std.tasks.Tasks } {
     if s.mode is .Help | .Find | .Command | .Search | .Save | .Rename | .Sure {
         if how is .Down { s.quiet() }
         return
@@ -1093,6 +1135,14 @@ pub fn Session.point(mut s: Session, how: Poke, pane: u64, x: f64, y: f64) needs
     let raw = s.lens_here().back().at(p2(x, y))
     let at = p2(clampf(raw.x, 0.0, ew), clampf(raw.y, 0.0, eh))
     let i = s.here()
+    if s.in_studio_mode() { s.point_studio(how, at, 6.0 * s.room.fine / s.lens_here().a); return }
+    if s.mode is .Normal { if s.wipe is .Some(_) {
+        // Where the line is taken hold of doesn't matter; it comes to the pointer.
+        if how is .Down { s.wiping = true }
+        if s.wiping && how is .Down | .Drag { s.wipe = .Some(clampf(raw.x / ew, 0.0, 1.0)); s.rev += 1 }
+        if how is .Up { s.wiping = false }
+        return
+    } }
     match s.mode {
         .Pen | .Shape => {
             s.cur = at

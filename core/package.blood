@@ -4,6 +4,7 @@ Package {
     name: "atelier"
     deps: [
         Dep { name: "image", source: .Blood }
+        Dep { name: "sight", allow_ffi: true }
         Dep { name: "fuzzy", source: .Blood }
     ]
 }

@@ -11,7 +11,7 @@ pub fn Session.copy_name(s: Session) -> str needs { std.sys.Fs } {
 fn Session.free_name(s: Session, doc: u64, tail: str) -> str needs { std.sys.Fs } {
     let d = s.docs[doc]
     let kind = kind_of(d.path)
-    let k = if can_write(kind) && kind != "gif" { kind } else { "png" }
+    let k = if can_write(kind) && kind != "gif" { kind } else if raw(kind) { "jpg" } else { "png" }
     let stem: str = if d.name.len() > kind.len() + 1 && !kind.is_empty() { d.name[..d.name.len() - kind.len() - 1].clone() } else { d.name.clone() }
     for n in 1..999u64 {
         let name = if n == 1 { "$stem-$tail.$k" } else { "$stem-$tail-$n.$k" }
@@ -45,7 +45,7 @@ pub fn Session.short(s: Session, p: str) -> str {
 }
 
 /// Picture `i` at its full size, with everything in `e` done to it, or nothing when it can't be read.
-fn Session.finished(mut s: Session, i: u64, e: Edit) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.finished(mut s: Session, i: u64, e: Edit) -> Option<image.Image> needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     s.fetch_all(i)
     let out: Option<image.Image> = match s.docs[i].pic {
         .Some(p) => if p.whole() { .Some(finish(p, e, s.font)) } else { .None }
@@ -57,7 +57,7 @@ fn Session.finished(mut s: Session, i: u64, e: Edit) -> Option<image.Image> need
 }
 
 /// Saves a copy of the picture in focus under a new name. The file it came from is left alone.
-pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if !s.ready() {
         s.warn("There is no picture to save")
         return false
@@ -68,11 +68,11 @@ pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std
     let kind = kind_of(want)
     if kind.is_empty() {
         let own = kind_of(s.docs[i].path)
-        kind = if can_write(own) && own != "gif" { own } else { "png" }
+        kind = if can_write(own) && own != "gif" { own } else if raw(own) { "jpg" } else { "png" }
         want = "$want.$kind"
     }
     if !can_write(kind) {
-        s.warn("Atelier can’t write .$kind. Try png, jpg, webp, gif, bmp, qoi or ppm")
+        s.warn("Atelier can’t write .$kind. Try jpg, png, heic, webp, tiff, avif, gif or bmp")
         return false
     }
     let to = s.where_to(want)
@@ -87,7 +87,7 @@ pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std
         s.warn("The picture can’t be read any more")
         return false
     }
-    match s.put_down(out, kind, to) {
+    match s.put_down(i, out, kind, to) {
         .Ok(n) => {
             s.docs[i].keep_saved()
             s.docs[i].made = false
@@ -103,12 +103,13 @@ pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std
 }
 
 /// Encodes and writes, and says how many bytes it came to, or what went wrong.
-fn Session.put_down(s: Session, out: image.Image, kind: str, to: str) -> Result<u64, str> needs { std.sys.Fs } {
-    let source = s.docs[s.here()].source.clone()
+fn Session.put_down(s: Session, i: u64, out: image.Image, kind: str, to: str) -> Result<u64, str> needs { std.sys.Fs, sight.Sight } {
+    let source = s.docs[i].source.clone()
     try {
-        let bytes = encode(out, kind)?
         let old: Vec<u8> = std.sys.Fs.read(source) ?? []
-        bytes = carry(old, move bytes)
+        let from = kind_of(source)
+        // Between kinds the system carries over what the camera wrote; within one, this does.
+        let bytes = if lent(kind) || lent(from) && can_write(kind) { encoded(out, kind, 93, old, from, true)? } else { carry(old, encode(out, kind)?) }
         let n = bytes.len()
         std.sys.Fs.write_atomic(to, bytes)?
         .Ok(n)
@@ -119,15 +120,20 @@ fn Session.put_down(s: Session, out: image.Image, kind: str, to: str) -> Result<
 }
 
 /// Writes the changes into the picture's own file. The original is kept, so `u` still works.
-pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if !s.ready() {
         s.warn("There is no picture to save")
         return false
     }
     let i = s.here()
+    if s.docs[i].made { let path = s.docs[i].path.clone(); return s.write(path, false) }
+    s.save_at(i)
+}
+
+/// The same for any picture, whether it is on the screen or not.
+fn Session.save_at(mut s: Session, i: u64) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let path = s.docs[i].path.clone()
     let name = s.docs[i].name.clone()
-    if s.docs[i].made { return s.write(path, false) }
     if !s.docs[i].changed() {
         s.say("Nothing has changed since it was saved")
         return true
@@ -161,7 +167,7 @@ pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks 
             s.warn("The picture can’t be read any more")
             return false
         }
-        match s.put_down(out, kind, path) {
+        match s.put_down(i, out, kind, path) {
             .Ok(_) => true
             .Err(why) => {
                 s.warn(why.clone())
@@ -267,7 +273,7 @@ fn Session.follow_original(s: Session, from: str, to: str) needs { std.sys.Fs } 
 }
 
 /// Goes back to the original of a file that was written over some other day.
-fn Session.old_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.old_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let path = s.docs[i].path.clone()
     if s.docs[i].source == s.original_of(path) || s.docs[i].made || !s.has_original(path) { return false }
     s.docs[i].keep(0)

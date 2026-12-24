@@ -63,6 +63,11 @@ pub fn Mac.full(mut m: Mac) -> bool needs { Cocoa } {
     false
 }
 
+/// Puts Atelier in front of the other programs.
+pub fn come_forward() needs { Cocoa } {
+    if std.os.target_os() == 1 { let _ = Cocoa.ask_at(Cocoa.ask(Cocoa.kind(c"NSApplication"), Cocoa.name(c"sharedApplication")), Cocoa.name(c"activateIgnoringOtherApps:"), 1) }
+}
+
 /// Shows or hides the three round buttons.
 pub fn Mac.show_buttons(mut m: Mac, on: bool) needs { Cocoa } {
     if std.os.target_os() == 1 {
