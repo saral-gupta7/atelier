@@ -8,7 +8,7 @@ A small, quick picture viewer and editor for macOS, with Vim's keys for those wh
 
 ## Install
 
-- **Mac**, Apple silicon, macOS 15: [atelier.dmg](https://noz.srlgpta.xyz/atelier.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
+- **Mac**, Apple silicon, macOS 15: [atelier.dmg](https://atelier.srlgpta.xyz/atelier.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
 - **Linux** isn't part of this release yet. `scripts/linux.sh` builds it from source, and needs a Vulkan driver to run.
 
 ## Looking, and editing
@@ -71,7 +71,7 @@ blood build atelierapp.main -o atelier
 - `sight/` asks macOS for what it knows about pictures
 - `app/` draws it
 - `assets/art/` has the paintings of the themes
-- `web/` is [noz.srlgpta.xyz](https://noz.srlgpta.xyz)
+- `web/` is [atelier.srlgpta.xyz](https://atelier.srlgpta.xyz)
 
 ## Licence
 
