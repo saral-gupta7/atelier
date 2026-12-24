@@ -1,0 +1,115 @@
+/// `atl`: opens a folder in Atelier from a terminal, and puts itself where terminals look.
+namespace atelierapp
+
+priv const ATL: str = "atl, for opening pictures in Atelier
+
+  atl                      the folder you are in
+  atl FOLDER               another folder
+  atl PICTURE [PICTURE]    a picture, or several
+  atl --version
+"
+
+/// What the terminal runs. The window is Atelier's own, so this is done as soon as that knows.
+fn atl(words: Vec<str>) -> u8 needs { std.sys.Host, std.sys.FsSys } {
+    let paths: Vec<str> = []
+    let hidden = false
+    let plain = false
+    for w in words {
+        if plain { paths.push(w.clone()); continue }
+        match w {
+            "--" => plain = true
+            "-h" | "--help" => { let _ = try std.sys.Stdio.write_out(ATL); return 0 }
+            "-v" | "-V" | "--version" => { let _ = try std.sys.Stdio.write_out("Atelier $VERSION\n"); return 0 }
+            // For trying it, without anything coming up on the screen.
+            "--hidden" => hidden = true
+            _ => if w.starts_with("-") && w.len() > 1 { std.sys.Stdio.eprintln("atl: there is no $w. Try atl --help"); return 2 } else { paths.push(w.clone()) }
+        }
+    }
+    let here: str = std.sys.cwd() ?? ""
+    if here.is_empty() { std.sys.Stdio.eprintln("atl: the folder you are in is gone"); return 1 }
+    paths = atelier.full_paths(paths, here)
+    let why = atelier.cant_open(paths)
+    if !why.is_empty() { std.sys.Stdio.eprintln("atl: $why"); return 1 }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let app = app_path()
+    if home.is_empty() || app.is_empty() || !atelier.leave_note(home, std.sys.Clock.wall().ns.to_u64(), paths) {
+        std.sys.Stdio.eprintln("atl: Atelier couldn’t be told what to open")
+        return 1
+    }
+    // Starts Atelier, or brings the one that is open to the front.
+    let line: Vec<str> = if hidden { ["/usr/bin/open", "-g", app, "--args", "--hidden"] } else { ["/usr/bin/open", app] }
+    if atelier.ran(line) { return 0 }
+    let _ = atelier.take_note(home, std.sys.Clock.wall().ns.to_u64())
+    std.sys.Stdio.eprintln("atl: Atelier couldn’t be opened")
+    1
+}
+
+/// The app this program is in, or nothing when it runs on its own.
+fn app_path() -> str needs { std.sys.Host } {
+    let me: str = std.sys.Process.self_path() ?? ""
+    let end = "/Contents/MacOS/atelier"
+    let full = std.path.normalize(me)
+    if full.ends_with(".app$end") { full[..full.len() - end.len()].clone() } else { "" }
+}
+
+/// The command inside the app.
+fn tool_path() -> str needs { std.sys.Host } {
+    let app = app_path()
+    let t = "$app/Contents/Resources/atl"
+    if !app.is_empty() && (std.sys.Fs.exists(t) ?? false) { t } else { "" }
+}
+
+/// Where the link goes. Tests put it elsewhere, and then nobody is asked for a password.
+fn link_path() -> str needs { std.sys.Host } { "${std.sys.Env.var_non_empty("ATELIER_TOOLS") ?? atelier.TOOLS}/atl" }
+
+/// Puts the command where terminals look, or takes it away. Only the system can write there, so it asks
+/// for a password itself; Atelier never sees it. The window goes on meanwhile.
+fn App.link(mut a: App, on: bool) needs { std.sys.Host } {
+    if !a.linking.is_empty() { return }
+    let tool = tool_path()
+    let at = link_path()
+    if !on_mac() || tool.is_empty() { a.f.s.warn("Only the installed app has the atl command"); return }
+    if on && (tool.starts_with("/Volumes/") || tool.contains("/AppTranslocation/")) {
+        a.f.s.heed("folder", "Move Atelier to Applications first", "Move Atelier to Applications first", "Then open it from there, and turn this on")
+        return
+    }
+    let there = atelier.link_at(at, tool)
+    if there is .Theirs { a.f.s.warn("Another atl is already in ${std.path.parent(at) ?? "/"}"); return }
+    let own = std.sys.Env.var_non_empty("ATELIER_TOOLS") is .Some(_)
+    let dir = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    a.linking = std.path.join(dir, "atelier-link-${std.perf.now_ns()}")
+    a.link_on = on
+    // Looks once more before it changes anything: a password can take a while.
+    let put = "d=$$(/usr/bin/dirname \"$$2\"); if [ -e \"$$2\" ] || [ -L \"$$2\" ]; then case \"$$(/usr/bin/readlink \"$$2\")\" in *.app/Contents/Resources/atl) ;; *) exit 3 ;; esac; fi; /bin/mkdir -p \"$$d\" && /bin/ln -sfn \"$$1\" \"$$2\""
+    let off = "case \"$$(/usr/bin/readlink \"$$2\")\" in *.app/Contents/Resources/atl) /bin/rm \"$$2\" ;; esac"
+    let work = if on { put } else { off }
+    let ask = if on { "Atelier wants to add the atl command to your terminal." } else { "Atelier wants to remove the atl command from your terminal." }
+    let script = "on run a\ndo shell script \"/bin/sh -c \" & quoted form of (item 1 of a) & \" atl \" & quoted form of (item 2 of a) & \" \" & quoted form of (item 3 of a) with prompt (item 4 of a) with administrator privileges\nend run"
+    // $0 is where the word goes, then: the work, the command, the link, the question, the script, whether it may ask.
+    let run = "( /bin/sh -c \"$$1\" atl \"$$2\" \"$$3\" || { [ \"$$6\" = 1 ] && /usr/bin/osascript -e \"$$5\" \"$$1\" \"$$2\" \"$$3\" \"$$4\"; } ) 2> \"$$0.said\"; /bin/mv \"$$0.said\" \"$$0\""
+    if !atelier.ran(["/bin/sh", "-c", "($run) >/dev/null 2>&1 &", a.linking.clone(), work, tool, at, ask, script, if own { "0" } else { "1" }]) {
+        a.linking = ""
+        a.f.s.warn("The atl command couldn’t be changed")
+    }
+}
+
+/// Says how it went, once it has.
+fn App.link_in(mut a: App) needs { std.sys.Host } {
+    if a.linking.is_empty() || !(std.sys.Fs.exists(a.linking) ?? false) { return }
+    let file = std.mem.take(mut a.linking)
+    let said = std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? [])
+    let _ = (try std.sys.Fs.remove(file)).ok()
+    a.f.s.linked = atelier.link_at(link_path(), tool_path()) is .Ours
+    a.lost = true
+    if a.f.s.linked == a.link_on {
+        if a.link_on { a.f.s.heed("folder", "atl is ready", "atl is ready", "Type it in a terminal to open that folder here") } else { a.f.s.say("The atl command is gone") }
+    } else if said.contains("-128") { a.f.s.say("Nothing was changed") } else { a.f.s.warn("The atl command couldn’t be changed") }
+}
+
+/// Opens what `atl` was given, whatever was going on. Work that isn't saved stays.
+fn App.sent(mut a: App, paths: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if a.f.s.mode is .Welcome { a.key(atelier.ESC) }
+    a.put_away()
+    if a.f.s.in_studio_mode() { a.key(atelier.ESC) }
+    a.take_in(paths)
+}

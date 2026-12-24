@@ -1,0 +1,74 @@
+/// Being asked from a terminal: `atl` leaves a note with what to open, and the window reads it.
+namespace atelier
+
+/// Where the command is linked from: a folder every terminal on a Mac looks in.
+pub const TOOLS: str = "/usr/local/bin"
+
+/// Where the note lies. Not beside the settings: those may be moved by a variable that only terminals have.
+pub fn note_at(home: str) -> str { if std.os.target_os() == 1 { "$home/Library/Caches/xyz.srlgpta.atelier/open" } else { "$home/.cache/atelier/open" } }
+
+/// A note nobody read in this time is an old one: whoever wrote it has long given up.
+const FRESH: u64 = 60_000_000_000
+
+/// Leaves a note with full paths. A name can hold anything but a zero, so that is what goes between them.
+pub fn leave_note(home: str, now: u64, paths: Vec<str>) -> bool needs { std.sys.Fs } {
+    let t = "$now"
+    for p in paths { t = "$t\0$p" }
+    let at = note_at(home)
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(at) ?? "/")?
+        std.sys.Fs.write_atomic(at, t)?
+        true
+    } catch { _ => false }
+}
+
+/// Takes the note away and says what it asks for; nothing when there is none.
+pub fn take_note(home: str, now: u64) -> Vec<str> needs { std.sys.Fs } {
+    let at = note_at(home)
+    if home.is_empty() || !(std.sys.Fs.exists(at) ?? false) { return [] }
+    // Taken by its name first, so that only one window gets it.
+    let mine = "$at.$now"
+    if (try std.sys.Fs.rename(at, mine)).ok() is .None { return [] }
+    let b: Vec<u8> = std.sys.Fs.read(mine) ?? []
+    let _ = (try std.sys.Fs.remove(mine)).ok()
+    let all = std.text.from_utf8_lossy(b).split("\0")
+    let when = std.num.parse_u64(all[0]) ?? 0
+    if when + FRESH < now || when > now + FRESH { return [] }
+    let out: Vec<str> = []
+    for i in 1..all.len() { if all[i].starts_with("/") { out.push(all[i].clone()) } }
+    out
+}
+
+/// What the words after `atl` mean, as full paths. None at all is the folder one is in.
+pub fn full_paths(words: Vec<str>, cwd: str) -> Vec<str> {
+    if words.len() == 0 { return [std.path.normalize(cwd)] }
+    let out: Vec<str> = []
+    for w in words { out.push(std.path.normalize(if w.starts_with("/") { w.clone() } else { std.path.join(cwd, w) })) }
+    out
+}
+
+/// Why `paths` can't be opened, or nothing. What a terminal may not look into, the app may.
+pub fn cant_open(paths: Vec<str>) -> str needs { std.sys.Fs } {
+    for p in paths {
+        let st = (try std.sys.Fs.stat(p)).ok()
+        let .Some(x) = st else { return "There is nothing at $p" }
+        if x.kind is .Dir {
+            let seen = (try std.sys.Fs.list(p)).ok()
+            if seen is .Some(_) && pictures_in(p).len() == 0 { return "There are no pictures in $p" }
+        } else if !is_picture(std.path.file_name(p) ?? "") { return "Atelier can’t open $p" }
+    }
+    ""
+}
+
+/// What stands where the command goes.
+@derive(Eq)
+pub enum Link { None, Ours, Older, Theirs }
+
+/// `tool` is the command inside this very app. A link into another copy of Atelier may be replaced; nothing else is touched.
+pub fn link_at(at: str, tool: str) -> Link needs { std.sys.Fs } {
+    let st = (try std.sys.Fs.lstat(at)).ok()
+    let .Some(x) = st else { return .None }
+    if !(x.kind is .Symlink) { return .Theirs }
+    let to: str = std.sys.Fs.read_link(at) ?? ""
+    if !tool.is_empty() && to == tool { .Ours } else if to.ends_with(".app/Contents/Resources/atl") { .Older } else { .Theirs }
+}

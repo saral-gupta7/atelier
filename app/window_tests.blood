@@ -323,3 +323,32 @@ test "the name over a split goes to it, and its cross closes it" {
         assert a.f.s.focus == one && a.f.s.open_panes() == 1
     }
 }
+
+test "a folder from the terminal opens whatever was going on, and unsaved work stays" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let ways = ["", ",", "n", "t", "/", "e"]
+        for w in ways {
+            let a = window()?
+            std.sys.Fs.make_dir_all("/p/other")?
+            std.sys.Fs.write("/p/other/z.png", shown(30, 20))?
+            if !w.is_empty() { cmd(mut a, w.byte(0).to_u32(), false) }
+            if w == "e" { words(mut a, "r") }
+            a.sent(["/p/other"])
+            assert a.f.s.mode is .Sheet
+            assert a.f.s.recent[0] == "/p/other"
+            let names: Vec<str> = []
+            for d in a.f.s.docs { names.push(d.name.clone()) }
+            assert names.contains("z.png")
+            assert names.contains("a.png") == (w == "e")
+        }
+        // The first time it is opened, too.
+        let b = App { f: Face { s: atelier.Session { store: "/new", tilde: "/p" }, w: 1000.0, h: 700.0 } }
+        b.f.fit()
+        b.f.s.begin()
+        assert b.f.s.mode is .Welcome
+        b.sent(["/p/other"])
+        assert b.f.s.mode is .Sheet && b.f.s.docs.len() == 1
+        b.sent(["/p/other/z.png"])
+        assert !b.f.s.sheeted() && b.f.s.docs[b.f.s.here()].name == "z.png"
+    }
+}

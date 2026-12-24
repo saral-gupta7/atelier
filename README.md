@@ -29,6 +29,7 @@
 - [Install](#install)
 - [Privacy and security](#privacy-and-security)
 - [Getting started](#getting-started)
+- [Open from the terminal](#open-from-the-terminal)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Supported formats](#supported-formats)
 - [Configuration](#configuration)
@@ -47,6 +48,7 @@
 - **Straighten a page.** Turn a photo of a document into a flat page.
 - **Search.** Find pictures by name, format, colour, shape, year, camera or file size.
 - **Make a collage.** Lay out several pictures on one page.
+- **Open from the terminal.** Type `atl` to open the folder you are in.
 - **Export.** Save as JPEG, PNG, HEIC, WebP, TIFF, AVIF or PDF, and set a size limit if you need one.
 - **Make it yours.** 28 themes, and full control by keyboard or by mouse.
 
@@ -93,7 +95,7 @@ The result should be `atelier-macos-arm64.dmg: OK`. This shows that your file is
 |---|---|
 | Does it go online? | No. The app does not use any networking functions. |
 | Where are faces, text and subjects recognised? | On your Mac, by Apple's Vision framework, which is part of macOS. |
-| Does it need an administrator password? | Not to run. macOS may ask for yours when you allow the app for the first time. |
+| Does it need an administrator password? | Not to run. macOS may ask for yours when you allow the app for the first time, and when you add or take away the optional `atl` command. |
 | Does it run in the background? | Only while it is open. It installs no login items, helpers or extensions. |
 | Does the website count visits? | Yes, with Vercel Web Analytics, which uses no cookies. This is only the website, and never the app. |
 | Can I read the code? | Yes. All of the app's code is in this repository, under the MIT licence. |
@@ -125,6 +127,8 @@ Everything is kept in one folder on your Mac, `~/.local/state/atelier`:
 - the originals of pictures you have saved over
 - pictures you have set as your wallpaper
 
+The `atl` command leaves a short note in `~/Library/Caches/xyz.srlgpta.atelier` that says what to open. Atelier deletes it as soon as it has read it.
+
 ### Good to know
 
 - Atelier is not sandboxed. Like many apps from outside the App Store, it can reach the files your user account can reach, within the limits macOS sets.
@@ -149,6 +153,18 @@ nm -u /Applications/Atelier.app/Contents/MacOS/atelier | grep -iE "socket|getadd
 5. Press `?` to see every shortcut.
 
 You don't need to learn the keys: the main actions have buttons too. Single-letter shortcuts can be turned off in Settings.
+
+## Open from the terminal
+
+Turn on **Command line tool** at the end of Settings (`⌘,`). macOS may ask for your password, because the command goes in `/usr/local/bin`. Atelier never sees the password.
+
+```sh
+atl                  # the folder you are in
+atl ~/Pictures       # another folder
+atl a.jpg b.png      # one or more pictures
+```
+
+If Atelier is already open, the same window is used, and edits you haven't saved stay open. The command is a link to a small script inside the app, so it stays up to date when you update Atelier. Turn the setting off to take it away again.
 
 ## Keyboard shortcuts
 
@@ -231,8 +247,9 @@ theme arrakis
 
 ## Uninstall
 
-1. Quit Atelier and move it from **Applications** to the Trash.
-2. To remove its data as well, delete these folders:
+1. If you use the `atl` command, turn off **Command line tool** in Settings.
+2. Quit Atelier and move it from **Applications** to the Trash.
+3. To remove its data as well, delete these folders:
 
 ```sh
 rm -r ~/.local/state/atelier

@@ -18,7 +18,7 @@ priv enum Wait { None, G, Z }
 pub enum Op { Turn(i64), Flip(bool), Lean(i64), Dial(u64, i64), Wear(Look) }
 
 /// Something only the outside can do.
-pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str), Wallpaper(str), Shoot }
+pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str), Wallpaper(str), Shoot, Link(bool) }
 
 pub struct Pane {
     pub doc: u64 = 0
@@ -151,6 +151,8 @@ pub struct Session {
     pub wheel_zooms: bool = false
     pub letters: bool = true
     pub asks_first: bool = true
+    /// `atl` can be typed in a terminal. That is so when the link is there, so it isn't kept with the settings.
+    pub linked: bool = false
     /// Only names with this in them.
     pub sift: str = ""
     shelved: Vec<u64> = []
@@ -282,7 +284,8 @@ pub fn Session.open(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tas
         }
     }
     if s.panes.len() == 0 { s.panes.push(Pane {}) }
-    if first is .Some(i) { s.show(i) }
+    // Asked for by name, so it is what is seen, and not the sheet it lies in.
+    if first is .Some(i) { if s.sheeted() { s.close_sheet() }; s.show(i) }
     s.shelf_old = true
     s.rev += 1
 }

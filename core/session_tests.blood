@@ -974,3 +974,53 @@ test "every shape fills its box, and its handles bend it" {
         assert s.chosen && s.lasso.len() == 3 && (s.area().w - 25.0).abs() < 0.5
     }
 }
+
+test "a note from the terminal is read once, and only while it is fresh" {
+    provide { std.sys.MemFs } {
+        let now: u64 = 5_000_000_000_000
+        assert take_note("/home", now).len() == 0
+        let odd: Vec<str> = ["/p/with space", "/p/a \"b\" $$c", "/p/über\nline"]
+        assert leave_note("/home", now, odd)
+        assert take_note("/home", now + 1_000_000_000) == odd
+        assert take_note("/home", now + 1_000_000_000).len() == 0
+        // One that was never read is too old for the next time Atelier starts.
+        assert leave_note("/home", now, ["/p"])
+        assert take_note("/home", now + 61_000_000_000).len() == 0
+        assert take_note("/home", now).len() == 0
+        // Of two in a row the last one counts.
+        assert leave_note("/home", now, ["/one"]) && leave_note("/home", now, ["/two"])
+        assert take_note("/home", now) == ["/two"]
+        assert take_note("", now).len() == 0
+    }
+}
+
+test "atl knows which folder is meant, and what can't be opened" {
+    assert full_paths([], "/p/one") == ["/p/one"]
+    assert full_paths(["."], "/p/one") == ["/p/one"]
+    assert full_paths(["..", "a.png", "/q/b.png", "./x/../y"], "/p/one") == ["/p", "/p/one/a.png", "/q/b.png", "/p/one/y"]
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/p/none")?
+        std.sys.Fs.write("/p/a.png", [120u8])?
+        std.sys.Fs.write("/p/none/notes.txt", [120u8])?
+        assert cant_open(["/p"]).is_empty() && cant_open(["/p/a.png"]).is_empty()
+        assert cant_open(["/p/none"]) == "There are no pictures in /p/none"
+        assert cant_open(["/p", "/gone"]) == "There is nothing at /gone"
+        assert cant_open(["/p/none/notes.txt"]) == "Atelier can’t open /p/none/notes.txt"
+    }
+}
+
+test "the switch for atl asks, and turns only once the link is there" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        let last = SETTINGS.len() - 1
+        assert SETTINGS[last].name == "Command line tool"
+        s.asks.clear()
+        s.set_by(last, 1)
+        assert !s.linked && s.asks.len() == 1
+        assert (if s.asks[0] is .Link(on) { on } else { false })
+        s.asks.clear()
+        s.linked = true
+        s.set_by(last, 1)
+        assert (if s.asks[0] is .Link(on) { !on } else { false })
+    }
+}

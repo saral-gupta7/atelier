@@ -259,6 +259,8 @@ if (!still) setInterval(() => { if (boardOn && performance.now() - touched > 600
 
 /* Questions: one open at a time in each column. */
 $$(".card").forEach(c => $("button", c).addEventListener("click", () => { const was = c.classList.contains("open"); $$(".card", c.parentNode).forEach(x => { const on = x === c && !was; x.classList.toggle("open", on); $("button", x).ariaExpanded = on; $(".ans", x).inert = !on }) }))
+const answer = () => { const c = location.hash === "#atl" && $("#atl"); if (c && !c.classList.contains("open")) $("button", c).click() }
+answer(); addEventListener("hashchange", answer); $(".news").addEventListener("click", () => setTimeout(answer))
 
 /* The end: the pictures close up into the icon. */
 const foot = $("footer"), fhold = $(".hold", foot), deck = $(".deck"), end = $(".end")
@@ -311,7 +313,7 @@ if (!still) {
     const dt = Math.min(.05, (now - last) / 1000), k = 1 - Math.exp(-dt * 10); last = now
     px += (mx - px) * k * .35; py += (my - py) * k * .35
     if (live) {
-      const to = scrollY / ((shot.offsetHeight - H) / 6.6); q = start ? to : Math.abs(to - q) < .0004 ? to : q + (to - q) * k; start = false
+      const to = Math.max(0, scrollY - shot.offsetTop) / ((shot.offsetHeight - H) / 6.6); q = start ? to : Math.abs(to - q) < .0004 ? to : q + (to - q) * k; start = false
       if (ready) born = q > .3 ? 9 : born + dt
       draw(now)
     }

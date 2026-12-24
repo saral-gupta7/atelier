@@ -38,6 +38,9 @@ pub struct App {
     begged: bool = false
     /// The pointer is a fine cross.
     crossed: bool = false
+    /// Where the word comes that the command was put in its place, or taken away.
+    linking: str = ""
+    link_on: bool = false
 }
 
 priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8(), a.to_f32()) }
@@ -184,13 +187,13 @@ fn App.face(a: App, mut v: ui.View<Msg>, i: u64, w: f64, h: f64, light: bool) {
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.ProcSys, Cocoa, sight.Mac, sight.Sight.Live } {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.ProcSys, std.sys.FsSys, Cocoa, sight.Mac, sight.Sight.Live } {
         atelier.start_small()
         start()
     }
 }
 
-pub const VERSION: str = "0.4.1"
+pub const VERSION: str = "0.5.0"
 
 priv const USAGE: str = "Atelier, for looking at pictures and changing them
 
@@ -249,7 +252,7 @@ fn greeting() -> str needs { std.sys.Host } {
     if h < 5 { "Still up?" } else if h < 12 { "Good morning" } else if h < 18 { "Good afternoon" } else { "Good evening" }
 }
 
-fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHost, ui.desktop.Host, Cocoa } {
+fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, sight.Sight, ui.WindowHost, ui.desktop.Host, Cocoa } {
     let files: Vec<str> = []
     let keys = ""
     let shot = ""
@@ -259,6 +262,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHo
     let w = 1240.0
     let h = 820.0
     let all = std.os.args()
+    if all.len() > 0 && all[0] == "--atl" { return atl(all[1..].to_vec()) }
     let i: u64 = 0
     while i < all.len() {
         let t = all[i].clone()
@@ -316,9 +320,11 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHo
     let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 84.0 } else { 10.0 }, still: quiet } }
     a.f.scale = scale_of(sh, quiet)
     a.f.hello = greeting()
+    a.f.s.linked = atelier.link_at(link_path(), tool_path()) is .Ours
     a.f.s.glides = !quiet
     a.f.fit()
-    if files.len() > 0 { a.f.s.open(files) } else { a.f.s.begin() }
+    let asked: Vec<str> = if quiet || files.len() > 0 { [] } else { atelier.take_note(home, std.sys.Clock.wall().ns.to_u64()) }
+    if files.len() > 0 { a.f.s.open(files) } else if asked.len() > 0 { a.take_in(asked) } else { a.f.s.begin() }
     if !keys.is_empty() || quiet { a.f.s.work_now() }
     for k in 0..keys.len() {
         let c = keys.byte(k).to_u32()
@@ -377,6 +383,10 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
     let heavy = false
     let idle = false
     a.stirred = std.perf.now_ns()
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let looked: u64 = 0
+    // Keys pressed before the window was there may have asked for something.
+    a.answer(sh)
     while !a.f.s.quit {
         // A window nobody can see gets no frames, and must not spin while it waits for one.
         let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.late || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
@@ -415,6 +425,12 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
                 if !stale { a.take(mail[i].clone()) }
             }
             a.answer(sh)
+        }
+        if a.f.now > looked + 150_000_000 {
+            looked = a.f.now
+            let asked = atelier.take_note(home, std.sys.Clock.wall().ns.to_u64())
+            if asked.len() > 0 { a.sent(asked); come_forward(); a.lost = true }
+            a.link_in()
         }
         a.rest()
         if a.lost {
@@ -486,6 +502,7 @@ priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else
 /// Looks up the facts, when they are to be shown, and the colours there are most of.
 fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks, sight.Sight } {
     a.hang()
+    if a.f.s.mode is .Settings && a.linking.is_empty() { a.f.s.linked = atelier.link_at(link_path(), tool_path()) is .Ours }
     let beside = a.f.s.sheet_whole() && a.f.s.compact
     if !a.f.s.info && !beside || a.f.s.docs.len() == 0 { return }
     let d = a.f.s.sheet_or_here()
@@ -618,7 +635,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     // The rest puts away what is open first.
     let was = a.f.s.mode
     let list = a.f.s.list
-    if was is .Find | .Command | .Search | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(atelier.ESC) }
+    a.put_away()
     if a.f.s.in_studio_mode() && ch != 'z' && ch != '=' && ch != '+' && ch != '-' && ch != 'w' { a.key(atelier.ESC) }
     // A second press of what opened something closes it.
     if was is .Settings && ch == ',' { return }
@@ -653,6 +670,11 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
         '1' => if a.f.s.mode is .Normal { a.f.s.run("zoom 100") }
         _ => ()
     }
+}
+
+/// Closes whatever waits for an answer.
+fn App.put_away(mut a: App) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if a.f.s.mode is .Find | .Command | .Search | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(atelier.ESC) }
 }
 
 /// ⇧⌘H: all the pictures, from anywhere.
@@ -910,6 +932,7 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
                 if gone.len() < all.len() { a.f.s.warn("Not everything could be moved to the bin") }
             }
             .Shoot => a.shoot()
+            .Link(on) => a.link(on)
             .Wallpaper(p) => if hang(p) { a.f.s.say("On your desktop now") } else { a.f.s.warn("The desktop picture couldn’t be changed") }
             .Reveal(p) => {
                 let ok = try {
