@@ -1,0 +1,486 @@
+/// The panels of the tools that do more than draw: hiding what is private, laying a page flat, picking colours,
+/// measuring, a background, and a collage.
+namespace atelier
+
+/// Something in a picture that may be nobody's business. `at` is on the page, from 0 to 1.
+pub struct Find { pub at: Box4, pub what: u64, pub on: bool = true }
+
+pub const PRIVATE: [str; 4] = ["Faces", "E-mail addresses", "Card numbers", "Phone and other numbers"]
+pub const HIDES: [str; 3] = ["Squares", "Blur", "Black"]
+
+/// Everything in a picture that somebody may not want to share.
+fn private_in(i: image.Image) -> Vec<Find> needs { sight.Sight } {
+    let out: Vec<Find> = []
+    for f in sight.Sight.faces(i) { out.push(Find { at: widened(f, 0.16, i), what: 0 }) }
+    for l in sight.Sight.words(i) {
+        if l.parts.len() == 0 { if private_kind(l.text) is .Some(k) { out.push(Find { at: widened(l.at, 0.10, i), what: k }) }; continue }
+        for p in l.parts { if p.text.contains("@") && private_kind(p.text) is .Some(1) { out.push(Find { at: widened(p.at, 0.14, i), what: 1 }) } }
+        // Numbers are often written in groups, so those that stand together are read as one.
+        let k: u64 = 0
+        while k < l.parts.len() {
+            if !numberish(l.parts[k].text) { k += 1; continue }
+            let t = ""
+            let e = k
+            while e < l.parts.len() && numberish(l.parts[e].text) { t = "$t${l.parts[e].text}"; e += 1 }
+            if private_kind(t) is .Some(w) { if w > 1 {
+                let b = l.parts[k].at
+                let (x, y, r, d) = (b.x, b.y, b.x + b.w, b.y + b.h)
+                for q in k..e { let c = l.parts[q].at; x = std.f64.min(x, c.x); y = std.f64.min(y, c.y); r = std.f64.max(r, c.x + c.w); d = std.f64.max(d, c.y + c.h) }
+                out.push(Find { at: widened(sight.Spot { x, y, w: r - x, h: d - y }, 0.14, i), what: w })
+            } }
+            k = e
+        }
+    }
+    out
+}
+
+/// A little more than what was found, as it is seldom exact.
+fn widened(s: sight.Spot, by: f64, i: image.Image) -> Box4 {
+    let px = s.h * i.h.to_f64() * by
+    let (dx, dy) = (px / i.w.to_f64(), px / i.h.to_f64())
+    let x = std.f64.max(s.x - dx, 0.0)
+    let y = std.f64.max(s.y - dy, 0.0)
+    Box4 { x, y, w: std.f64.min(s.x + s.w + dx, 1.0) - x, h: std.f64.min(s.y + s.h + dy, 1.0) - y }
+}
+
+fn numberish(t: str) -> bool {
+    let n: u64 = 0
+    for i in 0..t.len() { let c = t.byte(i); if digit(c) { n += 1 } else if !(c == '-' || c == '+' || c == '(' || c == ')' || c == '.' || c == '/') { return false } }
+    n > 0 || t == "+"
+}
+
+/// What kind of thing some words are, when they are private: a place in `PRIVATE`.
+fn private_kind(t: str) -> Option<u64> {
+    let a = t.find("@") ?? t.len()
+    if a < t.len() {
+        let rest = t[a + 1..].clone()
+        if a > 0 && rest.trim_matches(".").contains(".") { return .Some(1) }
+        return .None
+    }
+    let d: Vec<u64> = []
+    let slashes: u64 = 0
+    let dots: u64 = 0
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if digit(c) { d.push((c - '0').to_u64()) } else if c == '/' { slashes += 1 } else if c == '.' { dots += 1 } else if !(c == ' ' || c == '-' || c == '+' || c == '(' || c == ')') { return .None }
+    }
+    if d.len() >= 13 && d.len() <= 19 && luhn(d) { return .Some(2) }
+    // Not a day, and not a sum of money.
+    if d.len() >= 9 && slashes < 2 && dots < 2 { return .Some(3) }
+    .None
+}
+
+/// The sum that every card number comes out right in.
+fn luhn(d: Vec<u64>) -> bool {
+    let sum: u64 = 0
+    for i in 0..d.len() {
+        let v = d[d.len() - 1 - i]
+        if i % 2 == 1 { v = v * 2; if v > 9 { v -= 9 } }
+        sum += v
+    }
+    sum % 10 == 0
+}
+
+pub fn Session.start_private(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if !s.to_one() { return }
+    s.mode = .Hide
+    s.opt_at = 0
+    s.finds.clear()
+    s.looking = true
+    s.ask_of_picture(.Private)
+}
+
+fn Session.ask_of_picture(mut s: Session, k: JobKind) needs { std.tasks.Tasks } {
+    let i = s.here()
+    let j = s.toil_for(i, k)
+    if s.docs[i].made { j.img = s.made_pic(i) }
+    s.chores.push(move j)
+    s.start_chores(1, "")
+}
+
+/// Cuts out what the picture is of.
+pub fn Session.cut_subject(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } { if s.to_one() { s.ask_of_picture(.Cut) } }
+
+pub fn Session.start_page(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if !s.to_one() { return }
+    s.set_zoom(0.0)
+    s.mode = .Page
+    s.opt_at = 0
+    s.corner_at = 0
+    s.corners = [0.06, 0.06, 0.94, 0.06, 0.94, 0.94, 0.06, 0.94]
+    s.page_line()
+    s.looking = true
+    s.ask_of_picture(.Corners)
+}
+
+pub fn Session.start_eye(mut s: Session, rule: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if !s.to_one() { return }
+    // Colours are those of the file's own pixels, not of a smaller copy.
+    s.fetch_all(s.here())
+    s.mode = if rule { .Rule } else { .Eye }
+    s.opt_at = 0
+    s.held = false
+    s.draft = .None
+    s.aim()
+    s.from = s.cur
+    s.eyed()
+}
+
+/// What a tool that ran on a thread brought back.
+fn Session.crafted(mut s: Session, move d: Done) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    s.chores_done += 1
+    s.rev += 1
+    let here = s.docs.len() > 0 && !s.sheeted() && s.docs[s.here()].path == d.path
+    match d.kind {
+        .Private => if s.mode is .Hide && here {
+            s.looking = false
+            s.finds = std.mem.take(mut d.finds)
+            // Printed letters can be guessed back from squares, so words get a black bar unless somebody says otherwise.
+            s.hide_with = 0
+            for f in s.finds { if f.what > 0 { s.hide_with = 2 } }
+            if !d.why.is_empty() { s.warn(d.why.clone()) } else if s.finds.len() == 0 { s.say("Found nothing private. v in edit hides any part") }
+        }
+        .Corners => if s.mode is .Page && here {
+            s.looking = false
+            if d.corners.len() == 8 { s.corners = std.mem.take(mut d.corners); s.page_line() }
+        }
+        _ => {
+            let got: Option<image.Image> = std.mem.replace(mut d.img, .None)
+            let .Some(i) = move got else { s.warn(if d.why.is_empty() { "That didn’t work" } else { d.why.clone() }); return }
+            match d.kind {
+                .Cut => {
+                    s.asks.push(.CopyPicture(i.clone()))
+                    s.bring(move i, d.path.clone(), "cutout", "png", true)
+                }
+                .Flat => s.bring(move i, d.path.clone(), "scan", "", true)
+                _ => s.bring(move i, d.path.clone(), "collage", "jpg", false)
+            }
+        }
+    }
+}
+
+/// Where a find is on the page.
+pub fn Session.find_box(s: Session, f: Find) -> Box4 { let p = s.page(); Box4 { x: f.at.x * p.w, y: f.at.y * p.h, w: f.at.w * p.w, h: f.at.h * p.h } }
+
+pub fn Session.corner(s: Session, k: u64) -> P2 { let p = s.page(); p2(s.corners[k * 2] * p.w, s.corners[k * 2 + 1] * p.h) }
+
+/// The colour of the picture's pixel under the cross.
+pub fn Session.colour_here(s: Session) -> u32 needs { std.tasks.Tasks } {
+    let t = s.around(1)
+    (t.pixels[0].to_u32() << 16) | (t.pixels[1].to_u32() << 8) | t.pixels[2].to_u32()
+}
+
+/// `n` by `n` of the picture's pixels, with the one under the cross in the middle.
+fn Session.around(s: Session, n: u64) -> image.Image needs { std.tasks.Tasks } {
+    let i = s.here()
+    let e = s.docs[i].edit
+    let x = clampf(s.cur.x.floor(), 0.0, std.f64.max(e.w - 1.0, 0.0)) - (n / 2).to_f64()
+    let y = clampf(s.cur.y.floor(), 0.0, std.f64.max(e.h - 1.0, 0.0)) - (n / 2).to_f64()
+    if s.docs[i].best() is .Some(p) { return draw(p, e, shift(0.0 - x, 0.0 - y), n, n, s.font) }
+    blank(n, n)
+}
+
+/// Those pixels, large enough to count.
+pub fn Session.loupe(s: Session, side: u64) -> image.Image needs { std.tasks.Tasks } {
+    let n: u64 = 13
+    let a = s.around(n)
+    let out = blank(side, side)
+    for y in 0..side { for x in 0..side {
+        let k = (y * side + x) * 4
+        let q = (y * n / side * n + x * n / side) * 4
+        for c in 0..4u64 { out.pixels[k + c] = a.pixels[q + c] }
+    } }
+    out
+}
+
+fn hsl_words(c: u32) -> str {
+    let (r, g, b) = (shade_part(c, 16) / 255.0, shade_part(c, 8) / 255.0, shade_part(c, 0) / 255.0)
+    let hi = std.f64.max(r, std.f64.max(g, b))
+    let lo = std.f64.min(r, std.f64.min(g, b))
+    let l = (hi + lo) * 0.5
+    let d = hi - lo
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) }
+    let h = if d == 0.0 { 0.0 } else if hi == r { (g - b) / d } else if hi == g { 2.0 + (b - r) / d } else { 4.0 + (r - g) / d }
+    if h < 0.0 { h += 6.0 }
+    "${(h * 60.0).round().to_u64() % 360}° ${(s * 100.0).round().to_u64()}% ${(l * 100.0).round().to_u64()}%"
+}
+
+/// How far the ruler reaches: along it, across, down, and its lean in degrees.
+pub fn Session.measured(s: Session) -> (f64, f64, f64, f64) {
+    let (dx, dy) = ((s.cur.x - s.from.x).abs().round(), (s.cur.y - s.from.y).abs().round())
+    (std.f64.hypot(dx, dy), dx, dy, dy.atan2(dx) * 180.0 / std.f64.PI)
+}
+
+// ---------------------------------------------------------------- the rows
+
+/// The rows of these tools. The colour under the cross is worked out by whoever shows it.
+fn Session.studio_rows(s: Session) -> Vec<Row> {
+    match s.mode {
+        .Export => s.export_rows()
+        .Hide => {
+            let out: Vec<Row> = []
+            for k in 0..PRIVATE.len() {
+                let n: u64 = 0
+                let on: u64 = 0
+                for f in s.finds { if f.what == k { n += 1; if f.on { on += 1 } } }
+                if n > 0 { out.push(row(if n > 1 || k == 0 && n != 1 { "${PRIVATE[k]}  $n" } else { PRIVATE[k].clone() }, .Toggle, if on > 0 { "1" } else { "" })) }
+            }
+            if s.looking { out.push(row("Looking…", .Note, "")); return out }
+            if out.len() == 0 { out.push(row("Nothing found", .Note, "")); return out }
+            out.push(row("With", .Choice, HIDES[s.hide_with]))
+            out.push(deed("Hide them", ENTER, "pixels"))
+            out
+        }
+        .Page => [row("Page", .Choice, SCANS[s.scan]), row("Corners", .Note, if s.looking { "Looking…" } else { "Drag them" }), deed("Lay it flat", ENTER, "area")]
+        .Eye => {
+            let c = s.eye
+            [row("Hex", .Note, hex(c)), row("RGB", .Note, "${(c >> 16) & 255} ${(c >> 8) & 255} ${c & 255}"), row("HSL", .Note, hsl_words(c)), row("At", .Note, "${s.cur.x.floor().to_u64()}, ${s.cur.y.floor().to_u64()}"), deed("Copy it", ENTER, "copy")]
+        }
+        .Rule => {
+            let (l, x, y, a) = s.measured()
+            [row("Length", .Note, "${tenth(l)} px"), row("Across", .Note, "${x.to_u64()} px"), row("Down", .Note, "${y.to_u64()} px"), row("Angle", .Note, "${tenth(a)}°"), deed("Copy it", ENTER, "copy")]
+        }
+        .Stage => [row("Colour", .Grounds, ""), row("Page", .Choice, PAGES[s.stage.shape].0), row("Room", .Amount, "${s.stage.pad}"), row("Corners", .Amount, "${s.stage.corner}"), row("Shadow", .Amount, "${s.stage.lift}"), deed("Make it", ENTER, "check")]
+        .Collage => {
+            let c = s.collage
+            let docs = s.collage_docs()
+            [row("Layout", .Choice, STYLES[c.style]), row("First", .Choice, if docs.len() > 0 { s.docs[docs[0]].name.clone() } else { "" }), row("Colour", .Grounds, ""), row("Page", .Choice, PAGES[c.shape].0), row("Gaps", .Amount, "${c.gap}"), row("Margin", .Amount, "${c.pad}"), row("Corners", .Amount, "${c.corner}"), row("Shadow", .Amount, "${c.lift}"), deed("Make it", ENTER, "check")]
+        }
+        _ => []
+    }
+}
+
+/// A small piece of a ground, to choose it by.
+pub fn Session.ground_pic(s: Session, k: u64, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    let out = blank(w, h)
+    let g = s.ground_of(k, s.ground_doc())
+    if g.clear {
+        // Squares, the way nothing is shown everywhere.
+        let c = std.num.max(h / 4, 1)
+        for y in 0..h { for x in 0..w { let v: u8 = if (x / c + y / c) % 2 == 0 { 236 } else { 200 }; let q = (y * w + x) * 4; for n in 0..3u64 { out.pixels[q + n] = v }; out.pixels[q + 3] = 255 } }
+    } else { lay_ground(mut out, g) }
+    out
+}
+
+fn Session.ground_doc(s: Session) -> u64 { if s.mode is .Collage { let d = s.collage_docs(); if d.len() > 0 { return d[0] } }; s.sheet_or_here() }
+
+/// Changes when the pieces have to be made again.
+pub fn Session.ground_mark(s: Session) -> str { let d = s.ground_doc(); if d < s.docs.len() { "${s.docs[d].path} ${s.docs[d].rev} ${s.docs[d].best() is .Some(_)}" } else { "" } }
+
+/// The ground that is chosen, for the row that shows them all.
+pub fn Session.ground_at(s: Session) -> u64 { if s.mode is .Collage { s.collage.ground } else { s.stage.ground } }
+
+pub fn Session.set_ground(mut s: Session, i: u64) { if s.mode is .Collage { s.collage.ground = i } else { s.stage.ground = i }; s.wet += 1; s.rev += 1 }
+
+fn Session.studio_by(mut s: Session, r: Row, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let one: i64 = if by > 0 { 1 } else { 0 - 1 }
+    s.wet += 1
+    if r.kind is .Grounds { s.set_ground(turned_by(s.ground_at(), one, GROUNDS.len())); return }
+    match s.mode {
+        .Export => s.export_by(r.name, by)
+        .Hide => if r.name == "With" { s.hide_with = turned_by(s.hide_with, one, HIDES.len()) } else {
+            for k in 0..PRIVATE.len() { if r.name.starts_with(PRIVATE[k]) { for i in 0..s.finds.len() { if s.finds[i].what == k { s.finds[i].on = r.value.is_empty() } } } }
+        }
+        .Page => if r.name == "Page" { s.scan = turned_by(s.scan, one, SCANS.len()) }
+        .Stage => match r.name {
+            "Page" => s.stage.shape = turned_by(s.stage.shape, one, PAGES.len())
+            "Room" => s.stage.pad = clampi(s.stage.pad + by, 0, 40)
+            "Corners" => s.stage.corner = clampi(s.stage.corner + by, 0, 60)
+            "Shadow" => s.stage.lift = clampi(s.stage.lift + by * 5, 0, 100)
+            _ => ()
+        }
+        .Collage => match r.name {
+            "Layout" => s.collage.style = turned_by(s.collage.style, one, if s.splits_open() { STYLES.len() } else { STYLES.len() - 1 })
+            "First" => s.collage.turn = turned_by(s.collage.turn, one, std.num.max(s.collage.docs.len(), 1))
+            "Page" => s.collage.shape = turned_by(s.collage.shape, one, PAGES.len())
+            "Gaps" => s.collage.gap = clampi(s.collage.gap + by, 0, 60)
+            "Margin" => s.collage.pad = clampi(s.collage.pad + by * 2, 0, 160)
+            "Corners" => s.collage.corner = clampi(s.collage.corner + by, 0, 60)
+            "Shadow" => s.collage.lift = clampi(s.collage.lift + by * 5, 0, 100)
+            _ => ()
+        }
+        _ => ()
+    }
+}
+
+/// Whether one of these tools is open.
+pub fn Session.in_studio_mode(s: Session) -> bool { s.mode is .Export | .Hide | .Page | .Eye | .Rule | .Stage | .Collage }
+
+fn Session.in_studio(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let drawn = s.mode is .Eye | .Rule
+    if k.ch == ESC || k.ch == 'q' { s.leave_studio(); s.clear(); return }
+    if k.ch == '?' { s.leave_studio(); s.mode = .Help; s.help_at = 0; return }
+    if s.mode is .Page {
+        if k.ch == TAB { s.corner_at = (s.corner_at + 1) % 4; return }
+        if way_of(k) is .Some(way) { if k.ch >= 0xe000 {
+            let p = s.page()
+            let far = 2.0 * s.room.fine * (if k.shift { 8.0 } else { 1.0 }) / s.lens_here().a
+            let c = s.corner(s.corner_at)
+            s.move_corner(s.corner_at, match way { .Left => p2(c.x - far, c.y), .Right => p2(c.x + far, c.y), .Up => p2(c.x, c.y - far), .Down => p2(c.x, c.y + far) })
+            return
+        } }
+    }
+    if drawn {
+        // A pixel at a time, and ten with Shift.
+        if way_of(k) is .Some(way) {
+            let by = (if k.shift || k.ch == 'H' || k.ch == 'J' || k.ch == 'K' || k.ch == 'L' { 10.0f64 } else { 1.0f64 })
+            let e = s.page()
+            let (dx, dy): (f64, f64) = match way { .Left => (0.0f64 - by, 0.0f64), .Right => (by, 0.0f64), .Up => (0.0f64, 0.0f64 - by), .Down => (0.0f64, by) }
+            s.cur = p2(clampf(s.cur.x + dx, 0.0, e.w - 1.0), clampf(s.cur.y + dy, 0.0, e.h - 1.0))
+            s.eyed()
+            return
+        }
+        match k.ch {
+            ' ' => if s.mode is .Rule { s.from = s.cur; s.eyed() }
+            ENTER | 'y' | 'c' => {
+                if s.mode is .Eye { s.asks.push(.CopyText(hex(s.eye))) } else { let (l, x, y, _) = s.measured(); s.asks.push(.CopyText(if x == 0.0 || y == 0.0 { "${tenth(l)}" } else { "${x.to_u64()} × ${y.to_u64()}" })) }
+            }
+            '+' | '=' | '-' => { let v = s.lens_here().at(s.cur); s.zoom_at(if k.ch == '-' { 0.8 } else { 1.25 }, v.x, v.y) }
+            _ => ()
+        }
+        s.clear()
+        return
+    }
+    let q = match k.ch { UP => key('k'), DOWN | TAB => key('j'), LEFT => key('h'), RIGHT => key('l'), BACK_TAB => key('k'), ' ' => key('l'), _ => k }
+    if s.on_rows(q) { return }
+    if k.ch == ENTER { s.do_studio() }
+    s.clear()
+}
+
+/// Puts one of these tools away.
+fn Session.leave_studio(mut s: Session) {
+    let one = !(s.mode is .Export)
+    s.mode = s.base()
+    s.draft = .None
+    s.held = false
+    s.looking = false
+    s.needed = .None
+    s.wet += 1
+    if one && !s.editing { s.alone = false }
+    s.rev += 1
+}
+
+fn Session.do_studio(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    match s.mode {
+        .Export => s.export_now()
+        .Stage | .Collage => s.make_now()
+        .Page => {
+            let i = s.here()
+            let j = s.toil_for(i, .Flat)
+            if s.docs[i].made { j.img = s.made_pic(i) }
+            j.corners = s.corners.clone()
+            j.look = s.scan
+            s.leave_studio()
+            s.chores.push(move j)
+            s.start_chores(1, "")
+        }
+        .Hide => {
+            let i = s.here()
+            let n: u64 = 0
+            let kind: MarkKind = match s.hide_with { 0 => .Pixels, 1 => .Blur, _ => .Bar }
+            s.work_on(i)
+            let back = s.docs[i].edit.place.back()
+            for f in s.finds {
+                if !f.on { continue }
+                let b = s.find_box(f)
+                let (p, q) = (p2(b.x, b.y), p2(b.x + b.w, b.y + b.h))
+                let m = s.mark(kind, [p, q], s.nib())
+                if kind is .Blur { m.size = 60.0 }
+                // Squares as large as a third of what is under them: letters can't be read back out of that.
+                if kind is .Pixels { m.size = std.f64.max(std.f64.min(b.w, b.h) * 0.42, 6.0) * back.scale() }
+                if kind is .Bar { m.tint = 0x000000 }
+                s.docs[i].edit.marks.push(move m)
+                n += 1
+            }
+            if n == 0 { let _ = s.docs[i].back() }
+            s.work_off(i)
+            s.leave_studio()
+            if n > 0 { s.say("Hid $n. It isn’t in the file before you save it") }
+        }
+        _ => ()
+    }
+    s.rev += 1
+}
+
+fn Session.move_corner(mut s: Session, k: u64, to: P2) {
+    let p = s.page()
+    s.corners[k * 2] = clampf(to.x / p.w, 0.0, 1.0)
+    s.corners[k * 2 + 1] = clampf(to.y / p.h, 0.0, 1.0)
+    s.page_line()
+}
+
+/// The line round the page, from corner to corner.
+fn Session.page_line(mut s: Session) {
+    let ps: Vec<P2> = []
+    for k in 0..4u64 {
+        let (a, b) = (s.corner(k), s.corner((k + 1) % 4))
+        for t in 0..24u64 { let q = t.to_f64() / 24.0; ps.push(p2(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * q)) }
+    }
+    ps.push(s.corner(0))
+    let m = s.mark(.Pen, ps, std.f64.max(1.0 * s.room.fine / s.lens_here().a, 0.3))
+    m.tint = THEMES[s.theme].accent
+    s.draft = .Some(move m)
+    s.wet += 1
+    s.rev += 1
+}
+
+/// A picture of the screen, ready for arrows and words. It is on no disk yet.
+pub fn Session.shot_taken(mut s: Session, bytes: [u8], name: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let got = (try image.decode(bytes, CAPS)).ok()
+    let .Some(i) = move got else { s.warn("The screenshot couldn’t be opened"); return }
+    if s.in_studio_mode() { s.leave_studio() }
+    s.bring(move i, "${s.tilde}/Desktop/$name", "", "png", false)
+    if !s.editing { s.toggle_edit() }
+    s.say("Only here so far. ⌘S puts it on the Desktop")
+}
+
+/// The cross moved while a colour is picked or something is measured.
+fn Session.eyed(mut s: Session) needs { std.tasks.Tasks } {
+    if s.mode is .Eye { s.eye = s.colour_here() }
+    if s.mode is .Rule {
+        if s.from.gap(s.cur) < 0.5 { s.draft = .None } else {
+            let m = s.mark(.Line, [s.from, s.cur], std.f64.max(0.75 * s.room.fine / s.lens_here().a, 0.3))
+            m.tint = THEMES[s.theme].accent
+            s.draft = .Some(move m)
+        }
+        s.wet += 1
+    }
+    s.rev += 1
+}
+
+/// The pointer while one of these tools is open, on the page.
+fn Session.point_studio(mut s: Session, how: Poke, at: P2, slack: f64) needs { std.tasks.Tasks } {
+    match s.mode {
+        .Eye => {
+            s.cur = at
+            s.eyed()
+            if how is .Down { s.asks.push(.CopyText(hex(s.eye))) }
+        }
+        .Rule => {
+            let q = p2(at.x.round(), at.y.round())
+            if how is .Down { s.from = q; s.cur = q; s.held = true; s.eyed() }
+            if how is .Drag && s.held {
+                // Nearly straight is meant straight.
+                let (dx, dy) = ((q.x - s.from.x).abs(), (q.y - s.from.y).abs())
+                s.cur = if dy < dx * 0.025 { p2(q.x, s.from.y) } else if dx < dy * 0.025 { p2(s.from.x, q.y) } else { q }
+                s.eyed()
+            }
+            if how is .Up { s.held = false }
+        }
+        .Page => {
+            if how is .Down {
+                let best = 1.0e30
+                for k in 0..4u64 { let d = s.corner(k).gap(at); if d < best { best = d; s.corner_at = k } }
+                s.held = best < slack * 8.0
+            }
+            if how is .Drag && s.held { s.move_corner(s.corner_at, at) }
+            if how is .Up { s.held = false }
+        }
+        .Hide => if how is .Down {
+            let best: Option<u64> = .None
+            for i in 0..s.finds.len() { if s.find_box(s.finds[i]).grow(slack).holds(at) { best = .Some(i) } }
+            if best is .Some(i) { s.finds[i].on = !s.finds[i].on; s.rev += 1 }
+        }
+        _ => ()
+    }
+}

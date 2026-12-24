@@ -1,0 +1,14 @@
+/// What the Mac itself can do with pictures: open the kinds Blood has no words for, write some of them, and
+/// find faces, writing, the subject and the corners of a page. All of it happens on this computer.
+Package {
+    name: "sight"
+    deps: [ Dep { name: "image", source: .Blood } ]
+    ffi: Ffi {
+        symbols: [
+            "objc_msgSend", "objc_getClass", "sel_registerName", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
+            "CGImage*", "CGBitmapContextCreate", "CGBitmapContextCreateImage", "CGContextDrawImage", "CGColorSpace*", "CFRelease"
+            "CVPixelBuffer*"
+        ]
+        macos: Link { frameworks: ["Foundation", "AppKit", "CoreFoundation", "CoreGraphics", "ImageIO", "CoreVideo", "Vision"] }
+    }
+}

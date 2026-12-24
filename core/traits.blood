@@ -1,0 +1,372 @@
+/// What pictures have in common and what sets them apart: the day, the camera, the shape, the colour, how sharp
+/// they are. For looking for them, putting them in order, and finding the ones that are nearly the same.
+namespace atelier
+
+pub struct Traits {
+    pub taken: str = ""
+    pub camera: str = ""
+    pub w: u64 = 0
+    pub h: u64 = 0
+    /// One of `HUES`.
+    pub hue: u64 = 0
+    /// Where it gets lighter from left to right, a bit for each of 8 by 8 places.
+    sign: u64 = 0
+    /// The colour all of it comes to.
+    mean: u32 = 0
+    pub sharp: f64 = 0.0
+    /// The file it is of, as it was.
+    modified: i64 = 0
+}
+
+/// Colours by name, in the order they are sorted.
+pub const HUES: [str; 12] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "white", "grey", "black"]
+
+pub const ORDERS: [str; 8] = ["Name", "Newest", "Oldest", "Heaviest", "Largest", "Shape", "Colour", "Camera"]
+
+/// Looks at a picture about a thousand pixels wide.
+fn traits_of(i: image.Image) -> Traits needs { std.tasks.Tasks } {
+    let t = Traits {}
+    let (w, h) = (i.w.to_u64(), i.h.to_u64())
+    if w < 3 || h < 3 { return t }
+    // How much each place differs from the ones round it.
+    let sum = 0.0
+    let sq = 0.0
+    let n = 0.0
+    let p: [u8] = i.pixels
+    let grey = Vec.filled(w * h, 0i32)
+    for k in 0..w * h { grey[k] = (p[k * 4].to_i32() * 77 + p[k * 4 + 1].to_i32() * 150 + p[k * 4 + 2].to_i32() * 29) >> 8 }
+    for y in 1..h - 1 { for x in 1..w - 1 {
+        let k = y * w + x
+        let d = (grey[k] * 4 - grey[k - 1] - grey[k + 1] - grey[k - w] - grey[k + w]).to_f64()
+        sum += d
+        sq += d * d
+        n += 1.0f64
+    } }
+    t.sharp = sq / n - (sum / n) * (sum / n)
+    let s = fold(i, 0.0, 0.0, w.to_f64(), h.to_f64(), 9, 8, is_solid(i))
+    let bit: u64 = 0
+    let (r, g, b) = (0u64, 0u64, 0u64)
+    for y in 0..8u64 { for x in 0..8u64 {
+        let k = (y * 9 + x) * 4
+        let a = s.pixels[k].to_u64() * 3 + s.pixels[k + 1].to_u64() * 6 + s.pixels[k + 2].to_u64()
+        let c = s.pixels[k + 4].to_u64() * 3 + s.pixels[k + 5].to_u64() * 6 + s.pixels[k + 6].to_u64()
+        if c > a + 5 { t.sign |= 1u64 << bit }
+        bit += 1
+        r += s.pixels[k].to_u64()
+        g += s.pixels[k + 1].to_u64()
+        b += s.pixels[k + 2].to_u64()
+    } }
+    t.mean = ((r / 64).to_u32() << 16) | ((g / 64).to_u32() << 8) | (b / 64).to_u32()
+    t.hue = main_hue(i)
+    t
+}
+
+/// The name of a colour, as a place in `HUES`.
+fn hue_of(r: f64, g: f64, b: f64) -> u64 {
+    let hi = std.f64.max(r, std.f64.max(g, b))
+    let lo = std.f64.min(r, std.f64.min(g, b))
+    let d = hi - lo
+    if hi < 46.0 { return 11 }
+    if d < 26.0 || d / hi < 0.13 { return if lo > 205.0 { 9 } else { 10 } }
+    let a = if hi == r { (g - b) / d } else if hi == g { 2.0 + (b - r) / d } else { 4.0 + (r - g) / d }
+    let deg = if a < 0.0 { a * 60.0 + 360.0 } else { a * 60.0 }
+    if deg >= 12.0 && deg < 46.0 && hi < 165.0 { return 8 }
+    if deg < 14.0 || deg >= 346.0 { if d / hi < 0.45 && hi > 190.0 { 7 } else { 0 } } else if deg < 42.0 { 1 } else if deg < 68.0 { 2 } else if deg < 160.0 { 3 } else if deg < 192.0 { 4 } else if deg < 252.0 { 5 } else if deg < 290.0 { 6 } else { 7 }
+}
+
+/// The colour there is most of. One that is a colour counts for more than a grey.
+fn main_hue(i: image.Image) -> u64 {
+    let n: Vec<f64> = Vec.filled(12, 0.0)
+    let all = i.pixels.len() / 4
+    let step = std.num.max(all / 20_000, 1)
+    let k: u64 = 0
+    while k < all {
+        let (r, g, b) = (i.pixels[k * 4].to_f64(), i.pixels[k * 4 + 1].to_f64(), i.pixels[k * 4 + 2].to_f64())
+        let q = hue_of(r, g, b)
+        let d = std.f64.max(r, std.f64.max(g, b)) - std.f64.min(r, std.f64.min(g, b))
+        n[q] += if q >= 9 { 0.5 } else { 0.7 + d / 180.0 }
+        k += step
+    }
+    let best: u64 = 0
+    for q in 1..12u64 { if n[q] > n[best] { best = q } }
+    best
+}
+
+/// Reads all there is to know about a file.
+fn learn(j: Job, bytes: [u8], modified: i64) -> Traits needs { std.tasks.Tasks, sight.Sight } fails { image.Error } {
+    let kind = kind_of(j.source)
+    let q = Job { kind: .Pic, path: "", source: j.source.clone(), w: 1024, h: 1024 }
+    let x = if lent(kind) { lent_exif(sight.Sight.about(bytes, kind)) } else { exif_of(bytes) }
+    let (img, fw, fh) = if lent(kind) { borrow(bytes, kind, q)? } else { read(bytes, q, x.way)? }
+    // All at one size, or a smaller copy would seem sharper.
+    let side = std.num.max(img.w, img.h).to_u64()
+    if side > 1100 {
+        let k = 1024.0 / side.to_f64()
+        img = fold(img, 0.0, 0.0, img.w.to_f64(), img.h.to_f64(), std.num.max((img.w.to_f64() * k).round().to_u64(), 1), std.num.max((img.h.to_f64() * k).round().to_u64(), 1), is_solid(img))
+    }
+    let t = traits_of(img)
+    let turned = x.way >= 5
+    t.w = if turned { fh.to_u64() } else { fw.to_u64() }
+    t.h = if turned { fw.to_u64() } else { fh.to_u64() }
+    t.taken = x.taken.clone()
+    t.camera = if x.model.starts_with(x.make) || x.make.is_empty() { x.model.clone() } else { "${x.make} ${x.model}" }
+    t.modified = modified
+    t
+}
+
+fn lent_exif(f: sight.Facts) -> Exif { Exif { make: f.make.clone(), model: f.camera.clone(), lens: f.lens.clone(), taken: f.taken.clone(), iso: f.iso, stop: f.stop, open: f.open, focal: f.focal, lat: f.lat, lon: f.lon, placed: f.placed } }
+
+// ---------------------------------------------------------------- reading them all
+
+/// How many pictures there is nothing known about yet.
+fn Session.unread(s: Session) -> u64 {
+    let n: u64 = 0
+    for d in s.docs { if d.traits is .None && !d.unlearnt && !d.made { n += 1 } }
+    n
+}
+
+/// Has everything looked at that hasn't been.
+fn Session.learn_all(mut s: Session) needs { std.sys.Fs } {
+    if !s.traits_wanted { s.recall() }
+    s.traits_wanted = true
+    s.rev += 1
+}
+
+fn Session.want_traits(mut s: Session) -> Option<Job> {
+    if !s.traits_wanted { return .None }
+    for i in 0..s.docs.len() {
+        if s.docs[i].traits is .None && !s.docs[i].unlearnt && !s.docs[i].learning && !s.docs[i].made {
+            s.docs[i].learning = true
+            return .Some(Job { kind: .Learn, path: s.docs[i].path.clone(), source: s.docs[i].path.clone() })
+        }
+    }
+    .None
+}
+
+fn Session.learnt(mut s: Session, move d: Done) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    for i in 0..s.docs.len() {
+        if s.docs[i].path == d.path {
+            s.docs[i].learning = false
+            s.docs[i].bytes = d.bytes
+            let t: Option<Traits> = std.mem.replace(mut d.traits, .None)
+            if t is .None { s.docs[i].unlearnt = true }
+            s.docs[i].traits = move t
+        }
+    }
+    s.rev += 1
+    if !s.sift.is_empty() { s.shelf_old = true }
+    if s.unread() == 0 { s.learnt_all() }
+}
+
+/// Everything is known, so what waited for it can go on.
+fn Session.learnt_all(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    s.note_down()
+    s.resort()
+    if s.sheeted() { s.sheet_keep() }
+}
+
+/// What was learnt on other days, so that a large folder is only read once.
+fn Session.recall(mut s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let known: Map<str, Traits> = Map.new()
+    let read: Vec<str> = []
+    for i in 0..s.docs.len() {
+        let dir = std.path.parent(s.docs[i].path) ?? ""
+        if read.contains(dir) { continue }
+        read.push(dir.clone())
+        let b: Vec<u8> = std.sys.Fs.read(s.known_file(dir)) ?? []
+        for l in std.text.from_utf8_lossy(b).split("\n") {
+            let q = l.split("\t")
+            if q.len() < 10 { continue }
+            let t = Traits { modified: std.num.parse_i64(q[1]) ?? 0, taken: q[2].clone(), camera: q[3].clone(), w: std.num.parse_u64(q[4]) ?? 0, h: std.num.parse_u64(q[5]) ?? 0, hue: std.num.min(std.num.parse_u64(q[6]) ?? 0, 11), sign: std.num.parse_u64(q[7]) ?? 0, mean: (std.num.parse_u64(q[8]) ?? 0).to_u32(), sharp: std.num.parse_f64(q[9]) ?? 0.0 }
+            known.insert(std.path.join(dir, q[0]), move t)
+        }
+    }
+    for i in 0..s.docs.len() {
+        if known.lookup(s.docs[i].path) is .Some(t) {
+            let st = (try std.sys.Fs.stat(s.docs[i].path)).ok()
+            if st is .Some(x) { if x.modified.ns == t.modified { s.docs[i].traits = .Some(t.clone()); s.docs[i].bytes = x.len } }
+        }
+    }
+}
+
+fn Session.known_file(s: Session, dir: str) -> str { "${s.store}/known/${std.hash.xxh64(std.path.normalize(dir), 11)}" }
+
+fn Session.note_down(s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let dirs: Vec<str> = []
+    for d in s.docs { let p = std.path.parent(d.path) ?? ""; if !dirs.contains(p) { dirs.push(p) } }
+    for dir in dirs {
+        if fleeting(dir) { continue }
+        let t: Vec<u8> = []
+        for d in s.docs {
+            if (std.path.parent(d.path) ?? "") != dir { continue }
+            if d.traits is .Some(q) { pour(mut t, "${d.name}\t${q.modified}\t${q.taken}\t${q.camera}\t${q.w}\t${q.h}\t${q.hue}\t${q.sign}\t${q.mean}\t${q.sharp}\n") }
+        }
+        let to = s.known_file(dir)
+        let _ = (try {
+            std.sys.Fs.make_dir_all("${s.store}/known")?
+            std.sys.Fs.write_atomic(to, t)?
+        }).ok()
+    }
+}
+
+// ---------------------------------------------------------------- looking for them
+
+/// One name for endings that mean the same kind of file.
+fn same_kind(end: str) -> str { let e = end.lower(); match e { "jpeg" | "jpe" | "jfif" => "jpg", "tif" => "tiff", "heif" | "hif" => "heic", _ => e } }
+
+/// Whether the word alone says something about a picture, and whether it is so of picture `d`.
+fn fits(d: Doc, word: str) -> Option<bool> {
+    let w = word.lower()
+    // An ending says which kind of file: png, .heic, jpg for jpeg as well.
+    let end = same_kind(if w.starts_with(".") { w[1..].clone() } else { w.clone() })
+    if !end.contains(".") && is_picture("x.$end") && w != "raw" { return .Some(same_kind(kind_of(d.name)) == end) }
+    let none: Option<bool> = .None
+    // What can be said without having read it.
+    match w {
+        "raw" => return .Some(raw(kind_of(d.path)))
+        "unsaved" => return .Some(d.unsaved())
+        _ => ()
+    }
+    if (w.starts_with(">") || w.starts_with("<")) && w.len() > 1 {
+        let t = w[1..].clone()
+        let by = if t.ends_with("mb") { 1_000_000.0 } else if t.ends_with("kb") { 1000.0 } else { 0.0 }
+        let unit = if by > 0.0 { t[..t.len() - 2].clone() } else { t.replace("px", "") }
+        let v = std.num.parse_f64(unit) ?? 0.0 - 1.0
+        if v < 0.0 { return none }
+        let have = if by > 0.0 { d.bytes.to_f64() } else if d.traits is .Some(q) { std.num.max(q.w, q.h).to_f64() } else { 0.0 }
+        let than = if by > 0.0 { v * by } else { v }
+        return .Some(have > 0.0 && (if w.starts_with(">") { have > than } else { have < than }))
+    }
+    let shape: u64 = match w { "wide" | "landscape" => 1, "tall" | "portrait" => 2, "square" => 3, "panorama" => 4, _ => 0 }
+    if shape > 0 {
+        let .Some(q) = d.traits else { return .Some(false) }
+        let r = q.w.to_f64() / std.f64.max(q.h.to_f64(), 1.0)
+        return .Some(match shape { 1 => r > 1.05, 2 => r < 0.95, 3 => r >= 0.95 && r <= 1.05, _ => r >= 2.0 || r <= 0.5 })
+    }
+    let hue = if w == "gray" { "grey".clone() } else { w.clone() }
+    for i in 0..HUES.len() { if HUES[i] == hue { return .Some(if d.traits is .Some(q) { q.hue == i } else { false }) } }
+    // 2024, 2024-05, 2024-05-17: a year has to look like one, or it is part of a name.
+    if w.len() >= 4 && (w.starts_with("19") || w.starts_with("20")) {
+        let plain = true
+        for i in 0..w.len() { if !digit(w.byte(i)) && !((i == 4 || i == 7) && w.byte(i) == '-') { plain = false } }
+        if plain && (w.len() == 4 || w.len() == 7 || w.len() == 10) { return .Some(if d.traits is .Some(q) { q.taken.replace(":", "-").starts_with(w) } else { false }) }
+    }
+    let months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+    for i in 0..12u64 { if months[i] == w { return .Some(if d.traits is .Some(q) { q.taken.len() >= 7 && (std.num.parse_u64(q.taken[5..7]) ?? 0) == i + 1 } else { false }) } }
+    none
+}
+
+/// The pictures that `want` is about: by name, and by what is known of them.
+fn Session.sought(s: Session, want: str) -> Vec<u64> {
+    let left = ""
+    let ask: Vec<str> = []
+    if s.docs.len() == 0 { return [] }
+    for w in want.split(" ") {
+        if w.is_empty() { continue }
+        if fits(s.docs[0], w) is .Some(_) { ask.push(w.clone()) } else { left = if left.is_empty() { w.clone() } else { "$left $w" } }
+    }
+    let pool: Vec<u64> = []
+    for i in 0..s.docs.len() {
+        let ok = true
+        // A word that is a colour can be a name as well.
+        for w in ask {
+            let end = is_picture("x.${same_kind(if w.starts_with(".") { w[1..].clone() } else { w.clone() })}")
+            if !((fits(s.docs[i], w) ?? false) || !end && s.docs[i].name.lower().contains(w.lower())) { ok = false }
+        }
+        if ok { pool.push(i) }
+    }
+    if left.is_empty() { return pool }
+    let names: Vec<str> = []
+    for i in pool { names.push(s.docs[i].name.clone()) }
+    let hit: Vec<bool> = Vec.filled(pool.len(), false)
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(left, names, 5000, .Fuzzy) { hit[r.index] = true }
+    let low = left.lower()
+    let out: Vec<u64> = []
+    for k in 0..pool.len() {
+        let cam = if s.docs[pool[k]].traits is .Some(q) { q.camera.lower().contains(low) } else { false }
+        if hit[k] || cam { out.push(pool[k]) }
+    }
+    out
+}
+
+/// Whether what is looked for has to be read out of the pictures.
+fn needs_traits(want: str) -> bool { want.trim().len() >= 3 }
+
+// ---------------------------------------------------------------- putting them in order
+
+pub fn Session.sort_by_name(mut s: Session, name: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let to: Option<u64> = .None
+    for i in 0..ORDERS.len() { if ORDERS[i].lower().starts_with(name.lower()) && to is .None { to = .Some(i) } }
+    match name.lower() { "date" | "day" => to = .Some(1), "size" => to = .Some(3), "color" => to = .Some(6), _ => () }
+    let .Some(i) = to else { s.warn("Try :sort name, newest, oldest, heaviest, largest, shape, colour or camera"); return }
+    s.order = i
+    s.unkept = true
+    if i > 0 { s.learn_all() }
+    if i == 0 || s.unread() == 0 { s.resort(); s.say("In order of ${ORDERS[i].lower()}") } else { s.say("Looking at them all first") }
+    s.sheet_keep()
+}
+
+fn Session.day_of(s: Session, i: u64) -> str {
+    if s.docs[i].traits is .Some(q) {
+        if q.taken.len() >= 10 { return q.taken.replace(":", "-") }
+        // Without a day from a camera, the day the file was written.
+        let t = q.modified / 1_000_000_000
+        let days = t / 86400
+        let (y, m, d) = civil(days)
+        let r = t % 86400
+        return "$y-${two_wide(m)}-${two_wide(d)} ${two_wide(r / 3600)}-${two_wide(r % 3600 / 60)}-${two_wide(r % 60)}"
+    }
+    ""
+}
+
+fn two_wide(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The day so many days after the first of January 1970.
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if m <= 2 { 1 } else { 0 }), m, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// Puts the pictures in the order that was asked for.
+fn Session.resort(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.docs.len() < 2 { return }
+    if s.order == 0 && !s.disordered { return }
+    let keys: Vec<(u64, f64, str)> = []
+    for i in 0..s.docs.len() {
+        let d = s.docs[i]
+        let (n, t): (f64, str) = if d.traits is .Some(q) {
+            match s.order {
+                1 | 2 => (0.0, s.day_of(i))
+                3 => (0.0 - d.bytes.to_f64(), "")
+                4 => (0.0 - (q.w * q.h).to_f64(), "")
+                5 => (0.0 - q.w.to_f64() / std.f64.max(q.h.to_f64(), 1.0), "")
+                6 => (q.hue.to_f64(), "")
+                7 => (if q.camera.is_empty() { 1.0 } else { 0.0 }, q.camera.clone())
+                _ => (0.0, "")
+            }
+        } else { (1.0e18, "") }
+        keys.push((i, n, t))
+    }
+    let newest = s.order == 1
+    let names: Vec<str> = []
+    for d in s.docs { names.push(d.path.clone()) }
+    keys.sort_by { a, b =>
+        if a.1 != b.1 { if a.1 < b.1 { .Less } else { .Greater } }
+        else if a.2 != b.2 { if newest { b.2.cmp(a.2) } else { a.2.cmp(b.2) } }
+        else { natural(names[a.0], names[b.0]) }
+    }
+    let order: Vec<Option<u64>> = []
+    let same = true
+    for k in 0..keys.len() { if keys[k].0 != k { same = false }; order.push(.Some(keys[k].0)) }
+    s.disordered = s.order != 0
+    if !same { s.rearrange(order, []) }
+}

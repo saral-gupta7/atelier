@@ -29,7 +29,7 @@ fn Face.hair(mut f: Face, x: f64, y: f64, w: f64) {
 fn Face.side(f: Face) -> atelier.Box4 { box(f.w - SIDE, f.top(), SIDE, f.h - f.top() - f.foot()) }
 
 /// How far a panel's words stay from its sides, and how tall its first line is.
-const INSET: f64 = 18.0
+const INSET: f64 = 16.0
 const TITLE: f64 = 50.0
 
 /// The ground of the panel, with what it is about at the top and `low` kept free at its foot. Says
@@ -41,10 +41,22 @@ fn Face.panel(mut f: Face, mut sh: ui.Window, title: str, low: f64) -> atelier.B
     f.fill(at, Fill { tint: on })
     f.fill(box(at.x, at.y, 1.0, at.h), Fill { tint: atelier.between(on, th.text, 0.09) })
     f.zone(at, .Away)
-    let _ = f.words(sh, at.x + INSET, at.y + 25.0, at.w - 70.0, title, 13.5, BOLD, th.strong)
-    f.close(mut sh, at, .Key(atelier.ESC))
+    f.panel_top(mut sh, title, "")
     if low > 0.0 { f.fill(box(at.x + 1.0, at.y + at.h - low, at.w - 1.0, 1.0), Fill { tint: atelier.between(on, th.text, 0.09) }) }
     box(at.x, at.y + TITLE, at.w, at.h - TITLE - low)
+}
+
+/// What a panel is about, and the way out of it. `more` stands beside the name.
+fn Face.panel_top(mut f: Face, mut sh: ui.Window, title: str, more: str) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
+    let on = f.bar_tint()
+    let at = f.side()
+    let head = box(at.x + 1.0, at.y, at.w - 1.0, TITLE)
+    f.fill(head, Fill { tint: on })
+    f.zone(head, .Away)
+    let n = f.words(sh, at.x + INSET, at.y + 25.0, at.w - 70.0, title, 13.5, BOLD, th.strong)
+    if !more.is_empty() { let _ = f.words(sh, at.x + INSET + n + 10.0, at.y + 25.5, at.w - 80.0 - n, more, 11.5, SANS, atelier.between(on, th.text, 0.58)) }
+    f.close(mut sh, at, .Key(atelier.ESC))
 }
 
 /// How tall a slider is and how tall a heading; tighter in a low window, and then on one line.
@@ -191,7 +203,7 @@ fn Face.look_strip(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.ta
 }
 
 /// How tall a row of the open tool is.
-fn row_tall(k: atelier.RowKind) -> f64 { match k { .Amount => 36.0, .Act => 40.0, .Tints => 58.0, .Backs => 62.0, .Forms => 92.0, .Shapes => 92.0 } }
+fn row_tall(k: atelier.RowKind) -> f64 { match k { .Amount => 36.0, .Act => 40.0, .Tints => 58.0, .Backs => 62.0, .Forms => 92.0, .Shapes => 92.0, .Choice => 36.0, .Toggle => 36.0, .Note => 27.0, .Grounds => 100.0, .Outlines => 122.0, .Deed => 54.0 } }
 
 /// What the open tool can be told: a card at the right, a row to each.
 fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
@@ -199,10 +211,44 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     let th = atelier.THEMES[f.s.theme]
     let rows = f.s.rows()
     let at = f.panel(mut sh, f.s.mode_word(), 0.0)
-    let y = at.y
+    let of = "${f.s.mode_word()} ${rows.len()} ${f.s.opt_at}"
+    let moved = of != f.rows_of
+    f.rows_top = atelier.clampf(f.rows_top, 0.0, f.rows_end)
+    let y0 = at.y - f.rows_top
+    let y = y0
+    let deeds: u64 = 0
+    if f.s.mode is .Eye {
+        // The pixels round the cross, large enough to count, and the colour of the one in it.
+        let side = 156.0
+        let b = box(at.x + 16.0, y + 2.0, side, side)
+        f.pic(mut sh, 4, b, 9.0, std.hash.xxh64("${f.s.cur.x.floor()} ${f.s.cur.y.floor()} ${f.s.stamp(f.s.focus, 1, 1)}", 1), .Loupe)
+        let c = side / 13.0
+        f.fill(box(b.x + c * 6.0 - 1.0, b.y + c * 6.0 - 1.0, c + 2.0, c + 2.0), Fill { tint: 0, alpha: 0.0, corner: 2.0, edge: .Some(if atelier.pale(f.s.eye) { 0x000000 } else { 0xffffff }), edge_w: 1.5 })
+        f.fill(box(b.x + side + 10.0, b.y, at.w - 42.0 - side, side), Fill { tint: f.s.eye, corner: 9.0, edge: .Some(atelier.between(f.s.eye, th.text, 0.18)) })
+        y += side + 14.0
+    }
     for i in 0..rows.len() {
         let r = rows[i]
         let h = row_tall(r.kind)
+        if i == f.s.opt_at && moved {
+            // The rows move only when the choice would leave.
+            let (a, b) = (y - y0, y - y0 + h + (if r.kind is .Deed { 30.0 } else { 8.0 }))
+            if a < f.rows_top { f.rows_top = if i == 0 { 0.0 } else { a }; f.more = true }
+            if b > f.rows_top + at.h { f.rows_top = b - at.h; f.more = true }
+        }
+        if r.kind is .Deed {
+            // Things to do, four to a line under what they have in common.
+            let q = deeds % 4
+            if q == 0 {
+                let _ = f.words(sh, at.x + 16.0, y + 15.0, 200.0, r.value, 11.0, MEDIUM, atelier.between(th.panel, th.text, 0.55))
+                y += 27.0
+            }
+            let each = (at.w - 32.0 + 6.0) / 4.0
+            f.deed(mut sh, i, r, box(at.x + 16.0 + each * q.to_f64(), y, each - 6.0, h - 2.0))
+            if q == 3 || i + 1 == rows.len() { y += h + 4.0 }
+            deeds += 1
+            continue
+        }
         let line = box(at.x + 7.0, y, at.w - 14.0, h - 2.0)
         let on = i == f.s.opt_at
         let mid = y + (h - 2.0) * 0.5
@@ -220,12 +266,21 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
                 f.zone(b, .Opt(i))
                 continue
             }
-            let b = box(line.x + 3.0, line.y + 2.0, line.w - 6.0, 34.0)
+            let b = box(at.x + 16.0, line.y + 8.0, at.w - 32.0, 34.0)
             let over = f.hover(b)
             let ground = if main { if over || on { atelier.between(th.accent, 0xffffff, 0.12) } else { th.accent } } else { th.panel }
             f.fill(b, Fill { tint: ground, corner: 9.0 })
+            y += 6.0
             f.words_mid(sh, b.x + b.w * 0.5, b.y + 17.0, b.w - 20.0, r.name, 12.5, if main { BOLD } else { MEDIUM }, if !main { if on || over { th.strong } else { th.text } } else if atelier.pale(th.accent) { 0x12140f } else { 0xffffff })
             f.zone(b, .Opt(i))
+            continue
+        }
+        if r.kind is .Note {
+            // Something to know, not to change.
+            let _ = f.words(sh, at.x + 16.0, mid, 110.0, r.name, 12.0, SANS, atelier.between(th.panel, th.text, 0.6))
+            let (t, n) = cut(sh, r.value, at.w - 130.0, 12.0, MEDIUM)
+            let _ = f.words(sh, at.x + at.w - 16.0 - n, mid, n + 3.0, t, 12.0, MEDIUM, th.strong)
+            f.zone(line, .Away)
             continue
         }
         if on { f.slide_fill("opt", line, Fill { tint: atelier.between(th.panel, th.text, 0.07), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: atelier.between(th.panel, th.text, 0.035), corner: 9.0 }) }
@@ -235,7 +290,36 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
         let x = at.x + 16.0
         let right = at.x + at.w - 16.0
         match r.kind {
-            .Act => ()
+            .Act | .Note | .Deed => ()
+            .Outlines => f.outlines(mut sh, box(at.x, line.y, at.w, line.h), ink, face)
+            .Choice => {
+                let nw = f.words(sh, x, mid, 100.0, r.name, 12.0, face, ink)
+                let _ = f.button_icon(mut sh, box(right - 22.0, mid - 12.0, 24.0, 24.0), "next", false, .More(i))
+                let (t, n) = cut_name(sh, r.value, right - x - nw - 62.0, 12.0, MEDIUM)
+                let _ = f.words(sh, right - 26.0 - n, mid, n + 3.0, t, 12.0, MEDIUM, th.strong)
+                let _ = f.button_icon(mut sh, box(right - 54.0 - n, mid - 12.0, 24.0, 24.0), "back", false, .Less(i))
+            }
+            .Toggle => {
+                let _ = f.words(sh, x, mid, 180.0, r.name, 12.0, face, ink)
+                let lit = !r.value.is_empty()
+                let b = box(right - 32.0, mid - 9.0, 32.0, 18.0)
+                f.fill(b, Fill { tint: if lit { th.accent } else { atelier.between(th.panel, th.text, 0.2) }, corner: 9.0 })
+                f.slide_fill("flip$i", box(if lit { b.x + 16.0 } else { b.x + 2.0 }, b.y + 2.0, 14.0, 14.0), Fill { tint: if lit && atelier.pale(th.accent) { 0x12140f } else { 0xffffff }, corner: 7.0 })
+            }
+            .Grounds => {
+                let now = f.s.ground_at()
+                let _ = f.words(sh, x, line.y + 15.0, 100.0, r.name, 12.0, face, ink)
+                let name = atelier.GROUNDS[now].name.clone()
+                let nw = wide(sh, name, 12.0, MEDIUM)
+                let _ = f.words(sh, right - nw, line.y + 15.0, nw + 3.0, name, 12.0, MEDIUM, th.strong)
+                let each = (at.w - 32.0 + 6.0) / 6.0
+                for k in 0..atelier.GROUNDS.len() {
+                    let b = box(x + each * (k % 6).to_f64(), line.y + 30.0 + (k / 6).to_f64() * 32.0, each - 6.0, 26.0)
+                    f.pic(mut sh, 700 + k, b, 7.0, std.hash.xxh64("${f.s.theme} ${f.s.ground_mark()}", k), .Ground(k))
+                    f.fill(b.grow(if k == now { 2.0 } else { 0.0 }), Fill { tint: 0, alpha: 0.0, corner: if k == now { 9.0 } else { 7.0 }, edge: .Some(if k == now { th.accent } else { atelier.between(th.panel, th.text, if f.hover(b) { 0.5 } else { 0.16 }) }), edge_w: if k == now { 1.75 } else { 1.0 } })
+                    f.zone(b, .Ground(k))
+                }
+            }
             .Amount => {
                 let _ = f.words(sh, x, mid, 100.0, r.name, 12.0, face, ink)
                 let _ = f.button_icon(mut sh, box(right - 24.0, mid - 12.0, 24.0, 24.0), "more", false, .More(i))
@@ -280,12 +364,54 @@ fn Face.choices(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
                     let b = box(x + each * (k % cols).to_f64(), line.y + 28.0 + (k / cols).to_f64() * 28.0, each - 4.0, 24.0)
                     let lit = if forms { atelier.FORMS[k] == f.s.shape } else { k == f.s.ratio }
                     f.fill(b, Fill { tint: if lit { atelier.between(th.panel, th.accent, 0.22) } else { atelier.between(th.panel, th.text, if f.hover(b) { 0.12 } else { 0.06 }) }, corner: 7.0 })
-                    f.words_mid(sh, b.x + b.w * 0.5, b.y + 12.0, b.w - 4.0, if forms { atelier.FORM_NAMES[k].clone() } else { atelier.SHAPES[k].name.clone() }, 11.0, MEDIUM, if lit { th.accent } else { th.text })
+                    f.words_mid(sh, b.x + b.w * 0.5, b.y + 12.0, b.w - 4.0, if forms { atelier.FORM_NAMES[k].clone() } else if k == 0 { "Free" } else if k == 1 { "As it is" } else { atelier.SHAPES[k].name.clone() }, 11.0, MEDIUM, if lit { th.accent } else { th.text })
                     f.zone(b, if forms { .Form(k) } else { .Ratio(k) })
                 }
             }
         }
     }
+    f.rows_of = of
+    f.rows_end = std.f64.max(y - y0 + 8.0 - at.h, 0.0)
+    if f.rows_end > 0.0 {
+        let long = std.f64.max(at.h * at.h / (at.h + f.rows_end) - 6.0, 24.0)
+        f.fill(box(at.x + at.w - 5.0, at.y + 3.0 + (at.h - 6.0 - long) * f.rows_top / f.rows_end, 2.5, long), Fill { tint: atelier.between(th.panel, th.text, 0.22), corner: 1.25 })
+    }
+    f.panel_top(mut sh, f.s.mode_word(), if f.s.mode is .Area { f.s.area_size() } else { "" })
+}
+
+/// The shapes a selection can have, each as a small drawing of itself.
+fn Face.outlines(mut f: Face, mut sh: ui.Window, at: atelier.Box4, ink: u32, face: u8) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
+    let now = f.s.outline_at()
+    let _ = f.words(sh, at.x + 16.0, at.y + 15.0, 100.0, "Shape", 12.0, face, ink)
+    let name = atelier.OUTLINE_NAMES[now].clone()
+    let n = wide(sh, name, 12.0, MEDIUM)
+    let _ = f.words(sh, at.x + at.w - 16.0 - n, at.y + 15.0, n + 3.0, name, 12.0, MEDIUM, th.strong)
+    let each = (at.w - 32.0 + 6.0) / 4.0
+    let side = 26.0
+    for k in 0..atelier.OUTLINES.len() {
+        let b = box(at.x + 16.0 + each * (k % 4).to_f64(), at.y + 30.0 + (k / 4).to_f64() * 44.0, each - 6.0, 38.0)
+        let lit = k == now
+        let over = f.hover(b)
+        f.fill(b, Fill { tint: if lit { atelier.between(th.panel, th.accent, 0.2) } else { atelier.between(th.panel, th.text, if over { 0.12 } else { 0.05 }) }, corner: 9.0 })
+        let tint = if lit { th.accent } else if over { th.strong } else { atelier.between(th.panel, th.text, 0.78) }
+        f.pic(mut sh, 720 + k, box((b.x + (b.w - side) * 0.5).round(), b.y + 6.0, side, side), 0.0, tint.to_u64() + 1, .Shape(k, tint))
+        if over && f.held is .None { f.tip(sh, b.x + b.w * 0.5, b.y - 32.0, atelier.OUTLINE_NAMES[k], "") }
+        f.zone(b, .Outline(k))
+    }
+}
+
+/// One thing to do with what is selected. Under the pointer it says what it is for, and its keys.
+fn Face.deed(mut f: Face, mut sh: ui.Window, i: u64, r: atelier.Row, b: atelier.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
+    let on = i == f.s.opt_at
+    let over = f.hover(b)
+    f.fill(b, Fill { tint: if on { atelier.between(th.panel, th.accent, 0.2) } else { atelier.between(th.panel, th.text, if over { 0.12 } else { 0.05 }) }, corner: 9.0 })
+    let ink = if on { th.accent } else if over { th.strong } else { atelier.between(th.panel, th.text, 0.84) }
+    f.icon(mut sh, r.icon, box((b.x + (b.w - 17.0) * 0.5).round(), b.y + 9.0, 17.0, 17.0), ink)
+    f.words_mid(sh, b.x + b.w * 0.5, b.y + 38.0, b.w - 2.0, r.name, 10.5, MEDIUM, if on || over { th.strong } else { atelier.between(th.panel, th.text, 0.72) })
+    if over && f.held is .None { f.tip(sh, b.x + b.w * 0.5, b.y - 32.0, atelier.way_tells(r.key), "v ${if r.key == atelier.RUBOUT { "⌫" } else { std.text.from_scalar(r.key) }}") }
+    f.zone(b, .Opt(i))
 }
 
 // ---------------------------------------------------------------- lists
@@ -356,49 +482,41 @@ fn Face.field(mut f: Face, mut sh: ui.Window, at: atelier.Box4, icon: str, none:
     f.typing(sh, x, y, at.x + at.w - x - n - 26.0, 13.5, none)
 }
 
-/// Pictures, or things to do, one under the other.
+/// Things to do, one under the other.
 fn Face.column(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = atelier.THEMES[f.s.theme]
-    let pictures = f.s.list is .Pictures
-    let side = pictures && f.w >= 820.0
-    let w = std.f64.min(if side { 700.0 } else { 480.0 }, f.w - 40.0)
+    let w = std.f64.min(480.0, f.w - 40.0)
     let each = 31.0
     let n = f.s.items.len()
     let top = std.f64.max((f.h * 0.13).round(), 48.0)
     let most = std.num.max(((f.h - top - 90.0) / each).to_u64(), 3)
-    let rows = std.num.min(if side { 10 } else { std.num.max(n, 1) }, std.num.min(most, 11))
+    let rows = std.num.min(std.num.max(n, 1), std.num.min(most, 11))
     let at = box((f.w - w) * 0.5, top, w, 40.0 + rows.to_f64() * each + 14.0)
     f.shade()
     f.zone(box(0.0, 0.0, f.w, f.h), .Out)
     f.board(at)
     f.zone(at, .Away)
-    f.field(mut sh, box(at.x, at.y, w, 40.0), "find", f.s.find_hint(), if pictures { "$n" } else { "" })
+    f.field(mut sh, box(at.x, at.y, w, 40.0), "find", f.s.find_hint(), "")
     f.hair(at.x + 1.0, at.y + 40.0, w - 2.0)
-    let list = if side { 400.0 } else { w }
     let pick = f.s.item ?? 0
     let first = f.first_row(pick, rows, n)
-    if n == 0 { let _ = f.words(sh, at.x + 18.0, at.y + 47.0 + each * 0.5, list - 40.0, "Nothing by that name", 12.5, SANS, th.muted) }
+    if n == 0 { let _ = f.words(sh, at.x + 18.0, at.y + 47.0 + each * 0.5, w - 40.0, "Nothing by that name", 12.5, SANS, th.muted) }
     for r in 0..rows {
         let i = first + r
         if i >= n { break }
-        let b = box(at.x + 7.0, at.y + 47.0 + r.to_f64() * each, list - 14.0, each - 1.0)
+        let b = box(at.x + 7.0, at.y + 47.0 + r.to_f64() * each, w - 14.0, each - 1.0)
         let on = f.row(b, i)
         let mid = b.y + b.h * 0.5
         let note = f.s.items[i].note.clone()
-        let nw = if note.is_empty() { 0.0 } else if pictures { std.f64.min(wide(sh, note, 11.0, SANS), 110.0) } else { key_wide(sh, note) }
+        let nw = if note.is_empty() { 0.0 } else { key_wide(sh, note) }
         let _ = f.name(sh, b.x + 11.0, mid, b.w - nw - 34.0, i, 12.5, on)
-        if nw > 0.0 { if pictures { let _ = f.words(sh, b.x + b.w - 11.0 - nw, mid, nw + 2.0, note, 11.0, SANS, th.muted) } else { let _ = f.key(sh, b.x + b.w - 9.0 - nw, mid, note, th.panel) } }
-    }
-    if side && n > 0 {
-        let d = f.s.items[pick].doc_at()
-        let hole = box(at.x + list + 4.0, at.y + 50.0, w - list - 16.0, at.h - 62.0)
-        if f.s.docs[d].best() is .Some(_) { f.whole(mut sh, d, hole, 8.0) }
+        if nw > 0.0 { let _ = f.key(sh, b.x + b.w - 9.0 - nw, mid, note, th.panel) }
     }
 }
 
 /// The first row of the open list to show. The rows stay where they are while the choice is among them.
 fn Face.first_row(mut f: Face, row: u64, rows: u64, all: u64) -> u64 {
-    let of = "${f.s.list is .Folders} ${f.s.list is .Themes} ${f.s.list is .Pictures} ${f.s.line.text}"
+    let of = "${f.s.list is .Folders} ${f.s.list is .Tools} ${f.s.list is .Orders} ${f.s.list is .Filters} ${f.s.list is .Themes} ${f.s.line.text}"
     if of != f.list_of {
         f.list_of = of
         f.list_top = if row >= rows { row - rows / 2 } else { 0 }
@@ -520,7 +638,7 @@ fn Face.line(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     let th = atelier.THEMES[f.s.theme]
     f.shade()
     f.zone(box(0.0, 0.0, f.w, f.h), .Out)
-    if f.s.mode is .Save | .Rename {
+    if f.s.mode is .Rename {
         f.naming(mut sh)
         return
     }
@@ -550,7 +668,7 @@ fn Face.line(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
 /// Asks for a name, with the picture it is for.
 fn Face.naming(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = atelier.THEMES[f.s.theme]
-    let new = f.s.mode is .Save
+    let many = f.s.sheeted() && f.s.picks() > 1
     let w = std.f64.min(480.0, f.w - 40.0)
     let at = box(((f.w - w) * 0.5).round(), std.f64.max((f.h * 0.5 - 118.0).round(), 20.0), w, 196.0)
     f.board(at)
@@ -561,15 +679,20 @@ fn Face.naming(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
         f.whole(mut sh, d, box(x, at.y + 20.0, 52.0, 44.0), 5.0)
         x += 66.0
     }
-    let _ = f.words(sh, x, at.y + 33.0, w - 120.0, if new { "Save a copy" } else { "Rename" }, 15.0, BOLD, th.strong)
-    if d < f.s.docs.len() {
+    let _ = f.words(sh, x, at.y + 33.0, w - 120.0, if many { "Rename ${f.s.picks()} pictures" } else { "Rename".clone() }, 15.0, BOLD, th.strong)
+    if many {
+        // What the first and the last will be called.
+        let names = f.s.named(f.s.line.text)
+        let t = if names.len() == 0 { "# is a number, * the name it has" } else { "${names[0]}  to  ${names[names.len() - 1]}" }
+        let _ = f.words(sh, x, at.y + 53.0, at.x + w - 22.0 - x, t, 12.0, SANS, th.muted)
+    } else if d < f.s.docs.len() {
         let (t, n) = cut_name(sh, f.s.docs[d].name, at.x + w - 22.0 - x, 12.0, SANS)
         let _ = f.words(sh, x, at.y + 53.0, n + 2.0, t, 12.0, SANS, th.muted)
     }
     let b = box(at.x + 20.0, at.y + 80.0, w - 40.0, 40.0)
     f.fill(b, Fill { tint: atelier.between(th.panel, th.ground, 0.6), corner: 9.0, edge: .Some(atelier.between(th.panel, th.text, 0.16)) })
     f.typing(sh, b.x + 13.0, b.y + 20.0, b.w - 26.0, 14.0, "A name")
-    let k = f.button(sh, at.x + w - 20.0, at.y + 158.0, if new { "Save" } else { "Rename" }, true, .Yes)
+    let k = f.button(sh, at.x + w - 20.0, at.y + 158.0, "Rename", true, .Yes)
     let _ = f.button(sh, k - 8.0, at.y + 158.0, "Cancel", false, .Out)
 }
 
@@ -583,7 +706,7 @@ fn Face.search(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
     let at = if f.barred() { box(f.lead + 38.0, 5.0, std.f64.min(w, std.f64.max(f.w - f.lead - 230.0, 140.0)), HEAD - 11.0) } else { box((f.w - w) * 0.5, 14.0, w, 38.0) }
     if f.barred() { f.fill(at, Fill { tint: atelier.between(f.bar_tint(), th.text, 0.09), corner: 8.0 }) } else { f.board(at) }
     f.zone(at, .Away)
-    f.field(mut sh, at, "find", "Part of a name", right)
+    f.field(mut sh, at, "find", "A name, png, blue, tall, 2024…", right)
 }
 
 /// Asks before anything goes to the bin.
@@ -697,14 +820,14 @@ fn Face.help(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let th = atelier.THEMES[f.s.theme]
     let cols: u64 = if f.w >= 1000.0 { 2 } else { 1 }
     let w = std.f64.min(cols.to_f64() * 470.0, f.w - 40.0)
-    let h = std.f64.min(f.h - 100.0, 780.0)
+    let h = std.f64.min(f.h - 60.0, 770.0)
     let at = box((f.w - w) * 0.5, (f.h - h) * 0.5, w, h)
     f.shade()
     f.zone(box(0.0, 0.0, f.w, f.h), .Out)
     f.board(at)
     f.zone(at, .Away)
     let keys = f.s.keys()
-    let step = 25.0
+    let step = 23.0
     let rows = ((h - 44.0) / step).to_u64()
     let lines: Vec<Option<u64>> = []
     for i in 0..keys.len() {

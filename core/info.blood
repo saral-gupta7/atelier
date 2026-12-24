@@ -179,7 +179,7 @@ fn Session.show_info(mut s: Session) {
 }
 
 /// Everything worth knowing about the picture in focus.
-pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Clock } {
+pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Clock, sight.Sight } {
     let i = s.sheet_or_here()
     if i >= s.docs.len() { return [] }
     let path = s.docs[i].path.clone()
@@ -195,7 +195,9 @@ pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Cl
     }
     let b: Vec<u8> = std.sys.Fs.read(path) ?? []
     let m = make_of(b)
-    let head = image.probe(b, CAPS)
+    let own = !lent(kind_of(path))
+    let told = if own { sight.Facts {} } else { sight.Sight.about(b, kind_of(path)) }
+    let head = image.probe(b[0..if own { b.len() } else { 0 }], CAPS)
     note_fact(mut out, "Format", if b.len() == 0 { "" } else if m.mime.is_empty() { kind_words(b, path) } else { "${kind_words(b, path)}  ·  ${m.mime}" })
     if head is .Some(p) {
         let n = p.w.to_u64() * p.h.to_u64()
@@ -204,7 +206,12 @@ pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Cl
         note_fact(mut out, "Depth", if m.bits == 0 { "" } else { "${m.bits} bit ${m.kind}${if m.more.is_empty() { "" } else { "  ·  ${m.more}" }}" })
         note_fact(mut out, "Profile", if m.profile.is_empty() { "none, taken as sRGB" } else { m.profile.clone() })
         note_fact(mut out, "Size", "${size_words(b.len())}  ·  ${size_words(n * 4)} unpacked")
-    } else { note_fact(mut out, "Size", size_words(b.len())) }
+    } else {
+        if told.w > 0 { note_fact(mut out, "Pixels", "${told.w} × ${told.h}  ·  ${shape_words(told.w, told.h)}") }
+        if told.bits > 0 { note_fact(mut out, "Depth", "${told.bits} bit ${told.model}") }
+        note_fact(mut out, "Profile", told.profile)
+        note_fact(mut out, "Size", size_words(b.len()))
+    }
     note_fact(mut out, "Folder", s.short(std.path.parent(path) ?? "."))
     let st = (try std.sys.Fs.stat(path)).ok()
     if st is .Some(x) { note_fact(mut out, "Changed", day_words(x.modified)) }
@@ -214,7 +221,7 @@ pub fn Session.about(mut s: Session) -> Vec<Fact> needs { std.sys.Fs, std.sys.Cl
     let t = ""
     for k in 0..8u64 { let hi = (sum[k] >> 4).to_u64(); let lo = (sum[k] & 15).to_u64(); t = "$t${d[hi..hi + 1]}${d[lo..lo + 1]}" }
     note_fact(mut out, "BLAKE3", "$t…")
-    let x = exif_of(b)
+    let x = if own { exif_of(b) } else { lent_exif(told) }
     let made = if x.model.starts_with(x.make) || x.make.is_empty() { x.model.clone() } else { "${x.make} ${x.model}" }
     note_fact(mut out, "Camera", made)
     note_fact(mut out, "Lens", x.lens)

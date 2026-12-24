@@ -478,7 +478,14 @@ priv fn paint(p: Pic, e: Edit, view: Affine, w: u64, h: u64, f: Font) -> image.I
         let tone = e.tone()
         std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { n, row => tone_row(e, tone, view, n.to_f64() + 0.5, mut row) }
     }
-    for m in e.marks { put_mark(mut out, m, e, t, show, f) }
+    let plain: Option<image.Image> = .None
+    for m in e.marks {
+        if m.kind is .Same {
+            // The picture as it was, turned and cut the same way, comes back through the area.
+            if plain is .None { plain = .Some(lay_down(p, e, view, w, h)) }
+            if plain is .Some(q) { let_in(mut out, area_mask(m, t, show, w, h), q, show) }
+        } else { put_mark(mut out, m, e, t, show, f) }
+    }
     out
 }
 

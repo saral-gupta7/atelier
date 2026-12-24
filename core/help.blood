@@ -1,85 +1,66 @@
-/// Every key, in the order a person meets them.
+/// The keys worth knowing, in the order a person meets them. The rest is found with ⇧⌘P.
 namespace atelier
 
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 72] = [
+pub const HELP: [Hint; 53] = [
     Hint { keys: "", does: "Look" }
-    Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
-    Hint { keys: "gg  G  7G", does: "First, last, seventh" }
-    Hint { keys: "+  -  0", does: "Larger, smaller, all of it" }
-    Hint { keys: "z1  z2  zf  zw", does: "Actual size, double, fill, full width" }
+    Hint { keys: "h  l", does: "The picture before, and the next" }
     Hint { keys: "Space", does: "All pictures, and back again" }
-    Hint { keys: "q  ⌘W", does: "Close this split, or go to all pictures" }
+    Hint { keys: "+  -", does: "Larger and smaller" }
+    Hint { keys: "z1  0", does: "Actual size; all of it" }
     Hint { keys: "i", does: "What the file is" }
-    Hint { keys: "\\", does: "Before and after" }
-    Hint { keys: "", does: "Try things on. Closing lets go of them" }
-    Hint { keys: "t", does: "Filters. Enter keeps one, t or Esc leaves it" }
-    Hint { keys: "a", does: "Light and colour; 5 is 50, h l by one" }
-    Hint { keys: "r  R  f  F", does: "Turn right, left; flip across, down" }
-    Hint { keys: "<  >", does: "Tilt by a degree" }
-    Hint { keys: "b  B  o  O", does: "Blur, and see through" }
-    Hint { keys: "u  ^R  .", does: "Undo, redo, do it again" }
-    Hint { keys: "U  gU", does: "Take everything off this one; off all of them" }
-    Hint { keys: "y  Y", does: "Copy the picture as it looks; copy its path" }
-    Hint { keys: "gw", does: "Put it on the desktop as it looks" }
-    Hint { keys: "", does: "Edit: e starts and stops" }
-    Hint { keys: "j k  h l", does: "The tools, then a tool’s rows" }
-    Hint { keys: "Enter", does: "Open the tool" }
-    Hint { keys: "c", does: "Crop: arrows move it, Shift with them sizes it" }
-    Hint { keys: "v", does: "Select a part; Space takes all of it" }
+    Hint { keys: "y  ⌘C", does: "Copy it as it looks" }
+    Hint { keys: "⌘D  ⇧⌘D", does: "Another picture beside it, or below" }
+    Hint { keys: "H J K L", does: "Go from split to split" }
+    Hint { keys: "⇧⌘↩", does: "This split over the whole window, and back" }
+    Hint { keys: "q  ⌘W", does: "Close the split, or go to all pictures" }
+    Hint { keys: "", does: "Change how it looks" }
+    Hint { keys: "t", does: "Filters" }
+    Hint { keys: "a", does: "Light and colour" }
+    Hint { keys: "r  f", does: "Turn it, flip it" }
+    Hint { keys: "b  o", does: "Blur, and see through" }
+    Hint { keys: "\\", does: "Before and after, with a line to pull" }
+    Hint { keys: "u  ⌘Z", does: "Undo.  ^R or ⇧⌘Z does it again" }
+    Hint { keys: "U", does: "Take everything off" }
+    Hint { keys: "gy  gp", does: "Copy its edits, paste them on others" }
+    Hint { keys: "gw  ⇧⌘B", does: "Put it on the desktop" }
+    Hint { keys: "", does: "Edit" }
+    Hint { keys: "e  ⌘E", does: "Start, and stop" }
+    Hint { keys: "v", does: "Select a part" }
+    Hint { keys: "v c", does: "Crop" }
     Hint { keys: "p  A  s", does: "Pen, arrow, frame" }
     Hint { keys: "i", does: "Words. Esc when you are done" }
     Hint { keys: "m  x", does: "Pick up a mark; take off the last one" }
-    Hint { keys: "w  W", does: "Save; save a copy. u still undoes it" }
+    Hint { keys: "j k  h l", does: "Go through a tool’s rows; change one" }
+    Hint { keys: "w  ⌘S", does: "Save" }
+    Hint { keys: "gx  ⇧⌘S", does: "Export: kind, size, how heavy" }
+    Hint { keys: "", does: "With a part selected" }
+    Hint { keys: "Space", does: "All of the picture" }
+    Hint { keys: "i", does: "Everything but this" }
+    Hint { keys: "c  y  o", does: "Crop to it, copy it, open it beside" }
+    Hint { keys: "r  ⌫", does: "The original again; nothing at all" }
+    Hint { keys: "b  x  n", does: "Blur, squares, grey" }
+    Hint { keys: "s  g  f  d", does: "Outline, highlight, fill, spotlight" }
     Hint { keys: "", does: "All pictures" }
-    Hint { keys: "h j k l", does: "Move" }
-    Hint { keys: "Enter  Space", does: "Open it, or all those chosen side by side" }
-    Hint { keys: "+  -", does: "Larger and smaller tiles" }
-    Hint { keys: "0", does: "One at a time, as large as they go" }
-    Hint { keys: "c", does: "Tiles, or a list with the picture beside it" }
-    Hint { keys: "/", does: "Only names with this in them" }
+    Hint { keys: "Enter", does: "Open it, or those chosen side by side" }
+    Hint { keys: "/", does: "Search: a name, png, blue, tall, 2024, >5mb" }
+    Hint { keys: "c", does: "Tiles, or a list with details" }
+    Hint { keys: "O", does: "Sort" }
     Hint { keys: "m  a", does: "Choose it; choose all" }
+    Hint { keys: "T", does: "Everything that can be made of them" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }
-    Hint { keys: "", does: "Splits, for looking" }
-    Hint { keys: "⌘D  ⇧⌘D", does: "Beside, below" }
-    Hint { keys: "H J K L", does: "Move between them" }
-    Hint { keys: "^W a", does: "Fit their pictures, or share the window evenly" }
-    Hint { keys: "^W > < + -", does: "Wider, narrower, taller, shorter" }
-    Hint { keys: "^W z  ^W o", does: "Only this one for now; close the others" }
-    Hint { keys: "q  ⌘W", does: "Close this one" }
-    Hint { keys: "", does: "With ⌘" }
-    Hint { keys: "⌘N  ⇧⌘N", does: "Another folder; the system’s own window" }
-    Hint { keys: "⌘K", does: "Find a picture" }
-    Hint { keys: "⌘E", does: "Edit" }
-    Hint { keys: "⌘C", does: "Copy as it looks" }
-    Hint { keys: "⌘S  ⇧⌘S", does: "Save, or save a copy under a name, while editing" }
-    Hint { keys: "⌘Z  ⇧⌘Z", does: "Undo, redo" }
-    Hint { keys: "⇧⌘U", does: "Take everything off every picture" }
-    Hint { keys: "⇧⌘B", does: "Put it on the desktop" }
-    Hint { keys: "⌘T", does: "Themes, tried on as you go" }
+    Hint { keys: "", does: "Anywhere" }
+    Hint { keys: "⌘N", does: "Another folder" }
+    Hint { keys: "⇧⌘H", does: "All pictures" }
+    Hint { keys: "⌘T  ⌘,", does: "Themes, settings" }
     Hint { keys: "⌘.", does: "Nothing but the picture" }
-    Hint { keys: "⌘,", does: "Settings" }
-    Hint { keys: "⇧⌘P", does: "Everything there is to do" }
-    Hint { keys: "⇧⌘R", does: "Show the file in its folder" }
-    Hint { keys: "", does: "With the pointer" }
-    Hint { keys: "pinch  ⌘ scroll", does: "Zoom where the pointer is" }
-    Hint { keys: "two fingers", does: "Move the picture" }
-    Hint { keys: "double click", does: "Actual size, and back" }
-    Hint { keys: "", does: "As in Vim" }
-    Hint { keys: "3r  20b", does: "Numbers go before most keys" }
-    Hint { keys: "Qa … Q  @a  @@", does: "Record keys, play them, play them again" }
-    Hint { keys: ":  Tab  ↑", does: "Commands, what could come next, earlier ones" }
-    Hint { keys: ":rotate 12", does: "Any number of degrees" }
-    Hint { keys: ":crop 16:9", does: "Cut to a shape" }
-    Hint { keys: ":filter dusk", does: "A filter by name" }
-    Hint { keys: ":w name.jpg", does: "Save a copy as that, in that format" }
-    Hint { keys: ":set scrollbind", does: "Zoom and move splits together" }
-    Hint { keys: ":q  :q!  ZZ", does: "Leave, leave anyway, save and leave" }
+    Hint { keys: "⌃⌥4", does: "A screenshot, from any program" }
+    Hint { keys: "⇧⌘P  :", does: "Everything there is to do" }
 ]
 
-/// Every key there is.
+/// Every key there is to show.
 pub fn Session.keys(s: Session) -> Vec<Hint> {
     let out: Vec<Hint> = []
     for h in HELP { out.push(Hint { keys: h.keys.clone(), does: h.does.clone() }) }

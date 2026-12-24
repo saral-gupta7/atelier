@@ -1,0 +1,246 @@
+/// The tools that make other pictures, sort them, and go through them.
+namespace atelier
+
+/// Three pictures: two nearly the same, one of them blurred, and one that is something else.
+fn three() -> Session needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } fails { std.sys.IoError, image.Error } {
+    std.sys.Fs.make_dir_all("/p")?
+    let sharp = blank(120, 90)
+    let soft = blank(120, 90)
+    let other = blank(60, 100)
+    for y in 0..90u64 { for x in 0..120u64 {
+        let k = (y * 120 + x) * 4
+        let hill = (x * 2 + y) .to_u8()
+        let v: u8 = if (x / 6 + y / 6) % 2 == 0 { 40 } else { 0 }
+        sharp.pixels[k] = hill / 2 + v
+        sharp.pixels[k + 1] = hill / 3 + v
+        sharp.pixels[k + 2] = 90
+        sharp.pixels[k + 3] = 255
+        soft.pixels[k] = hill / 2 + 20
+        soft.pixels[k + 1] = hill / 3 + 20
+        soft.pixels[k + 2] = 90
+        soft.pixels[k + 3] = 255
+    } }
+    for i in 0..60u64 * 100 { other.pixels[i * 4] = 220; other.pixels[i * 4 + 1] = 30; other.pixels[i * 4 + 2] = 30; other.pixels[i * 4 + 3] = 255 }
+    std.sys.Fs.write_atomic("/p/b.png", image.png_encode(sharp)?)?
+    std.sys.Fs.write_atomic("/p/a.png", image.png_encode(soft)?)?
+    std.sys.Fs.write_atomic("/p/c.png", image.png_encode(other)?)?
+    let s = Session { tilde: "/home", store: "/state" }
+    s.resize(Room { w: 900.0, h: 600.0 })
+    s.open(["/p"])
+    s.work_now()
+    if s.sheeted() { s.type("~") }
+    s
+}
+
+fn Session.does(mut s: Session, line: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } { s.run(line); s.work_now() }
+
+test "an export is another file, as small as was asked" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        let before: Vec<u8> = std.sys.Fs.read("/p/a.png")?
+        s.type("gx")
+        s.work_now()
+        assert s.mode is .Export
+        assert s.weight.bytes > 0
+        s.row_by(0, 1)
+        s.type("~")
+        s.work_now()
+        assert std.sys.Fs.exists("/p/a.jpg")?
+        assert std.sys.Fs.read("/p/a.png")? == before
+        // The same again doesn't write over it.
+        s.type("gx~")
+        s.work_now()
+        assert std.sys.Fs.exists("/p/a-2.jpg")?
+    }
+}
+
+test "edits go from one picture to the others, and all are saved at once" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type("er")
+        s.press(key(ESC))
+        assert s.docs[0].edit.w == 90.0
+        s.type("gy ")
+        assert s.sheeted()
+        s.type("agp")
+        s.work_now()
+        assert s.docs[1].edit.w == 90.0 && s.docs[2].edit.w == 100.0
+        assert s.docs[1].unsaved() && s.docs[2].unsaved()
+        s.type("w")
+        for _ in 0..9u64 { if !s.save_next() { break } }
+        assert s.unsaved().len() == 0
+        let i = image.decode(std.sys.Fs.read("/p/b.png")?, CAPS)?
+        assert i.w == 90 && i.h == 120
+    }
+}
+
+test "many get names from one pattern, and none is lost" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type(" a")
+        assert s.picks() == 3
+        assert s.named("Trip #") == ["Trip 01.png", "Trip 02.png", "Trip 03.png"]
+        assert s.named("*-old") == ["a-old.png", "b-old.png", "c-old.png"]
+        // Names that go round in a circle.
+        s.rename_these("x*")
+        assert std.sys.Fs.exists("/p/xa.png")? && std.sys.Fs.exists("/p/xb.png")? && std.sys.Fs.exists("/p/xc.png")?
+        assert !std.sys.Fs.exists("/p/a.png")?
+        std.sys.Fs.write_atomic("/p/new 02.png", "mine")?
+        s.rename_these("new #")
+        assert std.sys.Fs.exists("/p/xa.png")?
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("/p/new 02.png")?) == "mine"
+    }
+}
+
+test "pictures sort and are found by what they are" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type(" ")
+        s.does("sort largest")
+        assert s.docs[2].name == "c.png"
+        s.does("sort name")
+        assert s.docs[0].name == "a.png" && s.docs[2].name == "c.png"
+        s.learn_all()
+        s.work_now()
+        assert s.sought("red") == [2]
+        assert s.sought("tall") == [2]
+        assert s.sought("wide") == [0, 1]
+        assert s.sought("b.png") == [1]
+        assert s.sought("red png") == [2] && s.sought("red jpg").len() == 0
+    }
+}
+
+test "what is private is told from what isn't" {
+    assert private_kind("someone@example.com") is .Some(1)
+    assert private_kind("@someone") is .None
+    assert private_kind("4111111111111111") is .Some(2)
+    assert private_kind("4111111111111112") is .Some(3)
+    assert private_kind("+15550100199") is .Some(3)
+    assert private_kind("12/03/2024") is .None
+    assert private_kind("48.00") is .None
+    assert private_kind("bowls") is .None
+}
+
+test "hiding leaves nothing of what was under it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.run("private")
+        s.finds = [Find { at: Box4 { x: 0.25, y: 0.4, w: 0.5, h: 0.2 }, what: 1 }]
+        s.hide_with = 2
+        s.type("~")
+        let i = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.docs[0].edit, s.font)
+        for y in 37..53u64 { for x in 31..89u64 { let k = (y * 120 + x) * 4; assert i.pixels[k] == 0 && i.pixels[k + 1] == 0 && i.pixels[k + 2] == 0 } }
+    }
+}
+
+test "a page gets its own shape back, whatever way it was seen" {
+    // A4, seen by a camera that is tilted two ways.
+    for (tx, ty) in [(0.5f64, 0.35f64), (0.3, 0.6), (0.6, 0.1)] {
+        let ps: Vec<P2> = []
+        for (x, y) in [(0.0f64 - 1.05, 0.0f64 - 1.485), (1.05, 0.0 - 1.485), (1.05, 1.485), (0.0 - 1.05, 1.485)] {
+            let (y1, z1) = (y * tx.cos(), y * tx.sin())
+            let (x2, z2) = (x * ty.cos() + z1 * ty.sin(), z1 * ty.cos() - x * ty.sin())
+            let z = 7.0 + z2
+            ps.push(p2(1000.0 + 2200.0 * x2 / z, 750.0 + 2200.0 * y1 / z))
+        }
+        assert (page_ratio(ps, 2000.0, 1500.0) - 0.70711).abs() < 0.001
+    }
+}
+
+test "a collage keeps all of every picture, with even gaps" {
+    let a: Vec<f64> = [1.5, 0.7, 1.0, 1.33, 2.0, 0.66, 1.5]
+    for style in 0..3u64 {
+        let shapes: Vec<f64> = []
+        for x in a { shapes.push(x) }
+        let (c, h) = cells_for(shapes, style, 1000.0, 10.0, 0.0)
+        assert c.len() == 7
+        for i in 0..7u64 {
+            assert (c[i].w / c[i].h - a[i]).abs() < 0.01
+            assert c[i].x > 0.0 - 0.01 && c[i].x + c[i].w < 1000.01 && c[i].y > 0.0 - 0.01 && c[i].y + c[i].h < h + 0.01
+            for k in 0..i { let m = c[i].meet(c[k]); assert !(m.w > 0.01 && m.h > 0.01) }
+        }
+    }
+}
+
+test "a collage and a background are pictures of their own" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type(" a")
+        s.run("collage")
+        s.work_now()
+        assert s.mode is .Collage
+        s.type("~")
+        s.work_now()
+        assert s.docs[s.here()].made && s.docs[s.here()].edit.w > 1000.0
+        s.type("w")
+        assert std.sys.Fs.exists("/p/a-collage.jpg")?
+        s.run("stage")
+        s.type("~")
+        assert s.docs[s.here()].made
+        assert s.docs.len() == 5
+    }
+}
+
+test "before and after stand beside a line" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type("\\")
+        assert s.wipe is .None
+        s.type("er")
+        s.press(key(ESC))
+        s.type("\\")
+        assert s.wipe is .Some(_)
+        s.press(key(ESC))
+        assert s.wipe is .None
+    }
+}
+
+test "a file loses its place and camera, and keeps its picture" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        // As it is, without the place: the pixels are not touched, and the quality isn't asked for.
+        s.type("gx~")
+        s.work_now()
+        assert std.sys.Fs.exists("/p/a-2.png")?
+        let (x, y) = (image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?, image.decode(std.sys.Fs.read("/p/a-2.png")?, CAPS)?)
+        assert x.pixels == y.pixels
+    }
+}
+
+test "the pointer pulls corners, the line between before and after, and the ruler" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.run("scan")
+        s.work_now()
+        let v = s.lens_here()
+        let a = v.at(s.corner(0))
+        s.point(.Down, s.focus, a.x + 1.0, a.y + 1.0)
+        let to = v.at(p2(30.0, 20.0))
+        s.point(.Drag, s.focus, to.x, to.y)
+        s.point(.Up, s.focus, to.x, to.y)
+        assert s.corner(0).gap(p2(30.0, 20.0)) < 0.5
+        s.press(key(ESC))
+        assert s.mode is .Normal && s.draft is .None
+        s.run("measure")
+        let (p, q) = (s.lens_here().at(p2(10.0, 10.0)), s.lens_here().at(p2(40.0, 50.0)))
+        s.point(.Down, s.focus, p.x, p.y)
+        s.point(.Drag, s.focus, q.x, q.y)
+        s.point(.Up, s.focus, q.x, q.y)
+        let (long, x, y, _) = s.measured()
+        assert long == 50.0 && x == 30.0 && y == 40.0
+        s.press(key(ESC))
+        s.type("r\\")
+        let m = s.lens_here().at(p2(s.page().w * 0.25, 5.0))
+        s.point(.Down, s.focus, m.x, m.y)
+        s.point(.Up, s.focus, m.x, m.y)
+        assert ((s.wipe ?? 0.0) - 0.25).abs() < 0.01
+        s.press(key(ESC))
+        s.type("U")
+        s.run("pick-colour")
+        let c = s.lens_here().at(p2(60.5, 45.5))
+        s.point(.Move, s.focus, c.x, c.y)
+        let i = image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?
+        let k: u64 = (45 * 120 + 60) * 4
+        assert s.eye == (i.pixels[k].to_u32() << 16 | i.pixels[k + 1].to_u32() << 8 | i.pixels[k + 2].to_u32())
+    }
+}

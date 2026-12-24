@@ -1,0 +1,137 @@
+/// The words of the Mac, as plain numbers: 0 is nothing, and asking nothing is harmless.
+namespace sight
+
+/// Several threads may use these at once: each call makes objects of its own, inside a pool of its own, and none is
+/// ever handed to another thread. What is drawn into is chosen per thread, and nothing here touches a window.
+pub shareable extern service Mac {
+    fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
+    fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
+    fn hold() -> u64 = "objc_autoreleasePoolPush";
+    fn free(p: u64) = "objc_autoreleasePoolPop";
+    fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
+    fn real(o: u64, m: u64) -> f64 = "objc_msgSend";
+    fn one(o: u64, m: u64, a: u64) -> u64 = "objc_msgSend";
+    fn two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
+    fn three(o: u64, m: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend";
+    fn num(o: u64, m: u64, v: f64) -> u64 = "objc_msgSend";
+    fn bytes(o: u64, m: u64, b: [u8], how: u64) -> u64 = "objc_msgSend";
+    fn at(o: u64, m: u64, x: f64, y: f64, w: f64, h: f64) = "objc_msgSend";
+    fn take(o: u64, m: u64, @ptr mut into: [u8], n: u64) = "objc_msgSend";
+    fn take_real(o: u64, m: u64, @ptr mut into: [f64], n: u64) = "objc_msgSend";
+    fn source(data: u64, how: u64) -> u64 = "CGImageSourceCreateWithData";
+    fn thumb(src: u64, i: u64, how: u64) -> u64 = "CGImageSourceCreateThumbnailAtIndex";
+    fn facts(src: u64, i: u64, how: u64) -> u64 = "CGImageSourceCopyPropertiesAtIndex";
+    fn whole(src: u64, i: u64, how: u64) -> u64 = "CGImageSourceCreateImageAtIndex";
+    fn space_of(img: u64) -> u64 = "CGImageGetColorSpace";
+    fn model(space: u64) -> i32 = "CGColorSpaceGetModel";
+    fn wide(img: u64) -> u64 = "CGImageGetWidth";
+    fn tall(img: u64) -> u64 = "CGImageGetHeight";
+    fn space(name: u64) -> u64 = "CGColorSpaceCreateWithName";
+    fn canvas(@ptr mut into: [u8], w: u64, h: u64, bits: u64, row: u64, space: u64, how: u32) -> u64 = "CGBitmapContextCreate";
+    fn lay(ctx: u64, x: f64, y: f64, w: f64, h: f64, img: u64) = "CGContextDrawImage";
+    fn shot(ctx: u64) -> u64 = "CGBitmapContextCreateImage";
+    fn writer(into: u64, kind: u64, n: u64, how: u64) -> u64 = "CGImageDestinationCreateWithData";
+    fn page(to: u64, img: u64, how: u64) = "CGImageDestinationAddImage";
+    fn done(to: u64) -> u8 = "CGImageDestinationFinalize";
+    fn drop(o: u64) = "CFRelease";
+    fn lock(b: u64, how: u64) -> i32 = "CVPixelBufferLockBaseAddress";
+    fn unlock(b: u64, how: u64) -> i32 = "CVPixelBufferUnlockBaseAddress";
+    fn base(b: u64) -> u64 = "CVPixelBufferGetBaseAddress";
+    fn row(b: u64) -> u64 = "CVPixelBufferGetBytesPerRow";
+    fn buf_wide(b: u64) -> u64 = "CVPixelBufferGetWidth";
+    fn buf_tall(b: u64) -> u64 = "CVPixelBufferGetHeight";
+}
+
+/// A string of theirs, from one of ours.
+fn theirs(t: str) -> u64 needs { Mac } { Mac.ask(Mac.bytes(Mac.ask(Mac.kind(c"NSString"), Mac.name(c"alloc")), Mac.name(c"initWithBytes:length:encoding:"), t, 4), Mac.name(c"autorelease")) }
+
+/// And one of ours, from anything of theirs that can say what it is.
+fn ours(o: u64) -> str needs { Mac } {
+    if o == 0 { return "" }
+    std.text.from_utf8_lossy(bytes_of(Mac.one(Mac.ask(o, Mac.name(c"description")), Mac.name(c"dataUsingEncoding:"), 4)))
+}
+
+fn bytes_of(data: u64) -> Vec<u8> needs { Mac } {
+    let n = Mac.ask(data, Mac.name(c"length"))
+    let out: Vec<u8> = Vec.filled(n, 0)
+    if n > 0 { Mac.take(data, Mac.name(c"getBytes:length:"), mut out, n) }
+    out
+}
+
+fn data_of(b: [u8]) -> u64 needs { Mac } { Mac.ask(Mac.bytes(Mac.ask(Mac.kind(c"NSData"), Mac.name(c"alloc")), Mac.name(c"initWithBytes:length:"), b, 0), Mac.name(c"autorelease")) }
+
+fn yes(on: bool) -> u64 needs { Mac } { Mac.one(Mac.kind(c"NSNumber"), Mac.name(c"numberWithBool:"), if on { 1 } else { 0 }) }
+
+fn number(v: f64) -> u64 needs { Mac } { Mac.num(Mac.kind(c"NSNumber"), Mac.name(c"numberWithDouble:"), v) }
+
+fn table() -> u64 needs { Mac } { Mac.ask(Mac.kind(c"NSMutableDictionary"), Mac.name(c"dictionary")) }
+
+fn put(d: u64, name: str, v: u64) needs { Mac } { if v != 0 { let _ = Mac.two(d, Mac.name(c"setObject:forKey:"), v, theirs(name)) } }
+
+fn get(d: u64, name: str) -> u64 needs { Mac } { if d == 0 { 0 } else { Mac.one(d, Mac.name(c"objectForKey:"), theirs(name)) } }
+
+fn real_of(d: u64, name: str) -> f64 needs { Mac } {
+    let v = get(d, name)
+    if v == 0 { 0.0 } else { Mac.real(v, Mac.name(c"doubleValue")) }
+}
+
+fn count(list: u64) -> u64 needs { Mac } { if list == 0 { 0 } else { Mac.ask(list, Mac.name(c"count")) } }
+
+fn item(list: u64, i: u64) -> u64 needs { Mac } { Mac.one(list, Mac.name(c"objectAtIndex:"), i) }
+
+/// The numbers in something of theirs that holds several: a point, a size, a rectangle.
+fn reals(o: u64, name: str, n: u64) -> Vec<f64> needs { Mac } {
+    let out: Vec<f64> = Vec.filled(n, 0.0)
+    let v = Mac.one(o, Mac.name(c"valueForKey:"), theirs(name))
+    if v != 0 { Mac.take_real(v, Mac.name(c"getValue:size:"), mut out, n * 8) }
+    out
+}
+
+fn srgb() -> u64 needs { Mac } { Mac.space(theirs("kCGColorSpaceSRGB")) }
+
+/// One of their pictures as one of ours, `w` by `h`.
+fn pixels(img: u64, w: u64, h: u64) -> image.Image needs { Mac } {
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let sp = srgb()
+    let ctx = Mac.canvas(mut out, w, h, 8, w * 4, sp, 1)
+    if ctx != 0 {
+        Mac.lay(ctx, 0.0, 0.0, w.to_f64(), h.to_f64(), img)
+        Mac.drop(ctx)
+    }
+    if sp != 0 { Mac.drop(sp) }
+    loosen(mut out)
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }
+}
+
+/// Theirs come with the colours already dimmed by how clear they are; ours don't.
+fn loosen(mut p: [u8]) {
+    let at: u64 = 0
+    while at + 3 < p.len() {
+        let a = p[at + 3].to_u32()
+        if a != 255 && a != 0 { for i in 0..3u64 { p[at + i] = std.num.min((p[at + i].to_u32() * 255 + a / 2) / a, 255).to_u8() } }
+        at += 4
+    }
+}
+
+/// One of our pictures as one of theirs, with the colours meant as `space` has them; 0 is the usual. Whoever asks drops it.
+fn picture(i: image.Image, space: u64) -> u64 needs { Mac } {
+    let p = i.pixels.clone()
+    let clear = false
+    let at: u64 = 0
+    while at + 3 < p.len() {
+        let a = p[at + 3].to_u32()
+        if a != 255 {
+            clear = true
+            for k in 0..3u64 { p[at + k] = ((p[at + k].to_u32() * a + 127) / 255).to_u8() }
+        }
+        at += 4
+    }
+    let usual = srgb()
+    let sp = if space != 0 { space } else { usual }
+    let ctx = Mac.canvas(mut p, i.w.to_u64(), i.h.to_u64(), 8, i.w.to_u64() * 4, sp, if clear { 1 } else { 5 })
+    let out = if ctx != 0 { Mac.shot(ctx) } else { 0 }
+    if ctx != 0 { Mac.drop(ctx) }
+    if usual != 0 { Mac.drop(usual) }
+    // Memory goes back after its last use, and theirs is only a copy from `shot` on: this keeps `p` until then.
+    if p.len() == 0 { 0 } else { out }
+}

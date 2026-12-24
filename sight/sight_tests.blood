@@ -1,0 +1,54 @@
+namespace sight
+
+fn board(w: u64, h: u64) -> image.Image {
+    let p: Vec<u8> = []
+    for y in 0..h { for x in 0..w { p.push(if x < w / 2 { 220 } else { 30 }); p.push(if y < h / 2 { 200 } else { 40 }); p.push(90); p.push(255) } }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: p }
+}
+
+test "what the Mac writes it reads again" {
+    provide { Mac, Sight.Live } {
+        for k in ["heic", "tiff", "jpg", "png", "avif"] {
+            let b = Sight.write([board(120, 80)], k, 0.9, [], false, false)
+            if b is .Some(q) {
+                let l = Sight.open(q, k, 0)
+                assert l is .Some(_)
+                if l is .Some(o) {
+                    assert o.w == 120 && o.h == 80
+                    assert o.img.pixels[0] > 200 && o.img.pixels[(119) * 4] < 60
+                }
+                if Sight.open(q, k, 60) is .Some(o) { assert o.img.w == 60 && o.w == 120 }
+            } else { assert k == "avif" }
+        }
+    }
+}
+
+test "a drawing" {
+    provide { Mac, Sight.Live } {
+        let t = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='#ff0000'/></svg>"
+        let l = Sight.open(t, "svg", 100)
+        assert l is .Some(_)
+        if l is .Some(o) {
+            assert o.w == 2048 && o.h == 1024 && o.img.w == 100
+            assert o.img.pixels[3] == 255 && o.img.pixels[0] > 240 && o.img.pixels[99 * 4 + 3] == 0
+        }
+    }
+}
+
+test "nothing where there is nothing" {
+    provide { Mac, Sight.Live } {
+        assert Sight.open([1, 2, 3], "heic", 0) is .None
+        assert Sight.faces(board(200, 200)).len() == 0
+        let pdf = Sight.write([board(50, 60), board(60, 50)], "pdf", 0.8, [], false, false)
+        assert pdf is .Some(_)
+    }
+}
+
+test "what the camera wrote goes along, or doesn't" {
+    provide { Mac, Sight.Live } {
+        let a = Sight.write([board(60, 40)], "tiff", 0.9, [], false, false) ?? []
+        let b = Sight.write([board(60, 40)], "heic", 0.9, a, true, true) ?? []
+        assert b.len() > 0
+        assert Sight.about(b, "heic").w == 60
+    }
+}

@@ -87,27 +87,57 @@ section:not(.shot) { padding: 0 var(--edge); margin-top: clamp(130px, 19vh, 220p
 .js .rise { opacity: 0; translate: 0 26px; transition: opacity .6s, translate .9s var(--out) }
 .js .rise.in, .still .rise { opacity: 1; translate: 0 }
 
-/* Films */
-.films h2 { max-width: 17em }
-.show { display: grid; grid-template-columns: minmax(200px, 3fr) 9fr; gap: 4vw; margin-top: clamp(28px, 5vh, 60px); align-items: center }
-.tabs { display: grid; justify-items: start }
-.tabs button { display: flex; align-items: center; gap: 12px; font-size: clamp(21px, 1.95vw, 29px); font-weight: 500; letter-spacing: -.04em; line-height: 1.3; color: #a9acaf; transition: color .2s, translate .45s var(--out) }
-.tabs kbd { font-size: 13px; opacity: 0; translate: -8px; transition: opacity .2s, translate .45s var(--out) }
-.tabs [aria-selected=true] { color: var(--ink); translate: 0 }
-.tabs [aria-selected=true] kbd { opacity: 1; translate: 0 }
-.say { margin-top: 24px; min-height: 4.6em; max-width: 17em }
-.say.new { animation: come .45s var(--out) }
-.side { min-width: 0; width: 100%; max-width: 112vh; justify-self: end }
-.frames { position: relative; aspect-ratio: 1400 / 910; }
-.frame { position: absolute; inset: 0; border-radius: var(--r); overflow: hidden; background: #0c0e14; box-shadow: 0 30px 60px -28px rgb(17 18 19 / .5) }
-.frame video { width: 100%; height: 100% }
-.under { display: flex; align-items: center; gap: 10px; margin-top: 22px }
-.pause { width: 44px; height: 44px; border-radius: 99px; background: var(--panel); display: grid; place-items: center; transition: scale .16s var(--out), background .16s }
-.pause:active { scale: .94 }
-.pause::before { content: ""; width: 11px; height: 13px; border: solid var(--ink); border-width: 0 4px }
-.pause.off::before { width: 0; height: 0; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent var(--ink); margin-left: 3px }
-.now { height: 36px; min-width: 36px; font-size: 15px; opacity: 0; transition: opacity .3s }
-.now.hit { opacity: 1; animation: hit .3s var(--out) }
+/* The film */
+section.big { margin-top: clamp(60px, 9vh, 110px) }
+.screen { position: relative; aspect-ratio: 16 / 9; max-width: calc((100svh - 60px) * 16 / 9); margin-inline: auto; border-radius: 28px; overflow: hidden; background: #fbfaf7; box-shadow: 0 0 0 1px rgb(17 18 19 / .08), 0 50px 90px -50px rgb(17 18 19 / .5); scale: var(--s, 1) }
+.screen video { width: 100%; height: 100%; cursor: pointer }
+.screen:fullscreen { max-width: none; border-radius: 0; background: #000 } .screen:fullscreen video { object-fit: contain }
+.screen button { display: grid; place-items: center }
+.screen svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.screen .loud { position: absolute; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 9px; height: 54px; padding: 0 26px 0 18px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; box-shadow: 0 14px 34px -10px rgb(17 18 19 / .55); transition: scale .18s var(--out), opacity .25s, translate .4s var(--out) }
+.loud svg { fill: currentColor; stroke: none } .loud:active { scale: .95 }
+.heard .loud { opacity: 0; translate: 0 20px; pointer-events: none }
+.bar { position: absolute; left: 50%; bottom: 20px; translate: -50% 16px; width: min(560px, calc(100% - 40px)); display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 99px; background: rgb(17 18 19 / .92); color: #fff; opacity: 0; pointer-events: none; transition: opacity .2s, translate .4s var(--out) }
+.heard:is(:hover, :focus-within, .rest) .bar { opacity: 1; translate: -50%; pointer-events: auto }
+.bar button { flex: none; width: 40px; height: 40px; border-radius: 99px; transition: background .15s, scale .15s var(--out) } .bar button:active { scale: .9 }
+.go::before { content: ""; width: 10px; height: 13px; border: solid #fff; border-width: 0 3.500px }
+.rest .go::before { width: 0; height: 0; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent #fff; margin-left: 3px }
+.mute.off .wv { opacity: .25 }
+.bar input { flex: 1; min-width: 0; appearance: none; height: 40px; margin: 0 6px; background: none; cursor: pointer }
+.bar input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--sun) var(--at, 0%), rgb(255 255 255 / .28) 0) }
+.bar input::-moz-range-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--sun) var(--at, 0%), rgb(255 255 255 / .28) 0) }
+.bar input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff }
+.bar input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff }
+
+/* What it does */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-top: clamp(28px, 5vh, 56px) }
+.panel { --pad: clamp(22px, 2.5vw, 42px); position: relative; grid-column: span 12; display: flex; flex-direction: column; gap: 30px; border-radius: 28px; background: var(--g); padding: var(--pad); overflow: hidden; color: rgb(17 18 19 / .72) }
+.panel h3, .cards h3 { margin: 0 }
+.panel h3 { font-size: clamp(25px, 2.3vw, 36px); font-weight: 500; line-height: 1.05; letter-spacing: -.042em; color: var(--ink); text-wrap: balance }
+.panel h3 span { color: rgb(17 18 19 / .5) }
+.about p { margin-top: 12px; max-width: 30em; text-wrap: pretty } .about .with { display: flex; gap: 7px; margin-top: 18px } .about .with:empty { display: none }
+.with kbd, .hitcap, .does-what kbd { background: #fff; box-shadow: 0 3px 0 rgb(17 18 19 / .15); transition: translate .12s var(--out), box-shadow .12s var(--out) }
+.with kbd { height: 32px; min-width: 32px; font-size: 14px; border-radius: 9px }
+.reel { position: relative; margin: auto calc(var(--pad) * -1) calc(var(--pad) * -1) 0; transition: transform .7s var(--out) }
+.reel video { width: 100%; height: auto; aspect-ratio: 1.6; border-radius: 14px 0 0; background: #0d0f11; box-shadow: 0 24px 60px -24px rgb(17 18 19 / .6) }
+.hitcap { position: absolute; left: 50%; bottom: 9%; height: 46px; min-width: 46px; padding: 0 14px; border-radius: 12px; font-size: 18px; box-shadow: 0 4px 0 #cfcdc8, 0 14px 30px -6px rgb(0 0 0 / .5); transform: translate(-50%, 16px); opacity: 0; transition: opacity .2s, transform .3s var(--out) }
+.hitcap.on { opacity: 1; transform: translate(-50%, 0) } .hitcap.hit { animation: press .26s var(--out) }
+@keyframes press { 30% { translate: 0 4px; box-shadow: 0 0 0 #cfcdc8, 0 4px 10px -4px rgb(0 0 0 / .5) } }
+@media (hover: hover) { .panel:hover .reel { transform: translate(-6px, -6px) } .panel:hover .with kbd { translate: 0 3px; box-shadow: 0 0 0 rgb(17 18 19 / .15) } }
+.cut { transition: background-color .25s; min-height: 480px } .cut h3 span { color: rgb(17 18 19 / .62) } .cut p { color: var(--ink) }
+.fox { flex: 1; min-height: 0; position: relative; margin-bottom: calc(var(--pad) * -1) }
+.fox img { position: absolute; left: 50%; bottom: -5%; height: 94%; width: auto; max-width: none; translate: -50%; transform-origin: 50% 96%; transform: scaleX(var(--f, 1)) rotate(-4deg) }
+.fox.hop img { animation: hop .5s cubic-bezier(.3, 0, .3, 1) }
+@keyframes hop { 0% { transform: scaleX(var(--f)) rotate(-4deg) scale(1.05, .93) } 45% { transform: translateY(-8%) scaleX(var(--f)) rotate(5deg) scale(.98, 1.03) } 88% { transform: scaleX(var(--f)) rotate(-5deg) scale(1.03, .96) } 100% { transform: scaleX(var(--f)) rotate(-4deg) } }
+.kinds { display: flex; flex-wrap: wrap; gap: 0 .32em; margin: 6px 0 18px; font-size: clamp(38px, 4.3vw, 68px); line-height: 1.02; letter-spacing: -.055em }
+.kinds b { font-weight: 500; color: rgb(17 18 19 / .2); transition: color .12s } .kinds .lit { color: var(--ink) }
+@media (min-width: 901px) {
+  .panel.four { grid-column: span 4 } .panel.five { grid-column: span 5 } .panel.seven { grid-column: span 7 }
+  .panel.wide { display: grid; grid-template-columns: 4fr 8fr; align-items: center; gap: 3.500vw }
+  .wide .reel { margin: 0 calc(var(--pad) * -1) calc(var(--pad) * -1) 0 }
+  .panel.flip { grid-template-columns: 8fr 4fr } .flip .about { order: 1; margin-right: var(--pad) } .flip .reel { margin: 0 0 calc(var(--pad) * -1) calc(var(--pad) * -1) } .flip .reel video { border-radius: 0 14px 0 0 }
+  .out { grid-template-columns: 5fr 7fr !important }
+}
 
 /* One long sentence that fills in */
 .says { max-width: 1240px; margin-inline: auto }
@@ -131,32 +161,43 @@ section:not(.shot) { padding: 0 var(--edge); margin-top: clamp(130px, 19vh, 220p
 .caps kbd { height: 28px; min-width: 28px; border-radius: 99px; font-size: 14px }
 .caps button:active, .caps .hit { scale: .94; background: var(--ink); color: #fff }
 
-/* Themes: the room takes the colours of the one that is open. */
-section.themes { --ground: #0d0f11; background: var(--ground); padding-block: clamp(72px, 10vh, 120px); transition: background-color .7s var(--out) }
-.themes h2 { max-width: 24em }
-.themes h2, .which b { color: var(--ink); transition: color .5s }
-.themes h2 span, .which span { color: var(--soft); transition: color .5s }
-.fan { position: relative; height: var(--h, 600px); margin-top: 44px; overflow: clip; border-radius: 20px; touch-action: pan-y }
-.fan button { position: absolute; left: 0; top: 0; height: 100%; width: var(--w); overflow: hidden; transition: transform .7s var(--out); outline-offset: -5px }
-.fan img { height: 100%; width: 100%; object-fit: cover; transition: transform .7s var(--out) }
-.which { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 24px; font-size: clamp(22px, 2vw, 30px); letter-spacing: -.035em }
-.which b { font-weight: 500 } .which span { font-size: 16px; letter-spacing: -.011em }
-.which.new > * { animation: come .45s var(--out) both } .which.new span { animation-delay: .05s }
+/* Themes: one row */
+.moods { display: grid; justify-items: center; gap: 30px; text-align: center }
+.moods h2 span { display: inline-block } .which.new { animation: come .35s var(--out) }
+.row { display: flex; justify-content: center; padding: 6px 0 10px }
+.row button { width: clamp(76px, 9.500vw, 148px); aspect-ratio: 1.25; border-radius: 16px; overflow: hidden; margin-left: -2.2vw; box-shadow: 0 0 0 3px #fff, 0 10px 24px -10px rgb(17 18 19 / .5); rotate: var(--a); translate: 0 var(--y); transition: translate .45s var(--out), rotate .45s var(--out), margin .45s var(--out) }
+.row button:first-child { margin-left: 0 } .row img { width: 100%; height: 100%; object-fit: cover }
+.row [aria-pressed=true] { translate: 0 -16px; rotate: 0deg; z-index: 2; margin-inline: 0 2.4vw }
 
-/* Keys, questions */
-.keys h2 { max-width: 17em } .keys h2 kbd { font-size: .62em; vertical-align: .12em }
-.cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px 3.4vw; margin-top: 64px }
-h3 { font-size: 16px; font-weight: 500; color: var(--ink); margin-bottom: 18px }
-dl > div { display: flex; flex-direction: column; gap: 8px; padding: 13px 0 }
-dt { display: flex; flex-wrap: wrap; gap: 5px }
-dd { font-size: 15px }
-.ask { display: grid; grid-template-columns: 3fr 9fr; gap: 4vw }
-.ask details { border-top: 1px solid var(--line) } .ask details:last-child { border-bottom: 1px solid var(--line) }
-.ask summary { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 0; font-size: 18px; font-weight: 500; letter-spacing: -.02em; color: var(--ink); cursor: pointer; list-style: none }
-summary::-webkit-details-marker { display: none }
-.ask summary::after { content: ""; flex: none; width: 15px; height: 15px; background: linear-gradient(currentColor 0 0) center / 100% 1.6px no-repeat, linear-gradient(currentColor 0 0) center / 1.6px 100% no-repeat; transition: rotate .3s var(--out) }
-.ask [open] summary::after { rotate: 45deg }
-.ask details p { padding: 0 48px 26px 0; max-width: 40em } .ask [open] p { animation: come .35s var(--out) }
+/* The keyboard */
+.deskpad { display: grid; grid-template-columns: 5fr 7fr; gap: 3vw; align-items: stretch; border-radius: 28px; background: var(--panel); padding: clamp(18px, 2.4vw, 38px) }
+.told { display: flex; flex-direction: column; min-width: 0 }
+.keys h2, .ask h2 { font-size: clamp(24px, 2.2vw, 34px) }
+.does-what { display: flex; align-items: center; gap: 16px; margin: auto 0; min-height: 96px; font-size: clamp(20px, 1.900vw, 28px); font-weight: 500; line-height: 1.12; letter-spacing: -.035em; color: var(--ink) }
+.does-what kbd { flex: none; height: 62px; min-width: 62px; padding: 0 16px; font-size: 24px; border-radius: 15px; box-shadow: 0 5px 0 #d9d8d4 }
+.does-what.new kbd { animation: sink .26s var(--out) } .does-what.new span { animation: come .3s var(--out) }
+@keyframes sink { 30% { translate: 0 5px; box-shadow: 0 0 0 #d9d8d4 } }
+.seg { position: relative; display: flex; align-self: start; max-width: 100%; padding: 4px; border-radius: 13px; background: #e6e5e1; font-size: 14px; font-weight: 500; color: #55595d }
+.seg button { position: relative; height: 36px; padding: 0 12px; border-radius: 9px; white-space: nowrap; transition: color .2s } .seg [aria-checked=true] { color: var(--ink) }
+.seg i { position: absolute; left: 0; top: 4px; height: 36px; width: var(--w, 0); translate: var(--x, 4px); border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgb(17 18 19 / .14); transition: translate .35s var(--out), width .35s var(--out) }
+.board { display: grid; gap: 8px } .board div { display: flex; justify-content: center; gap: 8px }
+.board button { flex: 0 1 62px; min-width: 0; height: clamp(44px, 4.200vw, 60px); border-radius: 12px; background: #ebeae7; color: #a5a8ab; font: 500 17px/1 "Geist Mono", monospace; letter-spacing: 0; cursor: default; transition: translate .1s var(--out), box-shadow .1s var(--out), background .25s, color .25s }
+.board .long { flex: 0 1 340px } .board b { font-weight: 500 }
+.board .live { background: #fff; color: var(--ink); box-shadow: 0 5px 0 #d9d8d4; cursor: pointer }
+.board .live:is(.on, :active) { translate: 0 4px; box-shadow: 0 1px 0 #c33a16; background: var(--sun); color: #fff; transition-duration: .04s }
+@media (hover: hover) { .board .live:hover:not(.on) { translate: 0 2px; box-shadow: 0 3px 0 #d9d8d4 } }
+
+/* Questions */
+section.ask { margin-top: 90px } .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 24px } .cards > div { display: grid; gap: 8px; align-content: start }
+.card { border-radius: 16px; background: var(--panel); color: var(--text); transition: background .3s, color .3s }
+.card h3 button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 60px; padding: 12px 14px 12px 20px; text-align: left; font-size: 17px; font-weight: 500; letter-spacing: -.02em; color: var(--ink); border-radius: 16px; transition: color .3s }
+.card i { flex: none; position: relative; width: 32px; height: 32px; border-radius: 10px; background: #fff; transition: background .3s, rotate .45s var(--out), scale .15s }
+.card i::before, .card i::after { content: ""; position: absolute; inset: 15.200px 10px; background: var(--ink); border-radius: 2px } .card i::after { rotate: 90deg }
+.card button:active i { scale: .88 }
+.ans { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .4s var(--out) } .ans > div { overflow: hidden } .ans p { padding: 0 60px 20px 20px; opacity: 0; translate: 0 -6px; transition: opacity .25s, translate .4s var(--out) }
+.card.open { background: var(--ink); color: #c3c6c9 } .open h3 button { color: #fff } .open i { background: var(--sun); rotate: 135deg } .open i::before, .open i::after { background: #fff }
+.open .ans { grid-template-rows: 1fr } .open .ans p { opacity: 1; translate: 0 } .open a { color: #fff } .open kbd { background: #34373a; color: #fff }
+@media (hover: hover) { .card:not(.open):hover { background: #ecebe8 } .card:not(.open):hover i { rotate: 90deg } }
 
 /* The end: the pictures close into the icon. */
 footer { position: relative; margin-top: clamp(130px, 19vh, 220px); height: 100vh; height: 100svh; min-height: 640px }
@@ -174,12 +215,10 @@ footer .hold { min-height: 640px }
 .low details { position: relative } .low summary { cursor: pointer; list-style: none; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; text-decoration-color: #b9bcbf }
 .low details p { position: absolute; right: 0; bottom: 30px; width: 300px; padding: 16px 18px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(17 18 19 / .07), 0 14px 40px -12px rgb(17 18 19 / .3); animation: come .25s var(--out) }
 
+@media (max-width: 1240px) { .seg button { padding: 0 9px } .seg { font-size: 13px; overflow-x: auto; scrollbar-width: none } }
 @media (max-width: 900px) {
-  .show, .ask { grid-template-columns: minmax(0, 1fr); gap: 28px }
-  .tabs { display: flex; gap: 22px; overflow-x: auto; margin-inline: calc(var(--edge) * -1); padding: 6px var(--edge); scrollbar-width: none }
-  .tabs button { flex: none; gap: 8px } .tabs button[aria-selected=false] kbd { display: none }
-  .say { margin-top: 12px; min-height: 3.1em; max-width: none }
-  .cols { grid-template-columns: 1fr 1fr }
+  .deskpad { grid-template-columns: minmax(0, 1fr); gap: 22px } .does-what { margin: 14px 0; min-height: 70px }
+  .cards { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 640px) {
   nav a:not(.name, .pill) { display: none } nav { top: 12px }
@@ -191,7 +230,12 @@ footer .hold { min-height: 640px }
   .head { display: block } .read { display: flex; gap: 12px; justify-content: start }
   .desk { margin-inline: -8px; border-radius: 24px; min-height: 0; height: 640px; gap: 18px }
   .caps button { padding-right: 13px; font-size: 14px; gap: 7px }
-  .cols { gap: 34px 20px; margin-top: 44px }
+  .screen, .panel, .deskpad { border-radius: 20px } .grid { gap: 10px } section.big { padding-inline: 12px }
+  .screen .loud { right: 10px; bottom: 10px; height: 40px; padding: 0 15px 0 9px; font-size: 14px } .bar { bottom: 10px }
+  .hitcap { height: 36px; min-width: 36px; font-size: 15px }
+  .row button:nth-child(n+7) { display: none } .row button { width: 19vw; margin-left: -4.5vw } .row [aria-pressed=true] { margin-inline: -4.5vw 0 }
+  .seg { align-self: stretch; overflow-x: auto; scrollbar-width: none } .board, .board div { gap: 5px } .board button { height: 44px; border-radius: 9px; font-size: 15px }
+  .ans p { padding-right: 20px }
   .end { top: 45%; gap: 20px }
   .low { flex-wrap: wrap; gap: 6px 18px; bottom: 16px } .low > p:first-child { width: 100% } .links { margin: 0 } .low details p { right: auto; left: -150px }
 }

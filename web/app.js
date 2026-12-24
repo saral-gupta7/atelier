@@ -1,6 +1,6 @@
 "use strict"
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)]
-const { t: THEMES, c: CUES, crop: CROP } = window.ATELIER
+const { t: THEMES, c: CUES, k: MODES, crop: CROP } = window.ATELIER
 const still = matchMedia("(prefers-reduced-motion:reduce)").matches
 const root = document.documentElement
 if (still) root.classList.add("still")
@@ -72,7 +72,7 @@ function lay() {
   names.style.cssText = `left:${(W - v) / 2}px;top:${cy + seat.vh / 2 + 14}px;width:${v}px`
 }
 
-const CAPS = [[.72, "Space", "See the whole folder at once"], [1.55, "+", "Go right up to one"], [2.35], [3.2, "c", "Crop by the corners"], [4.38, "t", "Try on a filter"], [5.55, "⌘D", "Put pictures side by side"]]
+const CAPS = [[.72, "Space", "See the whole folder at once"], [1.55, "+", "Go right up to one"], [2.35], [3.2, "v", "Select a part, and crop to it"], [4.38, "t", "Try on a filter"], [5.55, "⌘D", "Put pictures side by side"]]
 let capped = -1
 const show = (el, on) => { const v = on ? "visible" : "hidden"; if (el.seen !== v) el.style.visibility = el.seen = v }
 
@@ -139,38 +139,39 @@ function draw(now) {
   if (q > .5 && looks[0].dataset.src) $$("[data-src]", hold).forEach(i => { i.src = i.dataset.src; delete i.dataset.src })
 }
 
-/* The films. */
-const frames = $(".frames"), pause = $(".pause"), nowKey = $(".now")
-const film = {
-  on: false, held: still, name: "looks", cue: -1, tabs: $$("[role=tab]"),
-  v: $("video", frames),
-  play() { const v = this.v, src = `/film/${this.name}.mp4`; if (v.getAttribute("src") !== src) v.src = src; this.cue = -1; if (this.on && !this.held) v.play().catch(() => {}) },
-  show(on) { this.on = on; on ? this.play() : this.v.pause() },
-  pick(n) {
-    this.name = n
-    this.tabs.forEach(b => {
-      const me = b.dataset.film === n; b.ariaSelected = me; b.tabIndex = me ? 0 : -1
-      if (me) { const s = $(".say"), row = b.parentNode; s.textContent = b.dataset.say; s.classList.remove("new"); void s.offsetWidth; s.classList.add("new"); frames.setAttribute("aria-labelledby", b.id); if (row.scrollWidth > row.clientWidth) row.scrollTo({ left: b.offsetLeft - row.clientWidth / 2 + b.offsetWidth / 2, behavior: still ? "auto" : "smooth" }) }
-    })
-    const v = this.v; v.pause(); v.removeAttribute("src"); v.load(); v.poster = `/film/${n}.webp`
-    this.play()
-  },
-  tick() {
-    const v = this.v, off = v.paused; if (pause.off !== off) { pause.off = off; pause.classList.toggle("off", off); pause.ariaLabel = off ? "Play the film" : "Pause the film" }
-    if (off || !v.duration) return
-    const t = v.currentTime, c = CUES[this.name]; let i = -1; while (i + 1 < c.length && c[i + 1][0] <= t) i++
-    if (i === this.cue) return
-    this.cue = i
-    if (i >= 0 && t - c[i][0] < .4 && c[i][1] !== "drag" && c[i][1] !== "click") { nowKey.textContent = c[i][1]; nowKey.classList.remove("hit"); void nowKey.offsetWidth; nowKey.classList.add("hit"); clearTimeout(this.off); this.off = setTimeout(() => nowKey.classList.remove("hit"), 650) }
+/* The film: it plays by itself without a sound, and from the start with it. */
+const screen_ = $(".screen"), movie = $("video", screen_), seek = $(".bar input"), mute = $(".mute"), go = $(".go")
+let movieHeld = still
+const loadMovie = () => { if (!movie.src) movie.src = "/film/atelier.mp4" }
+const toggle = () => { loadMovie(); movieHeld = !movie.paused; movieHeld ? movie.pause() : movie.play().catch(() => {}) }
+$(".loud").addEventListener("click", () => { loadMovie(); movieHeld = false; movie.muted = false; movie.currentTime = 0; screen_.classList.add("heard"); movie.play().catch(() => {}); go.focus({ preventScroll: true }) })
+movie.addEventListener("click", () => screen_.classList.contains("heard") ? toggle() : $(".loud").click())
+go.addEventListener("click", toggle)
+mute.addEventListener("click", () => movie.muted = !movie.muted)
+$(".full").addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : screen_.requestFullscreen ? screen_.requestFullscreen() : movie.webkitEnterFullscreen?.())
+seek.addEventListener("input", () => { movie.currentTime = +seek.value })
+for (const n of ["play", "pause", "volumechange"]) movie.addEventListener(n, () => { screen_.classList.toggle("rest", movie.paused); go.ariaLabel = movie.paused ? "Play" : "Pause"; mute.classList.toggle("off", movie.muted); mute.ariaLabel = movie.muted ? "Sound on" : "Sound off" })
+movie.addEventListener("timeupdate", () => { seek.value = movie.currentTime; seek.style.setProperty("--at", movie.currentTime / (movie.duration || 80) * 100 + "%") })
+movie.addEventListener("ended", () => { movie.muted = true; screen_.classList.remove("heard"); movieHeld = true })
+new IntersectionObserver(([e]) => { if (e.isIntersecting && !movieHeld) { loadMovie(); movie.play().catch(() => {}) } else if (!e.isIntersecting) movie.pause() }, { threshold: .3 }).observe(screen_)
+
+/* What it does: each film plays while it can be seen, and the key that is pressed in it is pressed on it. */
+const reels = $$(".reel").map(el => ({ el, v: $("video", el), cap: $(".hitcap", el), cues: CUES[el.dataset.reel], cue: -1, last: 0 }))
+const seen = new IntersectionObserver(l => l.forEach(e => { const r = reels.find(r => r.el === e.target); r.on = e.isIntersecting; if (r.on) { if (!r.v.src) r.v.src = `/film/${r.el.dataset.reel}.mp4`; if (!still) r.v.play().catch(() => {}) } else r.v.pause() }), { threshold: .25 })
+reels.forEach(r => { seen.observe(r.el); if (still) r.v.controls = true })
+const kinds = $$(".kinds b")
+function caps_() {
+  for (const r of reels) {
+    if (!r.on || r.v.paused) continue
+    const t = r.v.currentTime, c = r.cues; let i = -1; while (i + 1 < c.length && c[i + 1][0] <= t) i++
+    if (i !== r.cue) { r.cue = i; if (i >= 0) { r.cap.textContent = c[i][1]; r.cap.classList.add("on"); r.cap.classList.remove("hit"); void r.cap.offsetWidth; r.cap.classList.add("hit") } }
+    if (i < 0 || t - c[i][0] > .9) r.cap.classList.remove("on")
+    if (r.el.dataset.reel === "export") { const n = Math.max(0, c.filter(x => x[1] === "l" && x[0] <= t && x[0] < 2.6).length - 1); if (r.kind !== n) { r.kind = n; kinds.forEach((b, k) => b.classList.toggle("lit", k === n)) } }
   }
 }
-film.v.addEventListener("ended", () => { const k = film.tabs.findIndex(b => b.dataset.film === film.name); film.pick(film.tabs[(k + 1) % film.tabs.length].dataset.film) })
-film.tabs.forEach((b, i) => {
-  b.addEventListener("click", () => film.pick(b.dataset.film))
-  b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = film.tabs[(i + d + film.tabs.length) % film.tabs.length]; n.focus({ preventScroll: true }); film.pick(n.dataset.film) })
-})
-pause.addEventListener("click", () => { const v = film.v; film.held = !v.paused; if (film.held) v.pause(); else { film.on = true; film.play() } })
-new IntersectionObserver(([e]) => film.show(e.isIntersecting), { threshold: .35 }).observe(frames)
+const fox = $(".fox"), GROUND = ["#ff2d78", "#ffd400", "#00d5a0", "#ff8a1f", "#9a8cff"]
+let hops = 0
+fox.addEventListener("click", () => { hops++; fox.closest(".cut").style.setProperty("--g", GROUND[hops % GROUND.length]); fox.style.setProperty("--f", hops % 2 ? -1 : 1); fox.classList.remove("hop"); void fox.offsetWidth; fox.classList.add("hop") })
 
 /* The long sentence fills in as it passes. */
 const says = $(".says"), words = $$(".w", says)
@@ -184,7 +185,7 @@ function tell() {
 
 /* A small Atelier to try. */
 const desk = $(".desk"), shown = $(".mat img"), caps = $(".caps"), what = $(".what")
-const TRY = [["8", "dancing-fox"], ["red-fuji", "red-fuji"], ["10", "lake-misaka"], ["6", "night-snow"], ["4", "hakone"], ["3", "full-moon"]]
+const TRY = [["13", "powerful"], ["balloons", "heart-balloons"], ["17", "first-flight"], ["20", "moon-dragon"], ["4", "hidden-waterfall"], ["9", "enchanted-pages"]]
 const LOOKS = [["none", "none"], ["greyscale", "grayscale(1)"], ["sepia", "sepia(.85)"], ["invert", "invert(1)"], ["noir", "grayscale(1) contrast(1.7)"], ["vivid", "saturate(1.9) contrast(1.08)"], ["fade", "contrast(.72) brightness(1.15) saturate(.7)"]]
 const KEYS = [["h", "previous"], ["l", "next"], ["t", "filter"], ["r", "turn"], ["f", "flip"], ["+", "closer"], ["-", "further"], ["u", "undo"], ["U", "take it off"]]
 let one = { i: 1, look: 0, turn: 0, flip: 1, zoom: 1 }, past = []
@@ -194,7 +195,7 @@ function pose(say) {
   shown.style.transform = `scale(${one.zoom * aside}) scaleX(${one.flip}) rotate(${one.turn}deg)`; shown.style.filter = LOOKS[one.look][1]
   $(".file").textContent = TRY[one.i][1] + ".jpg"; what.textContent = say || ""
 }
-function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A print, " + TRY[one.i][1].replace("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
+function change() { shown.style.opacity = 0; const im = new Image(); im.src = `/art/${TRY[one.i][0]}.webp`; im.decode().catch(() => {}).then(() => { shown.src = im.src; shown.alt = "A painting, " + TRY[one.i][1].replaceAll("-", " "); shown.style.opacity = 1; requestAnimationFrame(() => pose(what.textContent)) }) }
 function press(k) {
   const was = { ...one }; let say
   if (k === "h" || k === "l") { one = { i: (one.i + (k === "l" ? 1 : TRY.length - 1)) % TRY.length, look: 0, turn: 0, flip: 1, zoom: 1 }; past = []; change(); say = `${one.i + 1} / ${TRY.length}` }
@@ -218,19 +219,46 @@ new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown.src) change()
 addEventListener("keydown", e => { if (!trying || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (press(e.key)) e.preventDefault() })
 pose("2 / 6")
 
-/* Themes: a row of strips, and the one you are on opens and colours the room. */
-const fan = $(".fan"), strips = $$("button", fan)
-let open = -1
-function spread(i) {
-  open = i; const w = fan.clientWidth, h = Math.min(620, Math.max(300, w * .5)), wide = Math.min(h * 1350 / 960, w * .62), slim = (w - wide) / (strips.length - 1)
-  fan.style.setProperty("--h", h + "px"); fan.style.setProperty("--w", wide + 1 + "px")
-  strips.forEach((b, k) => { b.style.transform = `translateX(${k * slim + (k > i ? wide - slim : 0)}px)`; b.firstChild.style.transform = `translateX(${k === i ? 0 : -(wide - slim) * .3}px)`; b.ariaPressed = k === i })
-  const [name, of, ground, ink, soft] = THEMES[i], room = $(".themes"), which = $(".which")
-  room.style.setProperty("--ground", ground); room.style.setProperty("--ink", ink); room.style.setProperty("--soft", soft)
-  if (which.now !== i) { which.now = i; $("b", which).textContent = name; $("span", which).textContent = of || "The one Atelier comes with"; which.classList.remove("new"); void which.offsetWidth; which.classList.add("new") }
+/* Themes: a row of cards, and the one you are on stands up and says its name. */
+const moods = $$(".row button"), which = $(".which"), mood0 = which.textContent
+moods.forEach((b, i) => { const m = i - (moods.length - 1) / 2; b.style.setProperty("--a", m * 1.3 + "deg"); b.style.setProperty("--y", m * m * .9 + "px") })
+function mood(b) {
+  if (moods.now === b) return
+  moods.now = b; moods.forEach(x => x.ariaPressed = x === b)
+  if (b) { const [name, of] = THEMES[b.dataset.theme]; which.textContent = of ? `${name}, after ${of}.` : `${name}, its own.` } else which.textContent = mood0
+  which.classList.remove("new"); void which.offsetWidth; which.classList.add("new")
 }
-strips.forEach((b, i) => { b.addEventListener("focus", () => spread(i)); b.addEventListener("click", () => spread(i)) })
-fan.addEventListener("pointermove", e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".fan button"); if (b && strips.indexOf(b) !== open) spread(strips.indexOf(b)) })
+moods.forEach(b => { b.addEventListener("pointerenter", () => mood(b)); b.addEventListener("focus", () => mood(b)); b.addEventListener("click", () => mood(b)) })
+$(".row").addEventListener("pointerleave", () => mood(null))
+
+/* The keyboard: say what you are doing, and each key says what it does. It plays by itself until you touch it. */
+const board = $(".board"), keycaps = $$("button", board), told_ = $(".does-what"), segs = $$(".seg button"), slide = $(".seg i")
+let mode = "Looking", touched = 0, boardOn = false, demo = 0
+const labelOf = k => { const v = MODES[mode][k]; return Array.isArray(v) ? v : [mode === "With ⌘" ? "⌘" + k.toUpperCase() : k, v] }
+function strike(k, quick) {
+  const b = keycaps.find(x => x.dataset.k === k); if (!b || !MODES[mode][k]) return
+  const [cap, does] = labelOf(k); $("kbd", told_).textContent = cap; $("span", told_).textContent = does
+  told_.classList.remove("new"); void told_.offsetWidth; told_.classList.add("new")
+  keycaps.forEach(x => x.classList.toggle("on", x === b)); clearTimeout(strike.t); strike.t = setTimeout(() => b.classList.remove("on"), quick ? 180 : 650)
+}
+function setMode(m) {
+  mode = m; segs.forEach(s => { const me = s.textContent === m; s.ariaChecked = me; s.tabIndex = me ? 0 : -1; if (me) { slide.style.setProperty("--x", s.offsetLeft + "px"); slide.style.setProperty("--w", s.offsetWidth + "px"); const p = s.parentNode; if (p.scrollWidth > p.clientWidth) p.scrollTo({ left: s.offsetLeft - 40, behavior: "smooth" }) } })
+  keycaps.forEach((b, i) => { const on = !!MODES[m][b.dataset.k]; b.style.transitionDelay = i * 6 + "ms"; b.classList.toggle("live", on); b.tabIndex = on ? 0 : -1; b.disabled = !on; b.firstChild.textContent = on && Array.isArray(MODES[m][b.dataset.k]) ? MODES[m][b.dataset.k][0] : b.dataset.k; b.ariaLabel = on ? labelOf(b.dataset.k).join(", ") : null })
+  setTimeout(() => keycaps.forEach(b => b.style.transitionDelay = ""), 400)
+  demo = 0; strike(Object.keys(MODES[m])[0])
+}
+segs.forEach((s, i) => { s.addEventListener("click", () => { touched = performance.now(); setMode(s.textContent) }); s.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = segs[(i + d + segs.length) % segs.length]; n.focus(); touched = performance.now(); setMode(n.textContent) }) })
+keycaps.forEach(b => { b.addEventListener("click", () => { touched = performance.now(); strike(b.dataset.k, true) }); b.addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && MODES[mode][b.dataset.k]) { touched = performance.now(); strike(b.dataset.k, true) } }) })
+new IntersectionObserver(([e]) => boardOn = e.intersectionRatio > .6, { threshold: [0, .61] }).observe($(".deskpad"))
+addEventListener("keydown", e => {
+  if (!boardOn || trying || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target.closest?.(".card, input")) return
+  const k = e.key === "Enter" ? "↵" : e.key === " " ? "Space" : e.key.toLowerCase(); if (k === "Space" || k === "↵" && e.target.closest?.("button, a")) return
+  if (MODES[mode][k]) { touched = performance.now(); strike(k, true) }
+})
+if (!still) setInterval(() => { if (boardOn && performance.now() - touched > 6000 && !document.hidden) { const l = Object.keys(MODES[mode]); demo = (demo + 1) % l.length; strike(l[demo]) } }, 1500)
+
+/* Questions: one open at a time in each column. */
+$$(".card").forEach(c => $("button", c).addEventListener("click", () => { const was = c.classList.contains("open"); $$(".card", c.parentNode).forEach(x => { const on = x === c && !was; x.classList.toggle("open", on); $("button", x).ariaExpanded = on; $(".ans", x).inert = !on }) }))
 
 /* The end: the pictures close up into the icon. */
 const foot = $("footer"), fhold = $(".hold", foot), deck = $(".deck"), end = $(".end")
@@ -268,14 +296,13 @@ foot.addEventListener("pointermove", near, { passive: true })
 
 /* Small things. */
 const arrive = new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting) { x.target.classList.add("in"); arrive.unobserve(x.target) } }), { rootMargin: "0px 0px -12% 0px" })
-$$(".films h2, .show, .desk, .themes h2, .fan, .keys h2, .cols, .ask h2, .ask > div").forEach(x => { x.classList.add("rise"); arrive.observe(x) })
+$$(".does h2, .panel, .desk, .moods h2, .row, .deskpad, .ask h2, .cards").forEach(x => { x.classList.add("rise"); arrive.observe(x) })
 
-const measure = () => { lay(); spread(open < 0 ? 0 : open); told = -1; if (still) { draw(0); close(0) } }
+const measure = () => { lay(); setMode(mode); told = -1; if (still) { draw(0); close(0) } }
 measure(); addEventListener("resize", measure)
 new IntersectionObserver(([x]) => live = x.isIntersecting).observe(shot)
 new IntersectionObserver(([x]) => wet = x.isIntersecting).observe(foot)
-if (still) setInterval(() => film.tick(), 120)
-else {
+if (!still) {
   // The pile bursts once the prints in the scatter are ready, or after a moment.
   const first = [...(W < H * .8 ? PORT : LAND)].map(c => c[0] === WAVE ? $("img", wave) : prints[c[0]].el)
   Promise.race([Promise.all(first.map(i => i.decode().catch(() => {}))), new Promise(r => setTimeout(r, 1500))]).then(() => ready = true)
@@ -288,7 +315,8 @@ else {
       if (ready) born = q > .3 ? 9 : born + dt
       draw(now)
     }
-    film.tick(); tell()
+    caps_(); tell()
+    if (!screen_.classList.contains("heard")) { const r = screen_.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0) screen_.style.setProperty("--s", mix(.86, 1, out(part(innerHeight - r.top, 0, innerHeight * .75)))) }
     if (wet) {
       const r = foot.getBoundingClientRect(), to = clamp((innerHeight * .45 - r.top) / (r.height - innerHeight * .55)); e += (to - e) * k; if (Math.abs(to - e) < .0004) e = to
       wide += ((over && e > .95 ? 1 : 0) - wide) * k * .8; if (deal) { deal += dt / 1.9; if (deal >= 1) deal = 0 }

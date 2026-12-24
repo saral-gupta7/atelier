@@ -64,11 +64,13 @@ pub struct Piece {
     pub swell: f64 = 0.0
     /// Whose growing it is, so that it goes on from where it was.
     pub whose: u64 = 0
+    /// How far what it lies on has been scrolled, which it follows at once.
+    pub drift: f64 = 0.0
 }
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
+pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ground(u64), Outline(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Lay(u64), Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
 
 @derive(Copy)
 pub struct Zone { pub at: atelier.Box4, pub hit: Hit, pub layer: u64 = 0 }
@@ -76,7 +78,7 @@ pub struct Zone { pub at: atelier.Box4, pub hit: Hit, pub layer: u64 = 0 }
 /// The buttons that are about more than one picture.
 pub const GOES: [atelier.Tool; 5] = [
     atelier.Tool { icon: "folder", key: "⌘N", name: "Open a folder", does: "folder" }
-    atelier.Tool { icon: "find", key: "⌘K", name: "Find a picture", does: "find" }
+    atelier.Tool { icon: "find", key: "/", name: "Search", does: "find" }
     atelier.Tool { icon: "sheet", key: "Space", name: "All pictures", does: "sheet" }
     atelier.Tool { icon: "info", key: "i", name: "About this picture", does: "info" }
     atelier.Tool { icon: "settings", key: "⌘,", name: "Settings", does: "settings" }
@@ -154,10 +156,30 @@ pub struct Face {
     tile_wide: u64 = 0
     tile_since: u64 = 0
     pub more: bool = false
+    /// Something was on its way when this was laid out, so it has to be once more.
+    pub late: bool = false
+    /// Where the picture that is worked on goes while things move, and how much smaller it is.
+    lean: f64 = 1.0
+    /// When the rows of the sheet last moved.
+    rolled: u64 = 0
+    /// Which picture the choice rests on in the list, since when, and whether its facts are still to come.
+    pub rests_on: str = ""
+    pub rests_since: u64 = 0
+    pub waits: bool = false
     /// The bar at the bottom has said what there is to say.
     said_low: bool = false
     /// How far down the sliders are.
     slide_top: f64 = 0.0
+    /// How far down the rows of an open tool are, how far they can go, and what the choice was on when they last moved.
+    pub rows_top: f64 = 0.0
+    rows_end: f64 = 0.0
+    rows_of: str = ""
+    /// The panes changed places at once, without moving there.
+    jumped: bool = false
+    /// The card that says something, how far it has come, and since when.
+    heard: atelier.Notice = atelier.Notice { icon: "", title: "", line: "" }
+    heard_by: f64 = 0.0
+    heard_at: u64 = 0
 }
 
 /// The first row to show so that `row` is in view. Nothing moves before the choice would leave.
@@ -304,7 +326,7 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: atelier.Box4, corner: f
 fn Face.pic(mut f: Face, mut sh: ui.Window, slot: u64, at: atelier.Box4, corner: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } { f.pic_on(mut sh, slot, at, at, corner, 1.0, stamp, what) }
 
 @derive(Copy)
-enum What { Pane { pane: u64, w: u64, h: u64, part: atelier.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark, Glow, Art(u64) }
+enum What { Pane { pane: u64, w: u64, h: u64, part: atelier.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark, Glow, Art(u64), Loupe, Ground(u64), Veil { pw: f64, ph: f64, x: f64, y: f64, w: f64, h: f64 }, Shape(u64, u32) }
 
 fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
     match what {
@@ -312,6 +334,10 @@ fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tas
         .Whole(d) => f.s.whole_pic(d, w, h)
         .Look(i) => f.s.look_tile(i, w, h)
         .Cover(i) => f.s.cover_pic(i)
+        .Loupe => f.s.loupe(w)
+        .Shape(i, tint) => atelier.outline_icon(i, w, tint)
+        .Veil { pw, ph, x, y, w: qw, h: qh } => f.s.veil_pic(w, h, pw, ph, box(x, y, qw, qh))
+        .Ground(k) => f.s.ground_pic(k, w, h)
         .Glow => atelier.glow_pic(f.glow, w, h)
         .Art(i) => if i < f.arts.len() { f.arts[i].clone() } else { atelier.blank(1, 1) }
         .Mark => atelier.emblem(w, h, box(0.0, 0.0, w.to_f64(), h.to_f64()), atelier.THEMES[f.s.theme])
@@ -338,6 +364,7 @@ fn Face.strip(f: Face) -> bool { f.s.mode is .Looks && (!f.s.looks_tall || f.w <
 
 /// Whether there is a panel at the right, which the picture makes room for.
 pub fn Face.carded(f: Face) -> bool {
+    if f.s.docs.len() > 0 && f.s.in_studio_mode() { return true }
     if f.s.docs.len() == 0 || f.s.sheeted() || f.w < 620.0 { return false }
     f.s.mode is .Adjust || f.s.mode is .Looks && !f.strip() || f.s.editing && f.s.rows().len() > 0
 }
@@ -358,7 +385,9 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
     f.layer = 0
     for i in 0..f.tex.len() { f.tex[i].seen = false }
     f.spent = 0
-    f.more = false
+    f.more = f.waits
+    f.waits = false
+    f.late = f.moving()
     f.said_low = false
     f.fit()
     f.turn_page()
@@ -371,6 +400,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
             .Adjust => f.sliders(mut sh)
             .Looks => if f.strip() { f.look_strip(mut sh) } else { f.look_card(mut sh) }
             .Area | .Crop | .Words | .Move | .Pen | .Shape => f.choices(mut sh)
+            .Export | .Hide | .Page | .Eye | .Rule | .Stage | .Collage => f.choices(mut sh)
             _ => ()
         }
         if f.barred() { f.head(mut sh); f.low(mut sh) }
@@ -382,11 +412,12 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
             .Sure => f.sure(mut sh)
             .Leaving => f.leaving(mut sh)
             .Settings => f.settings(mut sh)
-            .Command | .Save | .Rename => f.line(mut sh)
+            .Command | .Rename => f.line(mut sh)
             .Search => f.search(mut sh)
             _ => ()
         }
         f.toast(sh)
+        f.notice(mut sh)
     }
     if !panes { f.spots.clear(); f.cut_as = "" }
     f.had_panes = panes
@@ -417,13 +448,13 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks
 fn Face.turn_page(mut f: Face) {
     let sheet = f.s.docs.len() > 0 && f.s.sheet_whole() && !(f.s.mode is .Welcome)
     if f.still || !f.s.moves || f.s.docs.len() == 0 { f.laid.clear(); f.was_sheet = sheet; return }
-    if sheet && !f.was_sheet && f.had_panes && !f.s.compact && !f.s.peek {
-        for q in f.spots { if q.pane == f.s.focus { f.back = .Some(q.at); f.began = f.now } }
+    if sheet && !f.was_sheet && f.had_panes && !f.s.compact {
+        for q in f.spots { if q.pane == f.s.focus { f.back = .Some(q.at); f.began = f.now; f.jumped = false } }
     }
     if !sheet && f.was_sheet && f.laid.len() > 0 {
         f.from.clear()
         for p in f.s.places() { for q in f.laid { if q.pane == f.s.panes[p.pane].doc { f.from.push(Spot { pane: p.pane, at: q.at }) } } }
-        if f.from.len() > 0 { f.began = f.now }
+        if f.from.len() > 0 { f.began = f.now; f.jumped = false }
     }
     if !sheet { f.laid.clear() }
     f.was_sheet = sheet
@@ -519,15 +550,26 @@ fn Face.tip(mut f: Face, sh: ui.Window, cx: f64, y: f64, name: str, key: str) ne
     let was = f.layer
     f.layer = TOPMOST
     let a = wide(sh, name, 11.5, MEDIUM)
-    let k = wide(sh, key, 11.5, SANS)
-    let w = a + k + 30.0
+    let caps: Vec<str> = []
+    for q in key.split(" ") { if !q.is_empty() { caps.push(q.clone()) } }
+    let k = 0.0f64
+    for q in caps { k += std.f64.max(wide(sh, q, 10.5, MEDIUM) + 10.0, 18.0) + 3.0 }
+    let w = a + k + (if caps.len() > 0 { 26.0 } else { 22.0 })
     let y = y + (1.0 - see) * 3.0
     let at = box(atelier.clampf(cx - w * 0.5, 6.0, std.f64.max(f.w - w - 6.0, 6.0)), y, w, 28.0)
     // The colours the other way round, so that it stands off from whatever is under it.
     f.fill(at, Fill { tint: th.strong, alpha: see, corner: 8.0, lift: 0.3 * see })
     let from = f.pieces.len()
     let _ = f.words(sh, at.x + 11.0, y + 14.0, 300.0, name, 11.5, MEDIUM, th.ground)
-    let _ = f.words(sh, at.x + 19.0 + a, y + 14.0, 80.0, key, 11.5, SANS, atelier.between(th.strong, th.ground, 0.55))
+    // Its keys, each on a cap of its own.
+    let kx = at.x + 20.0 + a
+    for q in caps {
+        let n = wide(sh, q, 10.5, MEDIUM)
+        let c = std.f64.max(n + 10.0, 18.0)
+        f.fill(box(kx, y + 5.0, c, 18.0), Fill { tint: atelier.between(th.strong, th.ground, 0.13), corner: 5.0 })
+        let _ = f.words(sh, kx + (c - n) * 0.5, y + 14.0, n + 4.0, q, 10.5, MEDIUM, atelier.between(th.strong, th.ground, 0.72))
+        kx += c + 3.0
+    }
     for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
     f.layer = was
 }
@@ -538,7 +580,7 @@ fn Face.go(mut f: Face, mut sh: ui.Window, x: f64, i: u64) needs { ui.WindowHost
     let lit = match t.icon {
         "info" => f.s.info
         "folder" => f.s.mode is .Find && f.s.list is .Folders
-        "find" => f.s.mode is .Find && f.s.list is .Pictures
+        "find" => f.s.mode is .Search
         "settings" => f.s.mode is .Settings
         _ => false
     }
@@ -558,19 +600,28 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     let right = f.w - 8.0
     let goes: [u64; 3] = [4, 3, 1]
     for i in goes { if !(sheet && i == 3 && f.w < 560.0) { right -= 30.0; f.go(mut sh, right, i); right -= 2.0 } }
-    if sheet && !f.s.peek && f.w >= 560.0 {
+    if sheet && f.w >= 560.0 {
         // Tiles, or a list.
         right -= 74.0
         let all = box(right, mid - 14.0, 62.0, 28.0)
         f.fill(all, Fill { tint: atelier.between(on, th.text, 0.06), corner: 8.0 })
-        f.slide_fill("kind", box(all.x + 2.0 + (if f.s.compact { 29.0 } else { 0.0 }), all.y + 2.0, 29.0, 24.0), Fill { tint: atelier.between(on, th.text, 0.14), corner: 6.0 })
+        f.slide_fill("kind", box(all.x + 2.0 + 29.0 * f.s.layout().to_f64(), all.y + 2.0, 29.0, 24.0), Fill { tint: atelier.between(on, th.text, 0.14), corner: 6.0 })
         for k in 0..2u64 {
             let b = box(all.x + 2.0 + 29.0 * k.to_f64(), all.y + 2.0, 29.0, 24.0)
-            let lit = f.s.compact == (k == 1)
-            f.icon(mut sh, if k == 0 { "sheet" } else { "list" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { atelier.between(on, th.text, 0.6) })
-            if f.hover(b) && f.held is .None { f.tip(sh, b.x + 14.0, HEAD + 4.0, if k == 0 { "Tiles" } else { "A list" }, "c") }
-            f.zone(b, if k == 0 { .Tiles } else { .List })
+            let lit = f.s.layout() == k
+            f.icon(mut sh, if k == 0 { "sheet" } else { "details" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { atelier.between(on, th.text, 0.6) })
+            if f.hover(b) && f.held is .None { f.tip(sh, b.x + 14.0, HEAD + 4.0, atelier.LAYOUTS[k], "c") }
+            f.zone(b, .Lay(k))
         }
+    }
+    if sheet && f.w >= 640.0 {
+        // What can be done with them, and how they are sorted.
+        right -= 32.0
+        let a = box(right, (HEAD - 28.0) * 0.5, 30.0, 28.0)
+        if f.button_icon(mut sh, a, "spark", f.s.mode is .Find && f.s.list is .Tools, .Key('T')) && f.held is .None { f.tip(sh, a.x + 15.0, HEAD + 4.0, "What can be done with it", "T") }
+        right -= 32.0
+        let b = box(right, (HEAD - 28.0) * 0.5, 30.0, 28.0)
+        if f.button_icon(mut sh, b, "sort", f.s.order > 0, .Key('O')) && f.held is .None { f.tip(sh, b.x + 15.0, HEAD + 4.0, if f.s.order > 0 { "Sorted by ${atelier.ORDERS[f.s.order].lower()}" } else { "Sort" }, "O") }
     }
     right -= 16.0
     // At the left: the folder, and the picture in it.
@@ -583,7 +634,7 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     let folder = std.path.file_name(std.path.parent(f.s.docs[d].path) ?? "") ?? "Pictures"
     if folder.is_empty() { folder = "Pictures" }
     let n = f.s.shelf().len()
-    let of = if !sheet { "${d + 1} of ${f.s.docs.len()}" } else if !f.s.sift.is_empty() { "$n with “${f.s.sift}”" } else if f.s.peek { "${d + 1} of ${f.s.docs.len()}" } else { "$n" }
+    let of = if !sheet { "${d + 1} of ${f.s.docs.len()}" } else if !f.s.sift.is_empty() { "$n with “${f.s.sift}”" } else { "$n" }
     let on2 = wide(sh, of, 12.0, SANS)
     let dot = if sheet { f.s.unsaved().len() > 0 } else { f.s.docs[d].unsaved() }
     let room = right - x - on2 - 26.0
@@ -636,18 +687,20 @@ fn Face.low(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tas
     if !sheet && !f.s.panes[f.s.focus].pick { let (a, b) = f.tools(mut sh, mid); from = a; to = b }
     // How large it is, at the right.
     let end = f.w - 14.0
-    if sheet && !f.s.peek && !f.s.compact { end = f.tile_size(mut sh, mid) - 16.0 }
+    if sheet && !f.s.compact { end = f.tile_size(mut sh, mid) - 16.0 }
     let d = f.s.sheet_or_here()
     if d < f.s.docs.len() && f.s.docs[d].known() {
         let e = f.s.docs[d].edit
         let size = "${e.w.round().to_u64()} × ${e.h.round().to_u64()}"
-        let t = if sheet { size.clone() } else { "${(f.s.zoom_of(f.s.focus) * 100.0).round().to_u64()}%" }
+        let making = f.s.previews()
+        if making { let (a, b) = f.s.made_size(); size = "$a × $b" }
+        let t = if sheet || making { size.clone() } else { "${(f.s.zoom_of(f.s.focus) * 100.0).round().to_u64()}%" }
         let n = wide(sh, t, 12.0, SANS)
         if end - n > to + 20.0 {
             let _ = f.words(sh, end - n, mid, n + 4.0, t, 12.0, SANS, if sheet { soft } else { th.text })
             end -= n + 18.0
         }
-        if !sheet {
+        if !sheet && !making {
             let q = wide(sh, size, 12.0, SANS)
             if end - q > to + 20.0 { let _ = f.words(sh, end - q, mid, q + 4.0, size, 12.0, SANS, soft); end -= q + 18.0 }
         }
@@ -655,13 +708,15 @@ fn Face.low(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tas
     // What is going on, at the left.
     let x = 14.0
     let most = if sheet { end } else { from - 16.0 }
-    let word = if f.s.sheeted() { if f.s.picks() > 0 { "${f.s.picks()} chosen" } else if sheet { "" } else { "Choose a picture" } } else if f.s.before { "Before" } else if !(f.s.mode is .Normal) && !f.s.mode_word().is_empty() { f.s.mode_word() } else if f.s.editing { "Edit" } else { "View" }
-    if !word.is_empty() && x + wide(sh, word, 11.5, MEDIUM) + 18.0 < most { x = f.pill(sh, x, mid, word, f.s.editing || f.s.picks() > 0 || f.s.before) + 11.0 }
+    let word = if f.s.sheeted() { if f.s.picks() > 0 { "${f.s.picks()} chosen" } else if sheet { "" } else { "Choose a picture" } } else if !(f.s.mode is .Normal) && !f.s.mode_word().is_empty() { f.s.mode_word() } else if f.s.editing { "Edit" } else { "View" }
+    if !word.is_empty() && x + wide(sh, word, 11.5, MEDIUM) + 18.0 < most { x = f.pill(sh, x, mid, word, f.s.editing || f.s.sheeted() && f.s.picks() > 0) + 11.0 }
     let wait = f.waiting()
     if !wait.is_empty() { x += f.words(sh, x, mid, most - x, wait, 12.0, MONO, th.accent) + 11.0 }
-    if f.noted(sh, most - x) {
+    let busy = f.s.toiling()
+    if !busy.is_empty() { x += f.words(sh, x, mid, most - x, busy, 12.0, MEDIUM, th.accent) + 11.0 }
+    if f.s.notice is .None && f.noted(sh, most - x) {
         f.said_low = true
-        let _ = f.words(sh, x, mid, most - x, f.s.note, 12.0, MEDIUM, if f.s.bad { th.warm } else { th.strong })
+        let _ = f.words(sh, x, mid, most - x, f.s.note, 12.0, MEDIUM, th.strong)
         return
     }
     if d >= f.s.docs.len() { return }
@@ -678,12 +733,8 @@ fn Face.low(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tas
     }
 }
 
-/// Keys that wait for more keys, and the keys that are being recorded.
-fn Face.waiting(f: Face) -> str {
-    let wait = f.s.shown_keys.clone()
-    if f.s.taping is .Some(r) { wait = "● @${std.text.from_scalar(r)}  $wait" }
-    wait.trim()
-}
+/// Keys that wait for more keys.
+fn Face.waiting(f: Face) -> str { f.s.shown_keys.clone().trim() }
 
 /// Whether there is something to say that fits in the bar.
 fn Face.noted(f: Face, sh: ui.Window, most: f64) -> bool needs { ui.WindowHost } { !f.s.note.is_empty() && wide(sh, f.s.note, 12.0, MEDIUM) <= most }
@@ -721,13 +772,15 @@ fn Face.tools(mut f: Face, mut sh: ui.Window, mid: f64) -> (f64, f64) needs { ui
     let x = ((f.w - w) * 0.5).round()
     let start = x
     let open = f.s.tool_open()
+    // All of them lie on one quiet plate.
+    f.fill(box(x - 3.0, mid - 16.0, w + 6.0, 32.0), Fill { tint: atelier.between(on, th.text, 0.035), corner: 10.0, edge: .Some(atelier.between(on, th.text, 0.06)) })
     for i in 0..n {
         let t = if edit { atelier.EDITING[i].clone() } else { atelier.LOOKING[i].clone() }
         if t.gap {
             f.fill(box(x + 5.0, mid - 8.0, 1.0, 16.0), Fill { tint: atelier.between(on, th.text, 0.16) })
             x += 13.0
         }
-        let b = box(x, mid - 15.0, 32.0, 30.0)
+        let b = box(x, mid - 13.0, 32.0, 26.0)
         let lit = if edit { if open is .Some(k) { k == i } else { false } } else { t.icon == "adjust" && f.s.mode is .Adjust || t.icon == "looks" && f.s.mode is .Looks }
         let rests = edit && open is .None && f.s.tool_at == i && f.s.mode is .Normal
         if rests { f.slide_fill("tool", b, Fill { tint: atelier.between(on, th.text, 0.16), corner: 7.0 }) }
@@ -779,13 +832,13 @@ fn Face.toast(mut f: Face, sh: ui.Window) needs { ui.WindowHost } {
         let _ = f.words(sh, at.x + 11.0, at.y + 14.0, n + 4.0, wait, 12.0, MONO, th.accent)
     }
     let t = f.s.note.clone()
-    if t.is_empty() || f.s.mode is .Command | .Search | .Find | .Save | .Rename { return }
+    if t.is_empty() || f.s.notice is .Some(_) || f.s.mode is .Command | .Search | .Find | .Rename { return }
     if f.barred() && f.said_low { return }
     let (text, n) = cut(sh, t, f.w - 80.0, 12.0, MEDIUM)
     let room = if f.carded() { f.w - SIDE } else { f.w }
     let at = box((room - n) * 0.5 - 15.0, f.h - low - 30.0, n + 30.0, 30.0)
     f.fill(at, Fill { tint: th.panel, corner: 15.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.35 })
-    let _ = f.words(sh, at.x + 15.0, at.y + 15.0, n + 2.0, text, 12.0, MEDIUM, if f.s.bad { th.warm } else { th.strong })
+    let _ = f.words(sh, at.x + 15.0, at.y + 15.0, n + 2.0, text, 12.0, MEDIUM, th.strong)
 }
 
 // ---------------------------------------------------------------- the pictures
@@ -814,12 +867,13 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         if !f.cut_as.is_empty() && f.had_panes && !f.still && f.s.moves {
             f.from = f.spots.clone()
             f.began = f.now
+            // Splits stand in their new places at once; only what comes or goes fades.
+            f.jumped = many || f.spots.len() > 1
         }
         f.cut_as = cuts
     }
     f.shine(mut sh)
     let t = f.along()
-    for g in f.ghosts { f.pieces.push(Piece { at: g.at.grow(0.0 - std.f64.min(g.at.w, g.at.h) * 0.05 * t), kind: .Pic { id: g.id, corner: g.corner, alpha: 1.0 - t, w: 0.0, h: 0.0 }, layer: 0 }) }
     let spots: Vec<Spot> = []
     for p in f.s.places() {
         let at = f.canvas(p)
@@ -830,7 +884,7 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             // The one the keys go to stands on a ground of its own, which moves there from the last one.
             let cap = f.s.room.cap
             let plate = box(at.x - 6.0, at.y - cap - 1.0, at.w + 12.0, at.h + cap + 7.0)
-            if mine && cap > 0.0 { f.slide_fill("pane", plate, Fill { tint: atelier.between(th.ground, th.text, if th.light { 0.075 } else { 0.085 }), corner: 12.0 }) }
+            if mine && cap > 0.0 { f.fill(plate, Fill { tint: atelier.between(th.ground, th.text, if th.light { 0.075 } else { 0.085 }), corner: 12.0 }) }
             if cap > 0.0 { f.cap(mut sh, p.pane, box(at.x, at.y - cap, at.w, cap), mine, pick) }
         }
         if pick {
@@ -842,16 +896,46 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             let on = box(at.x + r.x / f.scale, at.y + r.y / f.scale, r.w / f.scale, r.h / f.scale)
             let known = false
             for q in f.from { if q.pane == p.pane { known = true } }
-            let now = f.on_way(p.pane, on, t)
+            let now = if f.jumped { on } else { f.on_way(p.pane, on, t) }
+            // It lies on the ground with a little light under it.
+            if !many && t >= 1.0 && f.s.zoom_of(p.pane) > 0.0 && on.w < at.w && on.h < at.h { f.fill(now.grow(0.0 - 1.0), Fill { tint: th.ground, corner: 5.0, lift: if th.light { 0.7 } else { 1.0 } }) }
             f.pic_on(mut sh, 10 + p.pane, on, now, if many { 7.0 } else { 5.0 }, (if known || t >= 1.0 { 1.0 } else { t }) * (if many && !mine && f.s.room.cap == 0.0 { 0.55 } else { 1.0 }), f.s.stamp(p.pane, w, h), .Pane { pane: p.pane, w, h, part: r })
             spots.push(Spot { pane: p.pane, at: now })
-            if mine && t >= 1.0 { f.over(at, on) }
+            // What lies over it goes along with it, and is there from the start.
+            if mine && (t >= 1.0 || f.s.mode is .Crop | .Area) && on.w > 0.0 {
+                f.lean = now.w / on.w
+                f.over(mut sh, box(now.x - (on.x - at.x) * f.lean, now.y - (on.y - at.y) * f.lean, at.w * f.lean, at.h * f.lean), now)
+                f.lean = 1.0
+                if f.s.wipe is .Some(q) { if f.s.mode is .Normal { f.wiped(sh, at, on, q) } }
+            }
         } else {
             let why = f.s.docs[d].why.clone()
             f.words_mid(sh, at.x + at.w * 0.5, at.y + at.h * 0.5, at.w - 40.0, why, 13.0, SANS, th.muted)
         }
     }
+    // One that was closed fades over what has taken its place.
+    for g in f.ghosts { f.pieces.push(Piece { at: g.at, kind: .Pic { id: g.id, corner: g.corner, alpha: 1.0 - t, w: 0.0, h: 0.0 }, layer: 0 }) }
     f.spots = move spots
+}
+
+/// The line between the picture as it was and as it is, with a word on either side.
+fn Face.wiped(mut f: Face, sh: ui.Window, pane: atelier.Box4, pic: atelier.Box4, t: f64) needs { ui.WindowHost } {
+    let e = f.s.page()
+    let x = atelier.clampf(f.on_page(pane, box(e.w * t, 0.0, 0.0, e.h)).x, pic.x, pic.x + pic.w)
+    f.fill(box(x - 1.75, pic.y, 3.5, pic.h), Fill { tint: 0, alpha: 0.22 })
+    f.fill(box(x - 0.75, pic.y, 1.5, pic.h), Fill { tint: 0xffffff })
+    let y = pic.y + pic.h * 0.5
+    f.fill(box(x - 7.0, y - 15.0, 14.0, 30.0), Fill { tint: 0xffffff, corner: 7.0, lift: 0.3 })
+    for k in 0..2u64 { f.fill(box(x - 2.75 + 4.0 * k.to_f64(), y - 5.0, 1.5, 10.0), Fill { tint: 0x9a9da6, corner: 0.75 }) }
+    let a = wide(sh, "Before", 11.5, MEDIUM)
+    let b = wide(sh, "After", 11.5, MEDIUM)
+    if x - pic.x > a + 40.0 { f.tag(sh, pic.x + 12.0, pic.y + 12.0, a, "Before") }
+    if pic.x + pic.w - x > b + 40.0 { f.tag(sh, pic.x + pic.w - b - 30.0, pic.y + 12.0, b, "After") }
+}
+
+fn Face.tag(mut f: Face, sh: ui.Window, x: f64, y: f64, n: f64, t: str) needs { ui.WindowHost } {
+    f.fill(box(x, y, n + 18.0, 21.0), Fill { tint: 0x0b0c10, alpha: 0.62, corner: 7.0 })
+    let _ = f.words(sh, x + 9.0, y + 10.5, n + 3.0, t, 11.5, MEDIUM, 0xffffff)
 }
 
 /// The name over a split: loud on the one the keys go to, quiet on the others. A press goes there.
@@ -863,8 +947,9 @@ fn Face.cap(mut f: Face, mut sh: ui.Window, pane: u64, at: atelier.Box4, mine: b
     let on = if mine { atelier.between(th.ground, th.text, 0.085) } else { th.ground }
     let name = if pick { "Choose a picture".clone() } else { f.s.docs[f.s.panes[pane].doc].name.clone() }
     let x = at.x + 5.0
-    if mine { f.slide_fill("lamp", box(x, mid - 2.5, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 }); x += 12.0 }
-    let (t, n) = cut_name(sh, name, at.x + at.w - x - 28.0, 12.0, if mine { MEDIUM } else { SANS })
+    if mine { f.fill(box(x, mid - 2.5, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 }); x += 12.0 }
+    let far = at.x + at.w - 28.0
+    let (t, n) = cut_name(sh, name, far - x, 12.0, if mine { MEDIUM } else { SANS })
     let _ = f.words(sh, x, mid, n + 3.0, t, 12.0, if mine { MEDIUM } else { SANS }, if mine { th.strong } else { atelier.between(on, th.text, if over { 0.85 } else { 0.55 }) })
     let b = box(at.x + at.w - 21.0, mid - 9.0, 18.0, 18.0)
     if (mine || over) && at.w > 90.0 {
@@ -907,7 +992,8 @@ fn Face.shine(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
 /// A box on the page of the picture in focus, in the window.
 fn Face.on_page(f: Face, pane: atelier.Box4, b: atelier.Box4) -> atelier.Box4 {
     let r = f.s.lens_here().cover(b)
-    box(pane.x + r.x / f.scale, pane.y + r.y / f.scale, r.w / f.scale, r.h / f.scale)
+    let k = f.lean / f.scale
+    box(pane.x + r.x * k, pane.y + r.y * k, r.w * k, r.h * k)
 }
 
 /// Where the pane in focus is in the window.
@@ -923,16 +1009,13 @@ fn Face.within(mut f: Face, clip: atelier.Box4, at: atelier.Box4, look: Fill) {
 }
 
 /// What lies over the picture while it is worked on. `pane` is the whole pane, `pic` the picture in it.
-fn Face.over(mut f: Face, pane: atelier.Box4, pic: atelier.Box4) {
+fn Face.over(mut f: Face, mut sh: ui.Window, pane: atelier.Box4, pic: atelier.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
     let th = atelier.THEMES[f.s.theme]
     let white: u32 = 0xffffff
     match f.s.mode {
-        .Area | .Crop => {
-            let dim = Fill { tint: 0x05060a, alpha: if f.s.chosen { 0.62 } else { 0.5 } }
-            if !f.s.chosen {
-                f.fill(pic, dim)
-                return
-            }
+        .Area => f.selecting(mut sh, pane, pic)
+        .Crop => {
+            let dim = Fill { tint: 0x05060a, alpha: 0.62 }
             let a = f.on_page(pane, f.s.area())
             f.within(pic, box(pic.x, pic.y, pic.w, a.y - pic.y), dim)
             f.within(pic, box(pic.x, a.y + a.h, pic.w, pic.y + pic.h - a.y - a.h), dim)
@@ -943,7 +1026,7 @@ fn Face.over(mut f: Face, pane: atelier.Box4, pic: atelier.Box4) {
             f.within(pane, box(a.x - 0.5, a.y + a.h - 0.5, a.w + 1.0, 1.0), hair)
             f.within(pane, box(a.x - 0.5, a.y - 0.5, 1.0, a.h + 1.0), hair)
             f.within(pane, box(a.x + a.w - 0.5, a.y - 0.5, 1.0, a.h + 1.0), hair)
-            if f.s.mode is .Crop && (f.busy || f.s.ratio > 0) {
+            if f.busy || f.s.ratio > 0 {
                 for i in 1..3u64 {
                     let t = i.to_f64() / 3.0
                     f.within(pane, box(a.x + a.w * t - 0.5, a.y, 1.0, a.h), Fill { tint: white, alpha: 0.22 })
@@ -969,6 +1052,26 @@ fn Face.over(mut f: Face, pane: atelier.Box4, pic: atelier.Box4) {
                 f.within(grown, box(a.x - 3.0, a.y + a.h * 0.5 - c * 0.5, 3.0, c), bold)
                 f.within(grown, box(a.x + a.w, a.y + a.h * 0.5 - c * 0.5, 3.0, c), bold)
             }
+        }
+        .Hide => for q in f.s.finds {
+            let a = f.on_page(pane, f.s.find_box(q))
+            let c = std.f64.min(5.0, std.f64.min(a.w, a.h) * 0.3)
+            f.within(pane, a, Fill { tint: if q.on { th.accent } else { 0xffffff }, alpha: if q.on { 0.42 } else { 0.0 }, corner: c, edge: .Some(if q.on { th.accent } else { white }), edge_w: 1.5, edge_alpha: if q.on { 1.0 } else { 0.7 } })
+        }
+        .Page => for k in 0..4u64 {
+            let c = f.s.corner(k)
+            let a = f.on_page(pane, box(c.x, c.y, 0.0, 0.0))
+            let r = if k == f.s.corner_at { 8.0 } else { 6.5 }
+            f.fill(box(a.x - r, a.y - r, r * 2.0, r * 2.0), Fill { tint: white, corner: r, edge: .Some(th.accent), edge_w: if k == f.s.corner_at { 3.0 } else { 2.0 }, lift: 0.2 })
+        }
+        .Eye => {
+            let a = f.on_page(pane, box(f.s.cur.x.floor() + 0.5, f.s.cur.y.floor() + 0.5, 0.0, 0.0))
+            f.fill(box(a.x - 9.0, a.y - 9.0, 18.0, 18.0), Fill { tint: 0, alpha: 0.0, corner: 9.0, edge: .Some(0x000000), edge_alpha: 0.45, edge_w: 3.5 })
+            f.fill(box(a.x - 8.0, a.y - 8.0, 16.0, 16.0), Fill { tint: 0, alpha: 0.0, corner: 8.0, edge: .Some(white), edge_w: 1.5 })
+        }
+        .Rule => for p in [f.s.from, f.s.cur] {
+            let a = f.on_page(pane, box(p.x, p.y, 0.0, 0.0))
+            f.fill(box(a.x - 4.0, a.y - 4.0, 8.0, 8.0), Fill { tint: white, corner: 4.0, edge: .Some(th.accent), edge_w: 2.0 })
         }
         .Pen | .Shape => {
             let v = f.s.lens_here()
@@ -1005,4 +1108,113 @@ fn Face.over(mut f: Face, pane: atelier.Box4, pic: atelier.Box4) {
         }
         _ => ()
     }
+}
+
+/// Selecting: before anything is chosen the picture steps back and two fine lines cross at the pointer. Then all but
+/// what is chosen is dim, and the handles stand on its outline.
+fn Face.selecting(mut f: Face, mut sh: ui.Window, pane: atelier.Box4, pic: atelier.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
+    let white: u32 = 0xffffff
+    if !f.s.chosen {
+        f.fill(pic, Fill { tint: 0x05060a, alpha: 0.46, corner: 5.0 })
+        if !pic.holds(f.at) || !pane.holds(f.at) { return }
+        let gap = 13.0
+        let line = Fill { tint: white, alpha: 0.42 }
+        let (x, y) = (f.at.x.round() - 0.5, f.at.y.round() - 0.5)
+        f.within(pic, box(pic.x, y, x - gap - pic.x, 1.0), line)
+        f.within(pic, box(x + gap, y, pic.x + pic.w - x - gap, 1.0), line)
+        f.within(pic, box(x, pic.y, 1.0, y - gap - pic.y), line)
+        f.within(pic, box(x, y + gap, 1.0, pic.y + pic.h - y - gap), line)
+        return
+    }
+    // While it is being pulled a coarser one does, and keeps up with the hand.
+    let k = if f.busy && pane.w * pane.h * f.scale * f.scale > 900_000.0 { 0.5 } else { 1.0 }
+    let made = box(0.0, 0.0, pane.w * k, pane.h * k)
+    let (x, y) = ((pic.x - pane.x) / f.lean, (pic.y - pane.y) / f.lean)
+    let what = What.Veil { pw: pane.w / f.lean, ph: pane.h / f.lean, x, y, w: pic.w / f.lean, h: pic.h / f.lean }
+    f.pic_on(mut sh, 3, made, pane, 0.0, 1.0, f.s.veil_mark(), what)
+    if f.busy { return }
+    let on = f.s.area()
+    let a = f.on_page(pane, on)
+    let room = pane.grow(9.0)
+    // Small steps lead up to the handle that turns it.
+    let top = f.spot_of(pane, f.s.area_grip(.North))
+    let up = f.spot_of(pane, f.s.area_grip(.Twist))
+    for i in 1..4u64 {
+        let t = i.to_f64() / 4.0
+        let c = atelier.p2(top.x + (up.x - top.x) * t, top.y + (up.y - top.y) * t)
+        if room.holds(c) { f.fill(box(c.x - 1.0, c.y - 1.0, 2.0, 2.0), Fill { tint: white, alpha: 0.75, corner: 1.0 }) }
+    }
+    for g in f.s.area_grips() {
+        let side = g is .North | .South | .East | .West
+        if side && ((g is .North | .South) && a.w < 64.0 || (g is .East | .West) && a.h < 64.0) { continue }
+        let c = f.spot_of(pane, f.s.area_grip(g))
+        if !room.holds(c) { continue }
+        let near = c.gap(f.at) < 13.0
+        let r = (if g is .Twist | .Bend { 5.5 } else if side { 4.0 } else { 5.0 }) + (if near { 1.5 } else { 0.0 })
+        let look = Fill { tint: white, corner: r, edge: .Some(0x000000), edge_alpha: 0.22, lift: 0.16 }
+        if g is .Bend { look.tint = th.accent; look.edge = .Some(white); look.edge_alpha = 1.0; look.edge_w = 2.0 }
+        if g is .Twist { look.edge = .Some(th.accent); look.edge_alpha = 1.0; look.edge_w = 2.0 }
+        f.fill(box(c.x - r, c.y - r, r * 2.0, r * 2.0), look)
+    }
+}
+
+/// Where a place on the page is in the window.
+fn Face.spot_of(f: Face, pane: atelier.Box4, p: atelier.P2) -> atelier.P2 { let b = f.on_page(pane, box(p.x, p.y, 0.0, 0.0)); atelier.p2(b.x, b.y) }
+
+/// A line in a small plate over the picture, for what has to be seen: that a tool is for editing, or that something went wrong.
+fn Face.notice(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    let there = !f.s.note.is_empty() && f.s.notice is .Some(_) && !(f.s.mode is .Command | .Search | .Find | .Rename)
+    if there { if f.s.notice is .Some(n) { f.heard = n.clone() } }
+    let dt = std.f64.min((f.now - std.num.min(f.heard_at, f.now)).to_f64() / 1_000_000.0, 40.0)
+    f.heard_at = f.now
+    let to = if there { 1.0 } else { 0.0 }
+    if f.still || !f.s.moves { f.heard_by = to } else if f.heard_by != to {
+        f.heard_by = atelier.clampf(f.heard_by + (if there { dt / 150.0 } else { 0.0 - dt / 120.0 }), 0.0, 1.0)
+        f.more = true
+    }
+    if f.heard_by <= 0.0 { return }
+    let see = 1.0 - (1.0 - f.heard_by) * (1.0 - f.heard_by)
+    let th = atelier.THEMES[f.s.theme]
+    f.layer = TOPMOST
+    let n = f.heard.clone()
+    let room = if f.carded() { f.w - SIDE } else { f.w }
+    let most = std.f64.max(room - 110.0, 140.0)
+    // One line: its sign, a few words, and the keys among them.
+    let parts = keyed(n.line)
+    if parts.is_empty() {
+        let (t, _) = cut(sh, n.title, most, 12.5, MEDIUM)
+        parts.push(Part { text: t, cap: false })
+    }
+    let lw: f64 = 0.0
+    for q in parts { lw += if q.cap { key_wide(sh, q.text) } else { wide(sh, q.text, 12.5, MEDIUM) } }
+    let w = (lw + 49.0).ceil()
+    let h: f64 = 36.0
+    // Low over the picture, clear of the bar, where it hides the least.
+    let at = box(((room - w) * 0.5).round(), (f.h - f.foot() - 20.0 - h + (1.0 - see) * 8.0).round(), w, h)
+    let from = f.pieces.len()
+    f.fill(at, Fill { tint: th.panel, corner: 12.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.6 })
+    f.icon(mut sh, n.icon, box(at.x + 13.0, at.y + 10.5, 15.0, 15.0), atelier.between(th.panel, th.text, 0.62))
+    let x = at.x + 36.0
+    for q in parts {
+        x += if q.cap { f.key(sh, x, at.y + h * 0.5, q.text, th.panel) } else { f.words(sh, x, at.y + h * 0.5, lw + 4.0, q.text, 12.5, MEDIUM, th.strong) }
+    }
+    for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
+}
+
+struct Part { text: str, cap: bool }
+
+/// Takes "Press [e] to start" apart into words and keys.
+fn keyed(line: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let rest = line.clone()
+    while !rest.is_empty() {
+        let a = rest.find("[") ?? rest.len()
+        if a > 0 { out.push(Part { text: rest[..a].clone(), cap: false }) }
+        if a == rest.len() { break }
+        let z = rest.find("]") ?? rest.len() - 1
+        out.push(Part { text: rest[a + 1..z].clone(), cap: true })
+        rest = rest[z + 1..].clone()
+    }
+    out
 }

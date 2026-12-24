@@ -1,0 +1,410 @@
+/// Other files made of pictures: another kind, another size, no larger than so much, for one or for many.
+/// The panel says what is wanted, and the threads that read do the work.
+namespace atelier
+
+/// What a file that is made of a picture should be like.
+@derive(Copy, Eq)
+pub struct Spec {
+    /// One of `INTO`.
+    pub kind: u64 = 0
+    /// One of `SIZES`.
+    pub size: u64 = 0
+    /// From 1 to 100.
+    pub fine: i64 = 90
+    /// One of `LIMITS`.
+    pub most: u64 = 0
+    /// Keep what the camera wrote, and where it was.
+    pub told: bool = false
+    /// One of `PLACES`.
+    pub place: u64 = 0
+}
+
+/// The first leaves each picture the kind it is.
+pub const INTO: [str; 8] = ["As it is", "JPEG", "PNG", "HEIC", "WebP", "TIFF", "AVIF", "PDF"]
+const INTO_KIND: [str; 8] = ["", "jpg", "png", "heic", "webp", "tiff", "avif", "pdf"]
+const PDF: u64 = 7
+/// The longer side, in pixels; 0 leaves it.
+const SIZES: [u64; 8] = [0, 4096, 3000, 2048, 1600, 1200, 800, 400]
+const LIMITS: [u64; 7] = [0, 10_000_000, 5_000_000, 2_000_000, 1_000_000, 500_000, 200_000]
+pub const PLACES: [str; 4] = ["Beside it", "Folder “Exported”", "Desktop", "Downloads"]
+
+fn size_name(i: u64) -> str { if i == 0 { "As it is" } else { "${SIZES[i]} px" } }
+fn limit_name(i: u64) -> str { if i == 0 { "No limit" } else if LIMITS[i] >= 1_000_000 { "${LIMITS[i] / 1_000_000} MB" } else { "${LIMITS[i] / 1000} KB" } }
+
+/// The kind of file `path` becomes. What can't be written goes into a JPEG.
+fn into_kind(p: Spec, path: str, as_was: bool) -> str {
+    if p.kind > 0 { return INTO_KIND[p.kind].clone() }
+    let k = kind_of(path)
+    if k == "gif" && as_was { return k }
+    if can_write(k) && k != "gif" { k } else { "jpg" }
+}
+
+/// Whether a file of so many bytes would come out as it went in, as far as the panel goes.
+fn untouched(p: Spec, bytes: u64) -> bool { p.kind == 0 && p.size == 0 && (p.most == 0 || bytes <= LIMITS[p.most]) }
+
+/// Whether a kind has a quality to choose.
+fn lossy(kind: str) -> bool { kind == "jpg" || kind == "jpeg" || kind == "heic" || kind == "avif" }
+
+/// A picture as the bytes of a file. `like` is the file it came from.
+fn encoded(i: image.Image, kind: str, fine: i64, like: [u8], from: str, told: bool) -> Vec<u8> needs { sight.Sight } fails { image.Error } {
+    let k = if kind == "jpeg" || kind == "jfif" { "jpg" } else { kind }
+    if k == "jpg" || k == "png" || lent(k) {
+        // Pixels that the system opened are in the usual colours already.
+        let page = if k == "jpg" { image.flatten_rgba(i, 0xffffff)? } else { i.clone() }
+        if sight.Sight.write([page], k, clampf(fine.to_f64() / 100.0, 0.01, 1.0), like, told, !lent(from)) is .Some(b) { return b }
+        if lent(k) { fail .Unsupported }
+    }
+    if k == "jpg" { return image.jpeg_encode(image.flatten_rgba(i, 0xffffff)?, clampi(fine, 1, 100).to_u32())? }
+    encode(i, k)?
+}
+
+/// The same, no larger than `most` bytes: first by quality, then by size.
+fn held(i: image.Image, kind: str, spec: Spec, like: [u8], from: str) -> (Vec<u8>, u32, u32) needs { sight.Sight, std.tasks.Tasks } fails { image.Error } {
+    let most = LIMITS[spec.most]
+    let b = encoded(i, kind, spec.fine, like, from, spec.told)?
+    if most == 0 || b.len() <= most { return (b, i.w, i.h) }
+    let now = i.clone()
+    for _ in 0..12u64 {
+        if lossy(kind) {
+            // The best quality that is small enough, to within a few steps.
+            let lo: i64 = 30
+            let hi = std.num.max(spec.fine, 31)
+            let got: Option<Vec<u8>> = .None
+            let low = encoded(now, kind, lo, like, from, spec.told)?
+            if low.len() <= most {
+                got = .Some(low.clone())
+                while hi - lo > 3 {
+                    let mid = (lo + hi) / 2
+                    let t = encoded(now, kind, mid, like, from, spec.told)?
+                    if t.len() <= most { lo = mid; got = .Some(move t) } else { hi = mid }
+                }
+            }
+            if move got is .Some(g) { return (g, now.w, now.h) }
+            b = move low
+        } else {
+            let t = encoded(now, kind, spec.fine, like, from, spec.told)?
+            if t.len() <= most { return (t, now.w, now.h) }
+            b = move t
+        }
+        let k = clampf((most.to_f64() / b.len().to_f64()).sqrt() * 0.96, 0.35, 0.92)
+        let w = std.num.max((now.w.to_f64() * k).round().to_u64(), 1)
+        let h = std.num.max((now.h.to_f64() * k).round().to_u64(), 1)
+        if w < 24 || h < 24 { break }
+        now = fold(now, 0.0, 0.0, now.w.to_f64(), now.h.to_f64(), w, h, is_solid(now))
+    }
+    (b, now.w, now.h)
+}
+
+/// The picture a job is about with everything done to it, no longer than `long` on a side; 0 for as it is.
+fn made_of(j: Job, bytes: [u8], long: u64) -> image.Image needs { sight.Sight, std.tasks.Tasks } fails { image.Error } {
+    if j.img is .Some(i) {
+        let side = std.num.max(i.w, i.h).to_u64()
+        if long == 0 || long >= side { return i.clone() }
+        let k = long.to_f64() / side.to_f64()
+        return fold(i, 0.0, 0.0, i.w.to_f64(), i.h.to_f64(), std.num.max((i.w.to_f64() * k).round().to_u64(), 1), std.num.max((i.h.to_f64() * k).round().to_u64(), 1), is_solid(i))
+    }
+    let kind = kind_of(j.source)
+    let way = if lent(kind) { 1 } else { exif_of(bytes).way }
+    let q = Job { kind: .Full, path: j.path.clone(), source: j.source.clone() }
+    let e = j.edit.clone()
+    let k = 1.0
+    if e is .Some(d) { if long > 0 { k = std.f64.min(long.to_f64() / std.f64.max(d.w, d.h), 1.0) } }
+    if e is .Some(d) { if k < 0.9 { q.kind = .Pic; q.k = std.f64.min(k * d.place.scale() * 1.05, 1.0) } } else if long > 0 { q.kind = .Pic; q.w = long; q.h = long }
+    let (img, fw, fh) = if lent(kind) { borrow(bytes, kind, q)? } else { read(bytes, q, way)? }
+    let p = Pic.part(move img, fw, fh)
+    let d = if e is .Some(x) { x.clone() } else { let f = Edit.fresh(fw, fh); stand_up(mut f, way); f }
+    if e is .None && long > 0 { k = std.f64.min(long.to_f64() / std.f64.max(d.w, d.h), 1.0) }
+    draw(p, d, zoomed(k), std.num.max((d.w * k).round().to_u64(), 1), std.num.max((d.h * k).round().to_u64(), 1), Font.geist())
+}
+
+/// Work on whole pictures that ends in a file, or in a number.
+fn toil(j: Job, mut d: Done) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    d.why = try {
+        let bytes: Vec<u8> = if j.source.is_empty() { [] } else { std.sys.Fs.read(j.source)? }
+        match j.kind {
+            .Weigh | .Export => {
+                let as_was = j.edit is .None && !j.source.is_empty() && untouched(j.spec, bytes.len())
+                let kind = into_kind(j.spec, j.path, as_was)
+                // Nothing to change about the picture itself: not a pixel of it is touched.
+                let bare: Option<Vec<u8>> = if !as_was || kind != kind_of(j.source) { .None } else if j.spec.told || kind == "gif" { .Some(bytes.clone()) } else { bared(bytes, kind) }
+                let (out, w, h): (Vec<u8>, u32, u32) = if move bare is .Some(b) { (b, 0, 0) } else { held(made_of(j, bytes, SIZES[j.spec.size])?, kind, j.spec, bytes, kind_of(j.source))? }
+                d.bytes = out.len()
+                d.w = w.to_u64()
+                d.h = h.to_u64()
+                if j.kind is .Export { d.to = put_new(j.to, out)? }
+            }
+            .Pdf => {
+                let pages: Vec<image.Image> = []
+                for k in 0..j.more.len() {
+                    let b: Vec<u8> = std.sys.Fs.read(j.more[k].0)?
+                    let q = Job { kind: .Full, path: j.more[k].0.clone(), source: j.more[k].0.clone(), edit: .Some(j.more[k].1.clone()) }
+                    // Enough for a sheet of paper, and not so much that a few pages can't be sent.
+                    pages.push(image.flatten_rgba(made_of(q, b, 2400)?, 0xffffff)?)
+                }
+                let out = sight.Sight.write(pages, "pdf", 0.8, [], false, false)
+                let .Some(b) = move out else { fail image.Error.Unsupported }
+                d.bytes = b.len()
+                d.w = pages.len()
+                d.to = put_new(j.to, b)?
+            }
+            _ => ()
+        }
+        ""
+    } catch {
+        std.sys.IoError { .. } => "It can’t be read, or written there"
+        image.Error.PixelLimit { w, h } => "$w × $h is too large"
+        image.Error.Unsupported => "This Mac can’t write that kind"
+        image.Error.Malformed => "It is too large for that kind, or damaged"
+    }
+}
+
+/// Writes a file under a name nobody has, and says which it was.
+fn put_new(want: str, b: Vec<u8>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let up = std.path.parent(want) ?? ""
+    if !up.is_empty() { std.sys.Fs.make_dir_all(up)? }
+    let to = unused(want)
+    std.sys.Fs.write_atomic(to, b)?
+    to
+}
+
+/// `want`, or `want` with a number behind it when there is such a file.
+fn unused(want: str) -> str needs { std.sys.Fs } {
+    let kind = kind_of(want)
+    let stem = if kind.is_empty() { want.clone() } else { want[..want.len() - kind.len() - 1].clone() }
+    let to = want.clone()
+    for n in 2..9999u64 {
+        if !(std.sys.Fs.exists(to) ?? false) { return to }
+        to = if kind.is_empty() { "$stem-$n" } else { "$stem-$n.$kind" }
+    }
+    to
+}
+
+// ---------------------------------------------------------------- without what the camera wrote
+
+/// The same file, to the last pixel, without the place, the camera, the day and the words in it. Nothing for kinds
+/// that have to be written again.
+fn bared(b: [u8], kind: str) -> Option<Vec<u8>> {
+    if b.len() > 16 && b[0] == 0xff && b[1] == 0xd8 { return .Some(bare_jpeg(b)) }
+    if b.len() > 40 && b[0] == 0x89 && b[1] == 'P' { return .Some(bare_png(b)) }
+    .None
+}
+
+priv fn bare_jpeg(b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(b.len())
+    out.push(0xff)
+    out.push(0xd8)
+    let way = exif_of(b).way
+    // Which way is up has to stay, or the picture would fall over.
+    if way > 1 { for x in [0xffu8, 0xe1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, way.to_u8(), 0, 0, 0, 0, 0, 0] { out.push(x) } }
+    let at: u64 = 2
+    while at + 4 < b.len() && b[at] == 0xff && b[at + 1] != 0xda {
+        let kind = b[at + 1]
+        let end = std.num.min(at + 2 + ((b[at + 2].to_u64() << 8) | b[at + 3].to_u64()), b.len())
+        // Colours stay; the rest of what isn't the picture goes.
+        let icc = kind == 0xe2 && at + 8 < b.len() && b[at + 4] == 'I' && b[at + 5] == 'C' && b[at + 6] == 'C'
+        if kind < 0xe0 || kind == 0xe0 || kind == 0xee || icc { if kind != 0xfe { pour(mut out, b[at..end]) } }
+        at = end
+    }
+    // Some cameras put a second picture behind the first, with its own facts.
+    let end = b.len()
+    let k = at
+    while k + 3 < b.len() {
+        if b[k] != 0xff || b[k + 1] == 0 || b[k + 1] == 0xff || b[k + 1] >= 0xd0 && b[k + 1] <= 0xd7 { k += 1; continue }
+        if b[k + 1] == 0xd9 { break }
+        k += 2 + ((b[k + 2].to_u64() << 8) | b[k + 3].to_u64())
+    }
+    if k + 1 < b.len() && b[k] == 0xff && b[k + 1] == 0xd9 { end = k + 2 }
+    pour(mut out, b[at..end])
+    out
+}
+
+priv fn bare_png(b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(b.len())
+    pour(mut out, b[0..8])
+    let at: u64 = 8
+    while at + 12 <= b.len() {
+        let end = at + 12 + num(b, at, 4, false)
+        if end > b.len() { break }
+        let kind = std.text.from_utf8_lossy(b[at + 4..at + 8])
+        if !(kind == "eXIf" || kind == "tEXt" || kind == "iTXt" || kind == "zTXt" || kind == "tIME") { pour(mut out, b[at..end]) }
+        at = end
+    }
+    out
+}
+
+// ---------------------------------------------------------------- the panel
+
+/// What the last look at the panel would come to.
+pub struct Weight { pub of: str = "", pub bytes: u64 = 0, pub w: u64 = 0, pub h: u64 = 0, pub why: str = "" }
+
+/// The pictures that what is done now is for: those chosen among all of them, or the one that is open.
+pub fn Session.these(s: Session) -> Vec<u64> {
+    if s.docs.len() == 0 { return [] }
+    if s.sheeted() { s.meant_ones() } else { [s.here()] }
+}
+
+pub fn Session.ask_export(mut s: Session) {
+    if s.these().len() == 0 { return }
+    s.close_rack(false)
+    s.mode = .Export
+    s.opt_at = 0
+    s.export.place = if s.these().len() > 1 { 1 } else { 0 }
+    s.weight = Weight {}
+    s.rev += 1
+}
+
+/// The work of making `i` into a file. Nothing where there is no picture to make it of.
+fn Session.toil_for(s: Session, i: u64, kind: JobKind) -> Job {
+    let d = s.docs[i]
+    let j = Job { kind, path: d.path.clone(), source: if d.made { "" } else { d.source.clone() }, spec: s.export }
+    if d.made {
+        if d.pic is .Some(p) { j.img = .Some(if d.edit.same(d.base) { p.levels[0].clone() } else { p.levels[0].clone() }) }
+    }
+    // Without anything done to it the file says itself how it stands.
+    if d.known() && !d.edit.same(d.base) { j.edit = .Some(d.edit.clone()) }
+    j
+}
+
+/// What the panel would come to, for the first picture; read again whenever something in it changes.
+fn Session.want_weight(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
+    if !(s.mode is .Export) || s.export.kind == PDF { return .None }
+    let all = s.these()
+    if all.len() == 0 { return .None }
+    let i = all[0]
+    let p = s.export
+    let of = "$i ${s.docs[i].rev} ${p.kind} ${p.size} ${p.fine} ${p.most} ${p.told}"
+    if of == s.weight.of || s.weighing { return .None }
+    s.weight = Weight { of, bytes: s.weight.bytes, w: s.weight.w, h: s.weight.h }
+    s.weighing = true
+    let j = s.toil_for(i, .Weigh)
+    if s.docs[i].made { j.img = s.made_pic(i) }
+    .Some(move j)
+}
+
+/// A picture that has no file, as it looks.
+fn Session.made_pic(s: Session, i: u64) -> Option<image.Image> needs { std.tasks.Tasks } {
+    match s.docs[i].pic { .Some(p) => .Some(finish(p, s.docs[i].edit, s.font)), .None => .None }
+}
+
+fn Session.export_rows(s: Session) -> Vec<Row> {
+    let p = s.export
+    let all = s.these()
+    let n = all.len()
+    let out: Vec<Row> = [row("Format", .Choice, INTO[p.kind])]
+    if p.kind == PDF {
+        out.push(row("Into", .Choice, PLACES[p.place]))
+        out.push(row("Will be", .Note, if n == 1 { "One page" } else { "One file, $n pages" }))
+        out.push(deed("Export the PDF", ENTER, "save"))
+        return out
+    }
+    let i = if n > 0 { all[0] } else { 0 }
+    let was = if n > 0 { s.docs[i].bytes } else { 0 }
+    let same = n > 0 && untouched(p, was) && !s.docs[i].made && s.docs[i].edit.same(s.docs[i].base)
+    out.push(row("Longer side", .Choice, size_name(p.size)))
+    if !same && n > 0 && lossy(into_kind(p, s.docs[i].path, false)) { out.push(row("Quality", .Amount, "${p.fine}")) }
+    out.push(row("No more than", .Choice, limit_name(p.most)))
+    out.push(row("Camera and place", .Toggle, if p.told { "1" } else { "" }))
+    out.push(row("Into", .Choice, PLACES[p.place]))
+    let w = s.weight
+    out.push(row(if n > 1 { "The first" } else { "Will be" }, .Note, if !w.why.is_empty() { w.why.clone() } else if w.bytes == 0 { "…" } else if w.w == 0 { "The same pixels" } else { "${w.w} × ${w.h}" }))
+    if w.bytes > 0 && w.why.is_empty() { out.push(row("", .Note, "${heavy(w.bytes)}${if was > 0 { ", was ${heavy(was)}" } else { "" }}")) }
+    out.push(deed(if n > 1 { "Export $n pictures" } else { "Export" }, ENTER, "save"))
+    out
+}
+
+fn turned_by(now: u64, by: i64, n: u64) -> u64 { let m = n.to_i64(); (((now.to_i64() + by) % m + m) % m).to_u64() }
+
+fn Session.export_by(mut s: Session, name: str, by: i64) {
+    match name {
+        "Format" => s.export.kind = turned_by(s.export.kind, if by > 0 { 1 } else { 0 - 1 }, INTO.len())
+        "Longer side" => s.export.size = turned_by(s.export.size, if by > 0 { 1 } else { 0 - 1 }, SIZES.len())
+        "Quality" => s.export.fine = clampi(s.export.fine + by, 5, 100)
+        "No more than" => s.export.most = turned_by(s.export.most, if by > 0 { 1 } else { 0 - 1 }, LIMITS.len())
+        "Camera and place" => s.export.told = !s.export.told
+        "Into" => s.export.place = turned_by(s.export.place, if by > 0 { 1 } else { 0 - 1 }, PLACES.len())
+        _ => ()
+    }
+}
+
+/// The folder that what is made of picture `i` goes into.
+fn Session.into(s: Session, i: u64) -> str {
+    let up = std.path.parent(s.docs[i].path) ?? ""
+    match s.export.place {
+        1 => if up.is_empty() { "Exported".clone() } else { std.path.join(up, "Exported") }
+        2 => "${s.tilde}/Desktop"
+        3 => "${s.tilde}/Downloads"
+        _ => up.clone()
+    }
+}
+
+/// A file's name without its kind.
+fn stem_of(name: str) -> str { let k = kind_of(name); if k.is_empty() { name.clone() } else { name[..name.len() - k.len() - 1].clone() } }
+
+fn Session.export_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.export.kind == PDF { s.join_these(); return }
+    let all = s.these()
+    s.mode = s.base()
+    for i in all {
+        let j = s.toil_for(i, .Export)
+        if s.docs[i].made { j.img = s.made_pic(i) }
+        let as_was = untouched(s.export, s.docs[i].bytes) && !s.docs[i].made && s.docs[i].edit.same(s.docs[i].base)
+        let name = "${stem_of(s.docs[i].name)}.${into_kind(s.export, s.docs[i].path, as_was)}"
+        let up = s.into(i)
+        j.to = if up.is_empty() { name } else { std.path.join(up, name) }
+        s.chores.push(move j)
+    }
+    s.start_chores(all.len(), "Exported")
+}
+
+/// One document of all the pictures that are chosen, a page to each.
+fn Session.join_these(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let all = s.these()
+    s.mode = s.base()
+    let more: Vec<(str, Edit)> = []
+    for i in all {
+        if s.docs[i].made { continue }
+        s.know_size(i)
+        if s.docs[i].known() { more.push((s.docs[i].source.clone(), s.docs[i].edit.clone())) }
+    }
+    if more.len() == 0 { s.warn("Save it first, then it can go into a PDF"); return }
+    let up = s.into(all[0])
+    let name = "${stem_of(s.docs[all[0]].name)}.pdf"
+    s.chores.push(Job { kind: .Pdf, path: s.docs[all[0]].path.clone(), source: "", more, to: if up.is_empty() { name } else { std.path.join(up, name) } })
+    s.start_chores(1, "Joined into")
+}
+
+/// Reads just enough of picture `i` to know how it stands.
+fn Session.know_size(mut s: Session, i: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.docs[i].known() || !s.docs[i].why.is_empty() || s.docs[i].made { return }
+    let j = s.job(i, .Thumb, 224, 148, 0.0)
+    s.arrive(work(j))
+}
+
+fn Session.start_chores(mut s: Session, n: u64, did: str) {
+    if s.chores_all == s.chores_done { s.chores_all = 0; s.chores_done = 0; s.chores_bad = 0 }
+    s.chores_all += n
+    s.chores_did = did.clone()
+    s.rev += 1
+}
+
+/// How much of the work in the background is still to do, in words.
+pub fn Session.toiling(s: Session) -> str {
+    if s.chores_all > s.chores_done { return if s.chores_all == 1 { "Working…" } else { "${s.chores_done + 1} of ${s.chores_all}…" } }
+    if s.to_save.len() > 0 { return "Saving, ${s.to_save.len()} to go…" }
+    if s.traits_wanted { let n = s.unread(); if n > 0 { return "Reading, $n to go…" } }
+    ""
+}
+
+/// A file was made, or couldn't be.
+fn Session.made_file(mut s: Session, d: Done) {
+    s.chores_done += 1
+    if !d.why.is_empty() { s.chores_bad += 1 }
+    if s.chores_done < s.chores_all { return }
+    let n = s.chores_all - s.chores_bad
+    if n == 0 { s.warn(d.why.clone()); return }
+    s.made_last = d.to.clone()
+    let name = std.path.file_name(d.to) ?? d.to.clone()
+    let up = s.short(std.path.parent(d.to) ?? "")
+    if s.chores_bad > 0 { s.warn("${s.chores_did} $n, but ${s.chores_bad} couldn’t be written") }
+    else if n == 1 { s.say("${s.chores_did} $name  ·  ${heavy(d.bytes)}") } else { s.say("${s.chores_did} $n pictures  ·  in $up") }
+}

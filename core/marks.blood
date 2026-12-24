@@ -98,9 +98,35 @@ priv fn shade(mut out: image.Image, m: Mask, by: f64, clip: Box4) needs { std.ta
 
 /// The corners of a two-point mark, as the picture is turned now.
 priv fn corners(m: Mark, t: Affine) -> Vec<P2> {
+    if m.at.len() > 2 { let out: Vec<P2> = []; for p in m.at { out.push(t.at(p)) }; return out }
     let a = m.at[0]
     let b = m.at[m.at.len() - 1]
     [t.at(a), t.at(p2(b.x, a.y)), t.at(b), t.at(p2(a.x, b.y))]
+}
+
+/// What an area covers, with its soft edge, or all but that.
+fn area_mask(m: Mark, t: Affine, clip: Box4, w: u64, h: u64) -> Mask {
+    let ps = corners(m, t)
+    let soft = m.soft * t.scale()
+    let mask = Mask.over(if m.out { clip } else { span_of(ps).grow(soft * 1.5).meet(clip) }, w, h)
+    if mask.w == 0 || mask.h == 0 { return mask }
+    mask.fill(inside_edges(ps))
+    mask.feather(soft)
+    if m.out { mask.invert() }
+    mask
+}
+
+/// Puts `from` where the mask is, in place of what is there.
+fn let_in(mut out: image.Image, mask: Mask, from: image.Image, clip: Box4) {
+    let w = out.w.to_u64()
+    for y in 0..mask.h {
+        for x in 0..mask.w {
+            let c = mask.on[y * mask.w + x]
+            if c <= 0.0 || !clip.grow(0.5).holds(p2((x.to_i64() + mask.x).to_f64() + 0.5, (y.to_i64() + mask.y).to_f64() + 0.5)) { continue }
+            let o = ((y + mask.y.to_u64()) * w + x + mask.x.to_u64()) * 4
+            for i in 0..4u64 { out.pixels[o + i] = (out.pixels[o + i].to_f32() * (1.0 - c) + from.pixels[o + i].to_f32() * c + 0.5).to_u8() }
+        }
+    }
 }
 
 priv fn inside_edges(ps: [P2]) -> Vec<Edge> {
@@ -249,11 +275,42 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             shade(mut out, mask, std.f64.max(thin * 1.6, 1.2), clip)
             ink(mut out, mask, m.tint, 1.0, clip)
         }
-        .Glow => {
+        .Glow => ink(mut out, area_mask(m, t, clip, w, h), m.tint, 0.38, clip)
+        .Fill => ink(mut out, area_mask(m, t, clip, w, h), m.tint, 1.0, clip)
+        .Dim => ink(mut out, area_mask(m, t, clip, w, h), 0x000000, 0.66, clip)
+        .Clear | .Grey => {
+            let mask = area_mask(m, t, clip, w, h)
+            let gone = m.kind is .Clear
+            for y in 0..mask.h { for x in 0..mask.w {
+                let c = mask.on[y * mask.w + x]
+                if c <= 0.0 { continue }
+                let o = ((y + mask.y.to_u64()) * w + x + mask.x.to_u64()) * 4
+                if gone { out.pixels[o + 3] = (out.pixels[o + 3].to_f32() * (1.0 - c) + 0.5).to_u8(); continue }
+                let v = out.pixels[o].to_f32() * 0.2126 + out.pixels[o + 1].to_f32() * 0.7152 + out.pixels[o + 2].to_f32() * 0.0722
+                for i in 0..3u64 { out.pixels[o + i] = (out.pixels[o + i].to_f32() * (1.0 - c) + v * c + 0.5).to_u8() }
+            } }
+        }
+        // Only the one who has the picture as it was can put that back.
+        .Same => ()
+        .Edge => {
             let ps = corners(m, t)
-            let mask = Mask.over(span_of(ps), w, h)
-            mask.fill(inside_edges(ps))
-            ink(mut out, mask, m.tint, 0.38, clip)
+            let thin = std.f64.max(r * 0.62, 0.55)
+            let mask = Mask.over(span_of(ps).grow(thin + 1.0), w, h)
+            for i in 0..ps.len() { mask.line(ps[i], ps[(i + 1) % ps.len()], thin) }
+            shade(mut out, mask, std.f64.max(thin * 1.6, 1.2), clip)
+            ink(mut out, mask, m.tint, 1.0, clip)
+        }
+        .Bar => {
+            // A bar over something nobody should read: no soft edge that lets any of it through.
+            let ps = corners(m, t)
+            let b = span_of(ps)
+            for y in std.f64.max(b.y.floor(), 0.0).to_u64()..std.num.min(std.f64.max((b.y + b.h).ceil(), 0.0).to_u64(), h) { for x in std.f64.max(b.x.floor(), 0.0).to_u64()..std.num.min(std.f64.max((b.x + b.w).ceil(), 0.0).to_u64(), w) {
+                let c = p2(x.to_f64() + 0.5, y.to_f64() + 0.5)
+                if !clip.grow(0.5).holds(c) { continue }
+                let q = (y * w + x) * 4
+                for n in 0..3u64 { out.pixels[q + n] = ((m.tint >> (16 - n.to_u32() * 8)) & 255).to_u8() }
+                out.pixels[q + 3] = 255
+            } }
         }
         .Words => {
             let to = m.set.then(t)
@@ -286,10 +343,8 @@ fn put_mark(mut out: image.Image, m: Mark, e: Edit, t: Affine, clip: Box4, f: Fo
             ink(mut out, mask, m.tint, 1.0, clip)
         }
         .Blur | .Pixels => {
-            let ps = corners(m, t)
-            let mask = Mask.over(span_of(ps).meet(clip), w, h)
+            let mask = area_mask(m, t, clip, w, h)
             if mask.w == 0 || mask.h == 0 { return }
-            mask.fill(inside_edges(ps))
             if m.kind is .Blur { lay_over(mut out, mask, clip, e.reach(m.size.to_i64()) * k, 0.0) } else { lay_over(mut out, mask, clip, 0.0, std.f64.max(m.size * k, 2.0)) }
         }
     }

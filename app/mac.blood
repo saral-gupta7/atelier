@@ -11,6 +11,9 @@ pub extern service Cocoa {
     fn ask_at(o: u64, m: u64, i: u64) -> u64 = "objc_msgSend";
     fn ask_two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
     fn ask_four(o: u64, m: u64, a: u64, b: u64, c: u64, d: u64) -> u64 = "objc_msgSend";
+    /// Whether the user lets Atelier see the screen, and the system's own question about it.
+    fn may_see() -> u8 = "CGPreflightScreenCaptureAccess";
+    fn ask_to_see() -> u8 = "CGRequestScreenCaptureAccess";
     fn ask_text(o: u64, m: u64, t: std.ffi.CStr) -> u64 = "objc_msgSend";
 }
 
@@ -61,6 +64,20 @@ pub fn Mac.full(mut m: Mac) -> bool needs { Cocoa } {
         return on
     }
     false
+}
+
+/// Whether screenshots are allowed. The system asks once; after that it is for the user to change in its settings.
+pub fn may_shoot() -> bool needs { Cocoa } { if std.os.target_os() == 1 { return Cocoa.may_see() != 0 }; false }
+pub fn ask_to_shoot() needs { Cocoa } { if std.os.target_os() == 1 { let _ = Cocoa.ask_to_see() } }
+
+/// The fine cross for drawing round something, which the window kit doesn't have.
+pub fn cross_pointer() needs { Cocoa } {
+    if std.os.target_os() == 1 { let _ = Cocoa.ask(Cocoa.ask(Cocoa.kind(c"NSCursor"), Cocoa.name(c"crosshairCursor")), Cocoa.name(c"set")) }
+}
+
+/// Puts Atelier in front of the other programs.
+pub fn come_forward() needs { Cocoa } {
+    if std.os.target_os() == 1 { let _ = Cocoa.ask_at(Cocoa.ask(Cocoa.kind(c"NSApplication"), Cocoa.name(c"sharedApplication")), Cocoa.name(c"activateIgnoringOtherApps:"), 1) }
 }
 
 /// Shows or hides the three round buttons.

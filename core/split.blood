@@ -71,20 +71,6 @@ pub fn Splits.even(mut s: Splits) {
     }
 }
 
-/// Makes a pane wider or taller by `by` of what it is cut from.
-pub fn Splits.size(mut s: Splits, pane: u64, down: bool, by: f64) {
-    let at = node_of(s, pane)
-    while at is .Some(i) {
-        let .Some(up) = s.nodes[i].up else { return }
-        if s.nodes[up].down == down {
-            let sign = if s.nodes[up].a == i { by } else { 0.0 - by }
-            s.nodes[up].share = clampf(s.nodes[up].share + sign, 0.1, 0.9)
-            return
-        }
-        at = .Some(up)
-    }
-}
-
 /// Where every pane goes in `r`.
 pub fn Splits.place(s: Splits, r: Box4, gap: f64) -> Vec<Placed> {
     let out: Vec<Placed> = []

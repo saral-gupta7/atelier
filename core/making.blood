@@ -1,0 +1,683 @@
+/// New pictures out of old ones: what a picture is of, cut out; a page, laid flat; a picture on a background; and
+/// several on one sheet. None of them touches the file it comes from.
+namespace atelier
+
+/// A sheet to lay pictures on, in pixels.
+pub struct Leaf { w: u64, h: u64, cells: Vec<Box4> = [], corner: f64 = 0.0, lift: f64 = 0.0, ground: Ground }
+
+/// What pictures lie on: one colour that goes over into another, or nothing.
+pub struct Ground { pub name: str, pub a: u32 = 0, pub b: u32 = 0, pub clear: bool = false }
+
+pub const GROUNDS: [Ground; 12] = [
+    Ground { name: "Paper", a: 0xf8f6f1, b: 0xefebe2 }
+    Ground { name: "Mist", a: 0xeef1f5, b: 0xd3dce6 }
+    Ground { name: "Dawn", a: 0xfde2cf, b: 0xeeb0b6 }
+    Ground { name: "Dusk", a: 0x454a84, b: 0xb97a94 }
+    Ground { name: "Sea", a: 0xb4dcdc, b: 0x4b86ab }
+    Ground { name: "Moss", a: 0xd6e3c8, b: 0x7fa587 }
+    Ground { name: "Sand", a: 0xe9d9c0, b: 0xc79f79 }
+    Ground { name: "Night", a: 0x262c40, b: 0x0f121b }
+    Ground { name: "Ink", a: 0x121316, b: 0x121316 }
+    Ground { name: "Theme", a: 0, b: 0 }
+    Ground { name: "Its own", a: 0, b: 0 }
+    Ground { name: "None", clear: true }
+]
+
+/// A picture on a background.
+@derive(Copy, Eq)
+pub struct Stage { pub ground: u64 = 2, pub pad: i64 = 8, pub corner: i64 = 12, pub lift: i64 = 50, pub shape: u64 = 0 }
+
+/// Several pictures on one sheet.
+pub struct Collage { pub docs: Vec<str> = [], pub style: u64 = 0, pub turn: u64 = 0, pub gap: i64 = 8, pub pad: i64 = 24, pub corner: i64 = 0, pub ground: u64 = 0, pub shape: u64 = 0, pub lift: i64 = 0 }
+
+pub const STYLES: [str; 5] = ["Rows", "Columns", "One large", "Even", "As the splits"]
+/// The shapes a page can have: as it comes, or a shape of its own.
+const PAGES: [(str, f64); 7] = [("As it comes", 0.0), ("1:1", 1.0), ("4:5", 0.8), ("3:2", 1.5), ("16:9", 1.7777777), ("9:16", 0.5625), ("A4", 0.7070707)]
+
+fn shade_part(c: u32, by: u32) -> f64 { ((c >> by) & 255).to_f64() }
+
+/// Fills a picture with a ground that goes over from corner to corner.
+fn lay_ground(mut out: image.Image, g: Ground) needs { std.tasks.Tasks } {
+    if g.clear { return }
+    let (w, h) = (out.w.to_u64(), out.h.to_u64())
+    std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { y, row =>
+        for x in 0..w {
+            let t = (x.to_f64() / w.to_f64() * 0.45 + y.to_f64() / h.to_f64() * 0.55)
+            let q = t * t * (3.0 - 2.0 * t)
+            // A grain too fine to see keeps the steps between colours out of sight.
+            let n = ((x * 73856093) ^ (y * 19349663)) % 97
+            let d = n.to_f64() / 97.0 - 0.5
+            for k in 0..3u32 {
+                let s = 16 - k * 8
+                row[x * 4 + k.to_u64()] = clampf((shade_part(g.a, s) * (1.0 - q) + shade_part(g.b, s) * q + d + 0.5).floor(), 0.0, 255.0).to_u8()
+            }
+            row[x * 4 + 3] = 255
+        }
+    }
+}
+
+/// How far a point is outside a box with round corners; less than nothing inside.
+fn outside(x: f64, y: f64, at: Box4, r: f64) -> f64 {
+    let dx = (x - at.x - at.w * 0.5).abs() - at.w * 0.5 + r
+    let dy = (y - at.y - at.h * 0.5).abs() - at.h * 0.5 + r
+    std.f64.hypot(std.f64.max(dx, 0.0), std.f64.max(dy, 0.0)) + std.f64.min(std.f64.max(dx, dy), 0.0) - r
+}
+
+/// Lays `pic` at a place on `out`, with round corners and a soft shadow.
+fn lay_card(mut out: image.Image, pic: image.Image, x0: u64, y0: u64, corner: f64, lift: f64, unit: f64) needs { std.tasks.Tasks } {
+    let (w, h) = (out.w.to_u64(), out.h.to_u64())
+    let at = Box4 { x: x0.to_f64(), y: y0.to_f64(), w: pic.w.to_f64(), h: pic.h.to_f64() }
+    let r = std.f64.min(corner, std.f64.min(at.w, at.h) * 0.5)
+    // Two shadows, as in daylight: a wide faint one, and one close to the edge.
+    let wide = 0.045 * unit
+    let near = 0.010 * unit
+    let far = if lift > 0.0 { wide * 2.0 } else { 1.0 }
+    let low = Box4 { y: at.y + wide * 0.42, ..at }
+    let close = Box4 { y: at.y + near * 0.45, ..at }
+    let src: [u8] = pic.pixels
+    let pw = pic.w.to_u64()
+    let ph = pic.h.to_u64()
+    std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { y, row =>
+        let fy = y.to_f64() + 0.5
+        if fy < at.y - far || fy > at.y + at.h + far * 1.5 { return }
+        let x1 = std.f64.max(at.x - far, 0.0).to_u64()
+        let x2 = std.num.min((at.x + at.w + far).ceil().to_u64(), w)
+        for x in x1..x2 {
+            let fx = x.to_f64() + 0.5
+            let k = x * 4
+            let mine = clampf(0.5 - outside(fx, fy, at, r), 0.0, 1.0)
+            if lift > 0.0 && mine < 1.0 {
+                let a = fall(outside(fx, fy, low, r), wide) * 0.42 * lift
+                let b = fall(outside(fx, fy, close, r), near) * 0.26 * lift
+                let s = 1.0 - (1.0 - a) * (1.0 - b)
+                let had = row[k + 3].to_f64() / 255.0
+                let all = s + had * (1.0 - s)
+                if all > 0.0 { for c in 0..3u64 { row[k + c] = (row[k + c].to_f64() * had * (1.0 - s) / all + 0.5).to_u8() } }
+                row[k + 3] = (all * 255.0 + 0.5).to_u8()
+            }
+            if mine > 0.0 && y >= y0 && y < y0 + ph && x >= x0 && x < x0 + pw {
+                let q = ((y - y0) * pw + x - x0) * 4
+                let s = mine * src[q + 3].to_f64() / 255.0
+                let had = row[k + 3].to_f64() / 255.0
+                let all = s + had * (1.0 - s)
+                if all > 0.0 { for c in 0..3u64 { row[k + c] = clampf((src[q + c].to_f64() * s + row[k + c].to_f64() * had * (1.0 - s)) / all + 0.5, 0.0, 255.0).to_u8() } }
+                row[k + 3] = clampf(all * 255.0 + 0.5, 0.0, 255.0).to_u8()
+            }
+        }
+    }
+}
+
+fn fall(d: f64, reach: f64) -> f64 { let t = clampf(0.5 - d / (reach * 2.0), 0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+
+/// The ground a choice stands for, in the colours of the theme or of the picture.
+fn Session.ground_of(s: Session, i: u64, doc: u64) -> Ground needs { std.tasks.Tasks } {
+    let g = GROUNDS[std.num.min(i, GROUNDS.len() - 1)]
+    let th = THEMES[s.theme]
+    if g.name == "Theme" { return Ground { name: g.name.clone(), a: between(th.panel, th.accent, 0.42), b: between(th.ground, th.accent, 0.12) } }
+    if g.name == "Its own" && doc < s.docs.len() {
+        let c = palette_of(s.whole_pic(doc, 96, 96))
+        if c.len() == 0 { return Ground { name: g.name.clone(), a: 0xf8f6f1, b: 0xefebe2 } }
+        let a = between(c[0], 0xffffff, 0.34)
+        return Ground { name: g.name.clone(), a, b: between(if c.len() > 1 { c[1] } else { c[0] }, 0x101218, 0.22) }
+    }
+    Ground { name: g.name.clone(), a: g.a, b: g.b, clear: g.clear }
+}
+
+// ---------------------------------------------------------------- one picture on a background
+
+fn stage_size(e: Edit, p: Stage) -> (f64, f64) {
+    let pad = std.f64.max(e.w, e.h) * p.pad.to_f64() / 100.0
+    let (w, h) = (e.w + pad * 2.0, e.h + pad * 2.0)
+    let r = PAGES[p.shape].1
+    if r <= 0.0 { return (w.round(), h.round()) }
+    if w / h > r { (w.round(), (w / r).round()) } else { ((h * r).round(), h.round()) }
+}
+
+/// The picture on its background, `k` pixels to a pixel.
+fn Session.staged(s: Session, doc: u64, k: f64) -> image.Image needs { std.tasks.Tasks } {
+    let e = s.docs[doc].edit
+    let (fw, fh) = stage_size(e, s.stage)
+    let w = std.num.max((fw * k).round().to_u64(), 1)
+    let h = std.num.max((fh * k).round().to_u64(), 1)
+    let out = blank(w, h)
+    lay_ground(mut out, s.ground_of(s.stage.ground, doc))
+    let .Some(p) = s.docs[doc].best() else { return out }
+    let cw = std.num.max((e.w * k).round().to_u64(), 1)
+    let ch = std.num.max((e.h * k).round().to_u64(), 1)
+    let pic = draw(p, e, zoomed(k), cw, ch, s.font)
+    let unit = std.f64.max(e.w, e.h) * k
+    lay_card(mut out, pic, (w - std.num.min(cw, w)) / 2, (h - std.num.min(ch, h)) / 2, s.stage.corner.to_f64() / 400.0 * unit, s.stage.lift.to_f64() / 100.0, unit)
+    out
+}
+
+pub fn Session.start_stage(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if !s.to_one() { return }
+    s.mode = .Stage
+    s.opt_at = 0
+    s.wet += 1
+}
+
+/// Goes to one picture by itself, whatever was open. False when there is none.
+fn Session.to_one(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.docs.len() == 0 { return false }
+    if s.sheeted() { s.open_choice() }
+    s.close_rack(false)
+    if s.open_panes() > 1 { s.alone = true }
+    s.wipe = .None
+    s.info = false
+    s.mode = .Normal
+    s.need()
+}
+
+// ---------------------------------------------------------------- several on one sheet
+
+/// Rows that each fill the page from side to side, with nothing cut off. `a` is how wide each is to its height.
+fn justified(a: Vec<f64>, rows: u64, w: f64, gap: f64) -> (Vec<Box4>, f64) {
+    let n = a.len()
+    let m = std.num.min(std.num.max(rows, 1), n)
+    let sum = 0.0
+    for x in a { sum += x }
+    let want = sum / m.to_f64()
+    // Which go together so that the rows are most alike.
+    let cost: Vec<Vec<f64>> = []
+    let cut: Vec<Vec<u64>> = []
+    for _ in 0..=m { cost.push(Vec.filled(n + 1, 1.0e30)); cut.push(Vec.filled(n + 1, 0)) }
+    cost[0][0] = 0.0
+    for r in 1..=m { for e in r..=n {
+        let t = 0.0
+        let k = e
+        while k >= r {
+            t += a[k - 1]
+            let c = cost[r - 1][k - 1] + (t - want) * (t - want)
+            if c < cost[r][e] { cost[r][e] = c; cut[r][e] = k - 1 }
+            k -= 1
+        }
+    } }
+    let ends: Vec<u64> = [n]
+    let r = m
+    let e = n
+    while r > 0 { e = cut[r][e]; ends.push(e); r -= 1 }
+    let out: Vec<Box4> = []
+    let y = 0.0
+    for q in 0..m {
+        let from = ends[m - q]
+        let to = ends[m - q - 1]
+        let t = 0.0
+        for i in from..to { t += a[i] }
+        let h = (w - gap * (to - from - 1).to_f64()) / t
+        let x = 0.0
+        for i in from..to { out.push(Box4 { x, y, w: a[i] * h, h }); x += a[i] * h + gap }
+        y += h + gap
+    }
+    (out, y - gap)
+}
+
+/// The same with columns.
+fn columned(a: Vec<f64>, cols: u64, w: f64, gap: f64) -> (Vec<Box4>, f64) {
+    let b: Vec<f64> = []
+    for x in a { b.push(1.0 / x) }
+    let (cells, wide) = justified(b, cols, 1000.0, gap)
+    // Made for a height, then sized to the width. The gaps keep their size.
+    let _ = wide
+    let n = std.num.min(std.num.max(cols, 1), a.len()).to_f64()
+    let high = 1000.0
+    for _ in 0..24u64 {
+        let (_, q) = justified(b, cols, high, gap)
+        high = high * std.f64.max(w - gap * (n - 1.0), 1.0) / std.f64.max(q - gap * (n - 1.0), 1.0)
+    }
+    cells = justified(b, cols, high, gap).0
+    let out: Vec<Box4> = []
+    for c in cells { out.push(Box4 { x: c.y, y: c.x, w: c.h, h: c.w }) }
+    (out, high)
+}
+
+/// Where pictures of these shapes go on a page `w` wide, and how high it gets. `want` is the shape it should come close to.
+fn cells_for(a: Vec<f64>, style: u64, w: f64, gap: f64, want: f64) -> (Vec<Box4>, f64) {
+    let n = a.len()
+    if n == 0 { return ([], w) }
+    let best: (Vec<Box4>, f64) = justified(a, 1, w, gap)
+    let how = 1.0e30
+    let r = if want > 0.0 { want } else { 1.35 }
+    if style == 2 && n > 1 {
+        let g = gap
+        let rest: Vec<f64> = []
+        let inv = 0.0
+        for i in 1..n { rest.push(a[i]); inv += 1.0 / a[i] }
+        // The large one at the left, the others under each other beside it, as high as it is.
+        let k = 1.0 / inv
+        let h = (w - g + g * (n - 2).to_f64() * k) / (a[0] + k)
+        let c = w - g - a[0] * h
+        let beside: Vec<Box4> = [Box4 { x: 0.0, y: 0.0, w: a[0] * h, h }]
+        let y = 0.0
+        for x in rest { beside.push(Box4 { x: a[0] * h + g, y, w: c, h: c / x }); y += c / x + g }
+        // Or above, with the others in rows below.
+        for m in 1..=std.num.min(n - 1, 3) {
+            let (low, lh) = justified(rest, m, w, g)
+            let top = w / a[0]
+            let q: Vec<Box4> = [Box4 { x: 0.0, y: 0.0, w, h: top }]
+            for b in low { q.push(Box4 { y: b.y + top + g, ..b }) }
+            let d = (w / (top + g + lh) / r).ln().abs()
+            if d < how { how = d; best = (q, top + g + lh) }
+        }
+        let d = (w / h / r).ln().abs()
+        if h > 0.0 && c > w * 0.14 && n <= 6 && d < how + 0.25 { return (beside, h) }
+        return best
+    }
+    if style == 3 {
+        // Every place the same, and the last row as wide as the others.
+        for cols in 1..=std.num.min(n, 8) {
+            let rows = (n + cols - 1) / cols
+            let side = (w - gap * (cols - 1).to_f64()) / cols.to_f64()
+            let h = side * rows.to_f64() + gap * (rows - 1).to_f64()
+            let d = (w / h / r).ln().abs() + (if n % cols != 0 { 0.35 } else { 0.0 })
+            if d < how {
+                how = d
+                let q: Vec<Box4> = []
+                for i in 0..n {
+                    let y = i / cols
+                    let here = if y + 1 == rows { n - y * cols } else { cols }
+                    let cw = (w - gap * (here - 1).to_f64()) / here.to_f64()
+                    q.push(Box4 { x: (i % cols).to_f64() * (cw + gap), y: y.to_f64() * (side + gap), w: cw, h: side })
+                }
+                best = (q, h)
+            }
+        }
+        return best
+    }
+    for m in 1..=n {
+        let (q, h) = if style == 1 { columned(a, m, w, gap) } else { justified(a, m, w, gap) }
+        let d = (w / h / r).ln().abs()
+        if d < how { how = d; best = (q, h) }
+    }
+    best
+}
+
+fn Session.collage_docs(s: Session) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n = s.collage.docs.len()
+    for k in 0..n { if s.at_path(s.collage.docs[(k + s.collage.turn) % n]) is .Some(i) { if s.docs[i].known() { out.push(i) } } }
+    out
+}
+
+/// The sheet with a place for each, `long` pixels on its longer side.
+fn Session.leaf(s: Session, long: f64) -> Leaf needs { std.tasks.Tasks } {
+    let c = s.collage
+    let docs = s.collage_docs()
+    let a: Vec<f64> = []
+    for i in docs { a.push(clampf(s.docs[i].edit.w / s.docs[i].edit.h, 0.2, 5.0)) }
+    let gap = c.gap.to_f64()
+    let pad = c.pad.to_f64()
+    let r = PAGES[c.shape].1
+    let w = 1000.0
+    let cells: Vec<Box4> = []
+    let h = w
+    if c.style == 4 && s.splits_open() {
+        // As they stand in the window now.
+        let shape = if r > 0.0 { r } else { s.room.w / s.room.h }
+        h = w / shape
+        for p in s.splits.place(Box4 { x: 0.0, y: 0.0, w, h }, gap) {
+            for k in 0..docs.len() { if s.panes[p.pane].doc == docs[k] && cells.len() == k { cells.push(p.at) } }
+        }
+        if cells.len() != docs.len() {
+            cells.clear()
+            for p in s.splits.place(Box4 { x: 0.0, y: 0.0, w, h }, gap) { if cells.len() < docs.len() { cells.push(p.at) } }
+        }
+    } else {
+        let inner = if r > 0.0 { (w - pad * 0.0) / ((w / r) - 0.0) } else { 0.0 }
+        let got = cells_for(a, if c.style == 4 { 0 } else { c.style }, w, gap, inner)
+        cells = got.0
+        h = got.1
+    }
+    // The paper round it, and more of it where the page has a shape of its own.
+    let (pw, ph) = (w + pad * 2.0, h + pad * 2.0)
+    let (tw, tt) = if r <= 0.0 { (pw, ph) } else if pw / ph > r { (pw, pw / r) } else { (ph * r, ph) }
+    let k = long / std.f64.max(tw, tt)
+    let (ox, oy) = ((tw - w) * 0.5, (tt - h) * 0.5)
+    let out = Leaf { w: std.num.max((tw * k).round().to_u64(), 1), h: std.num.max((tt * k).round().to_u64(), 1), corner: c.corner.to_f64() / 1000.0 * w * k, lift: c.lift.to_f64() / 100.0, ground: s.ground_of(c.ground, if docs.len() > 0 { docs[0] } else { 0 }) }
+    for q in cells {
+        // Edges on whole pixels, so that the gaps are all the same.
+        let x0 = ((q.x + ox) * k).round()
+        let y0 = ((q.y + oy) * k).round()
+        out.cells.push(Box4 { x: x0, y: y0, w: std.f64.max(((q.x + q.w + ox) * k).round() - x0, 1.0), h: std.f64.max(((q.y + q.h + oy) * k).round() - y0, 1.0) })
+    }
+    out
+}
+
+fn Session.splits_open(s: Session) -> bool { s.open_panes() > 1 }
+
+/// What of a picture goes into a place: the middle, large enough to fill it.
+fn filling(e: Edit, c: Box4) -> Affine {
+    let k = std.f64.max(c.w / e.w, c.h / e.h)
+    Affine { a: k, d: k, e: (c.w - e.w * k) * 0.5, f: (c.h - e.h * k) * 0.5 }
+}
+
+fn Session.collaged(s: Session, long: f64) -> image.Image needs { std.tasks.Tasks } {
+    let l = s.leaf(long)
+    let docs = s.collage_docs()
+    let out = blank(l.w, l.h)
+    lay_ground(mut out, l.ground)
+    for i in 0..std.num.min(l.cells.len(), docs.len()) {
+        let c = l.cells[i]
+        if s.docs[docs[i]].best() is .Some(p) {
+            let e = s.docs[docs[i]].edit
+            let pic = draw(p, e, filling(e, c), c.w.to_u64(), c.h.to_u64(), s.font)
+            lay_card(mut out, pic, c.x.to_u64(), c.y.to_u64(), l.corner, l.lift, long * 0.5)
+        }
+    }
+    out
+}
+
+pub fn Session.start_collage(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let docs: Vec<str> = []
+    let split = !s.sheeted() && s.open_panes() > 1
+    if s.sheeted() { for i in s.these() { docs.push(s.docs[i].path.clone()) } } else {
+        for p in s.splits.place(Box4 { x: 0.0, y: 0.0, w: 1000.0, h: 1000.0 }, 0.0) { if !s.panes[p.pane].pick && !docs.contains(s.docs[s.panes[p.pane].doc].path) { docs.push(s.docs[s.panes[p.pane].doc].path.clone()) } }
+    }
+    if docs.len() < 2 { s.say("Choose two or more pictures first, with m, or open them side by side"); return }
+    if docs.len() > 24 { s.say("A collage holds 24 at most"); return }
+    for d in docs { if s.at_path(d) is .Some(i) { s.know_size(i) } }
+    s.stop_editing()
+    if s.sheeted() { s.close_sheet(); s.only() }
+    s.wipe = .None
+    s.alone = true
+    s.info = false
+    s.collage.docs = move docs
+    s.collage.turn = 0
+    if split { s.collage.style = 4 } else if s.collage.style == 4 { s.collage.style = 0 }
+    s.mode = .Collage
+    s.opt_at = 0
+    s.wet += 1
+}
+
+// ---------------------------------------------------------------- how it looks before it is made
+
+/// Whether the pane shows something that is still being put together.
+pub fn Session.previews(s: Session) -> bool { s.mode is .Stage | .Collage }
+
+/// How large what is being put together will be.
+pub fn Session.made_size(s: Session) -> (u64, u64) needs { std.tasks.Tasks } {
+    if s.mode is .Stage { let (w, h) = stage_size(s.docs[s.here()].edit, s.stage); return (w.to_u64(), h.to_u64()) }
+    let l = s.leaf(LEAF)
+    (l.w, l.h)
+}
+
+/// How long the longer side of a collage is.
+const LEAF: f64 = 3600.0
+
+fn Session.preview_made(s: Session, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
+    let out = blank(w, h)
+    let room = 28.0 * s.room.fine
+    let (rw, rh) = (std.f64.max(w.to_f64() - room, 16.0), std.f64.max(h.to_f64() - room, 16.0))
+    let pic = if s.mode is .Stage {
+        let (fw, fh) = stage_size(s.docs[s.here()].edit, s.stage)
+        s.staged(s.here(), std.f64.min(std.f64.min(rw / fw, rh / fh), s.room.fine))
+    } else {
+        let l = s.leaf(1000.0)
+        let k = std.f64.min(rw / l.w.to_f64(), rh / l.h.to_f64())
+        s.collaged((1000.0 * k).floor())
+    }
+    lay_card(mut out, pic, (w - std.num.min(pic.w.to_u64(), w)) / 2, (h - std.num.min(pic.h.to_u64(), h)) / 2, 0.0, 0.0, 1.0)
+    out
+}
+
+/// Makes it for good, at its full size.
+fn Session.make_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let i = s.here()
+    if s.mode is .Stage {
+        s.fetch_all(i)
+        let img = s.staged(i, 1.0)
+        s.needed = .None
+        s.mode = .Normal
+        s.bring(move img, s.docs[i].path.clone(), "framed", if GROUNDS[s.stage.ground].clear { "png" } else { "" }, false)
+        return
+    }
+    if !(s.mode is .Collage) { return }
+    let l = s.leaf(LEAF)
+    let docs = s.collage_docs()
+    let j = Job { kind: .Collage, path: s.docs[docs[0]].path.clone(), source: "" }
+    for d in docs {
+        j.more.push((if s.docs[d].made { "" } else { s.docs[d].source.clone() }, s.docs[d].edit.clone()))
+        j.imgs.push(if s.docs[d].made { s.made_pic(d) } else { .None })
+    }
+    j.leaf = .Some(move l)
+    s.mode = .Normal
+    s.chores.push(move j)
+    s.start_chores(1, "")
+}
+
+/// Puts a new picture on the screen. There is no file of it before it is saved.
+fn Session.bring(mut s: Session, move img: image.Image, from: str, tail: str, kind: str, beside: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let own = kind_of(from)
+    let k = if !kind.is_empty() { kind.clone() } else if can_write(own) && own != "gif" { own } else { "jpg".clone() }
+    let stem = stem_of(std.path.file_name(from) ?? "picture")
+    let up = std.path.parent(from) ?? ""
+    let name = if tail.is_empty() { "$stem.$k" } else { "$stem-$tail.$k" }
+    for n in 2..999u64 {
+        let to = if up.is_empty() { name.clone() } else { std.path.join(up, name) }
+        let taken = std.sys.Fs.exists(to) ?? false
+        for o in s.docs { if o.path == to { taken = true } }
+        if !taken { break }
+        name = if tail.is_empty() { "$stem-$n.$k" } else { "$stem-$tail-$n.$k" }
+    }
+    let path = if up.is_empty() { name.clone() } else { std.path.join(up, name) }
+    s.stop_editing()
+    s.close_sheet()
+    if beside && s.open_panes() < 9 { s.cut(false) } else if s.open_panes() > 1 { s.only() }
+    let i = s.add(path)
+    let p = Pic.of(move img)
+    let fresh = Edit.fresh(p.fw, p.fh)
+    s.docs[i].base = fresh.clone()
+    s.docs[i].edit = move fresh
+    s.docs[i].pic = .Some(move p)
+    s.docs[i].tried = true
+    s.docs[i].made = true
+    s.show(i)
+    s.say("Only here so far. w saves it as $name")
+}
+
+// ---------------------------------------------------------------- the work, on a thread
+
+fn craft(j: Job, mut d: Done) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    d.why = try {
+        let bytes: Vec<u8> = if j.source.is_empty() { [] } else { std.sys.Fs.read(j.source)? }
+        let why = ""
+        match j.kind {
+            .Cut => {
+                let i = made_of(j, bytes, 0)?
+                let m = sight.Sight.subject(i)
+                if move m is .Some(a) { d.img = .Some(cut_out(move i, a)) } else { why = "Nothing stands out enough to be cut out" }
+            }
+            .Private => d.finds = private_in(made_of(j, bytes, 2600)?)
+            .Corners => { if sight.Sight.page(made_of(j, bytes, 1400)?) is .Some(c) { d.corners = c.clone() } }
+            .Flat => d.img = .Some(flattened(made_of(j, bytes, 0)?, j.corners, j.look))
+            .Collage => if j.leaf is .Some(l) {
+                let out = blank(l.w, l.h)
+                lay_ground(mut out, l.ground)
+                for n in 0..std.num.min(l.cells.len(), j.more.len()) {
+                    let c = l.cells[n]
+                    let e = j.more[n].1.clone()
+                    let k = std.f64.max(c.w / e.w, c.h / e.h)
+                    let pic = if j.imgs[n] is .Some(q) {
+                        draw(Pic.of(q.clone()), Edit.fresh(q.w, q.h), filling(Edit.fresh(q.w, q.h), c), c.w.to_u64(), c.h.to_u64(), Font.geist())
+                    } else {
+                        let b: Vec<u8> = std.sys.Fs.read(j.more[n].0)?
+                        let kind = kind_of(j.more[n].0)
+                        let q = Job { kind: .Pic, path: "", source: j.more[n].0.clone(), k: std.f64.min(k * e.place.scale() * 1.05, 1.0) }
+                        let (img, fw, fh) = if lent(kind) { borrow(b, kind, q)? } else { read(b, q, exif_of(b).way)? }
+                        draw(Pic.part(move img, fw, fh), e, filling(e, c), c.w.to_u64(), c.h.to_u64(), Font.geist())
+                    }
+                    lay_card(mut out, pic, c.x.to_u64(), c.y.to_u64(), l.corner, l.lift, std.num.max(l.w, l.h).to_f64() * 0.5)
+                }
+                d.img = .Some(move out)
+            }
+            _ => ()
+        }
+        why
+    } catch {
+        std.sys.IoError { .. } => "One of the pictures can’t be read any more"
+        _ => "One of the pictures can’t be opened"
+    }
+}
+
+/// Lets go of all that isn't the subject, and of the room round it.
+fn cut_out(move i: image.Image, a: Vec<u8>) -> image.Image {
+    let (w, h) = (i.w.to_u64(), i.h.to_u64())
+    let (x0, y0, x1, y1) = (w, h, 0u64, 0u64)
+    for y in 0..h { for x in 0..w {
+        let k = y * w + x
+        i.pixels[k * 4 + 3] = (i.pixels[k * 4 + 3].to_u32() * a[k].to_u32() / 255).to_u8()
+        if a[k] > 10 {
+            x0 = std.num.min(x0, x)
+            y0 = std.num.min(y0, y)
+            x1 = std.num.max(x1, x + 1)
+            y1 = std.num.max(y1, y + 1)
+        }
+    } }
+    if x1 <= x0 || y1 <= y0 { return i }
+    let pad = std.num.max(x1 - x0, y1 - y0) / 50
+    x0 -= std.num.min(pad, x0)
+    y0 -= std.num.min(pad, y0)
+    x1 = std.num.min(x1 + pad, w)
+    y1 = std.num.min(y1 + pad, h)
+    cut(i, x0, y0, x1 - x0, y1 - y0)
+}
+
+/// What a page is made to look like once it is flat.
+pub const SCANS: [str; 3] = ["As it is", "Clean paper", "Black on white"]
+
+/// How wide a page is to its height, from where its corners are in a photograph `w` by `h`. What is further away
+/// looks shorter, so the sides alone would say too little. Taken from Zhang and He's "Whiteboard scanning".
+fn page_ratio(p: Vec<P2>, w: f64, h: f64) -> f64 {
+    let plain = (p[0].gap(p[1]) + p[3].gap(p[2])) / std.f64.max(p[0].gap(p[3]) + p[1].gap(p[2]), 0.001)
+    let (cx, cy) = (w * 0.5, h * 0.5)
+    let a = p2(p[0].x - cx, p[0].y - cy)
+    let b = p2(p[1].x - cx, p[1].y - cy)
+    let c = p2(p[3].x - cx, p[3].y - cy)
+    let d = p2(p[2].x - cx, p[2].y - cy)
+    let (k2a, k2b) = (turnwise(a, d, c), turnwise(b, d, c))
+    let (k3a, k3b) = (turnwise(a, d, b), turnwise(c, d, b))
+    let r = plain
+    if k2b.abs() > 0.001 && k3b.abs() > 0.001 {
+        let k2 = k2a / k2b
+        let k3 = k3a / k3b
+        let (ax, ay, az) = (k2 * b.x - a.x, k2 * b.y - a.y, k2 - 1.0)
+        let (bx, by, bz) = (k3 * c.x - a.x, k3 * c.y - a.y, k3 - 1.0)
+        if (az * bz).abs() > 0.0004 {
+            // How long the lens is, in pixels; one no camera has means that the corners don't say.
+            let f2 = 0.0 - (ax * bx + ay * by) / (az * bz)
+            let long = std.f64.max(w, h)
+            if f2 > long * long * 0.2 && f2 < long * long * 30.0 { r = (((ax * ax + ay * ay) / f2 + az * az) / ((bx * bx + by * by) / f2 + bz * bz)).sqrt() }
+        }
+    }
+    // Paper comes in a few shapes, and one that is nearly there is meant.
+    let best = r
+    let how = 0.07
+    for q in [0.70711f64, 0.77273, 1.41421, 1.29412] { let e = (r / q - 1.0).abs(); if e < how { how = e; best = q } }
+    clampf(best, 0.1, 10.0)
+}
+
+/// Which way round three points go, and how much room is between them.
+fn turnwise(a: P2, b: P2, c: P2) -> f64 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+/// Pulls four corners out to a page. They go round from the top left, from 0 to 1.
+fn flattened(i: image.Image, c: Vec<f64>, look: u64) -> image.Image needs { std.tasks.Tasks } {
+    let (iw, ih) = (i.w.to_f64(), i.h.to_f64())
+    let p: Vec<P2> = []
+    for k in 0..4u64 { p.push(p2(c[k * 2] * iw, c[k * 2 + 1] * ih)) }
+    let wf = std.f64.max(p[0].gap(p[1]), p[3].gap(p[2]))
+    let hf = std.f64.max(p[0].gap(p[3]), p[1].gap(p[2]))
+    // The side that is seen best keeps its pixels, and the other follows from the shape of the page.
+    let r = page_ratio(p, iw, ih)
+    if wf / hf > r { hf = wf / r } else { wf = hf * r }
+    let w = std.num.max(wf.round().to_u64(), 1)
+    let h = std.num.max(hf.round().to_u64(), 1)
+    let (dx1, dy1) = (p[1].x - p[2].x, p[1].y - p[2].y)
+    let (dx2, dy2) = (p[3].x - p[2].x, p[3].y - p[2].y)
+    let (sx, sy) = (p[0].x - p[1].x + p[2].x - p[3].x, p[0].y - p[1].y + p[2].y - p[3].y)
+    let den = dx1 * dy2 - dx2 * dy1
+    let g = if den.abs() < 0.000001 { 0.0 } else { (sx * dy2 - dx2 * sy) / den }
+    let q = if den.abs() < 0.000001 { 0.0 } else { (dx1 * sy - sx * dy1) / den }
+    let (a, b, d, e) = (p[1].x - p[0].x + g * p[1].x, p[3].x - p[0].x + q * p[3].x, p[1].y - p[0].y + g * p[1].y, p[3].y - p[0].y + q * p[3].y)
+    let (x0, y0) = (p[0].x, p[0].y)
+    let out = blank(w, h)
+    let src: [u8] = i.pixels
+    let sw = i.w.to_u64()
+    let sh = i.h.to_u64()
+    std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { y, row =>
+        let v = (y.to_f64() + 0.5) / h.to_f64()
+        for x in 0..w {
+            let u = (x.to_f64() + 0.5) / w.to_f64()
+            let z = g * u + q * v + 1.0
+            let fx = clampf((a * u + b * v + x0) / z - 0.5, 0.0, (sw - 1).to_f64())
+            let fy = clampf((d * u + e * v + y0) / z - 0.5, 0.0, (sh - 1).to_f64())
+            let (ix, iy) = (fx.to_u64(), fy.to_u64())
+            let (tx, ty) = (fx - ix.to_f64(), fy - iy.to_f64())
+            let jx = std.num.min(ix + 1, sw - 1)
+            let jy = std.num.min(iy + 1, sh - 1)
+            for k in 0..4u64 {
+                let top = src[(iy * sw + ix) * 4 + k].to_f64() * (1.0 - tx) + src[(iy * sw + jx) * 4 + k].to_f64() * tx
+                let low = src[(jy * sw + ix) * 4 + k].to_f64() * (1.0 - tx) + src[(jy * sw + jx) * 4 + k].to_f64() * tx
+                row[x * 4 + k] = (top * (1.0 - ty) + low * ty + 0.5).to_u8()
+            }
+        }
+    }
+    if look == 0 { return out }
+    // How light the paper is from place to place, so that shadows on it go and ink stays.
+    let bw = std.num.max(w / 24, 1)
+    let bh = std.num.max(h / 24, 1)
+    let light: Vec<f64> = Vec.filled(bw * bh * 3, 0.0)
+    for by in 0..bh { for bx in 0..bw { for k in 0..3u64 {
+        let n: [u64; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let all: u64 = 0
+        for y in by * h / bh..std.num.max((by + 1) * h / bh, by * h / bh + 1) { for x in bx * w / bw..std.num.max((bx + 1) * w / bw, bx * w / bw + 1) {
+            n[(out.pixels[(y * w + x) * 4 + k] >> 3).to_u64()] += 1
+            all += 1
+        } }
+        // Most of a page is paper: what is lighter than four fifths of a place.
+        let left = all / 5
+        let at: u64 = 31
+        while at > 0 && n[at] <= left { left -= n[at]; at -= 1 }
+        light[(by * bw + bx) * 3 + k] = std.f64.max(at.to_f64() * 8.0 + 4.0, 48.0)
+    } } }
+    for _ in 0..3u64 {
+        // Smoothed, and never darker than what is next to it by much: a black picture on the page isn't shade.
+        let was = light.clone()
+        for by in 0..bh { for bx in 0..bw { for k in 0..3u64 {
+            let sum = 0.0
+            let n = 0.0
+            let top = 0.0
+            for oy in 0..3u64 { for ox in 0..3u64 {
+                if by + oy >= 1 && bx + ox >= 1 && by + oy - 1 < bh && bx + ox - 1 < bw {
+                    let v = was[((by + oy - 1) * bw + bx + ox - 1) * 3 + k]
+                    sum += v
+                    n += 1.0f64
+                    top = std.f64.max(top, v)
+                }
+            } }
+            light[(by * bw + bx) * 3 + k] = std.f64.max(sum / n, top * 0.86)
+        } } }
+    }
+    std.tasks.par_for_chunks_mut(mut out.pixels, w * 4) { y, row =>
+        let fy = clampf((y.to_f64() + 0.5) / h.to_f64() * bh.to_f64() - 0.5, 0.0, (bh - 1).to_f64())
+        let iy = fy.to_u64()
+        let jy = std.num.min(iy + 1, bh - 1)
+        let ty = fy - iy.to_f64()
+        for x in 0..w {
+            let fx = clampf((x.to_f64() + 0.5) / w.to_f64() * bw.to_f64() - 0.5, 0.0, (bw - 1).to_f64())
+            let ix = fx.to_u64()
+            let jx = std.num.min(ix + 1, bw - 1)
+            let tx = fx - ix.to_f64()
+            let m = 0.0
+            for k in 0..3u64 {
+                let l = (light[(iy * bw + ix) * 3 + k] * (1.0 - tx) + light[(iy * bw + jx) * 3 + k] * tx) * (1.0 - ty) + (light[(jy * bw + ix) * 3 + k] * (1.0 - tx) + light[(jy * bw + jx) * 3 + k] * tx) * ty
+                let v = row[x * 4 + k].to_f64() / l
+                // Paper goes to white, and ink a little darker.
+                let z = clampf((v - 0.12) / 0.80, 0.0, 1.0)
+                m += z / 3.0
+                row[x * 4 + k] = (z * 255.0 + 0.5).to_u8()
+            }
+            if look == 2 { let z = (clampf((m - 0.38) / 0.36, 0.0, 1.0) * 255.0).to_u8(); for k in 0..3u64 { row[x * 4 + k] = z } }
+        }
+    }
+    out
+}

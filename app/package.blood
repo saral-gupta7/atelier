@@ -4,10 +4,11 @@ Package {
     entry: "atelierapp.main"
     deps: [
         Dep { name: "atelier" }
+        Dep { name: "sight", allow_ffi: true }
         Dep { name: "image", source: .Blood }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["objc_msgSend", "objc_getClass", "sel_registerName"] }
+    ffi: Ffi { symbols: ["objc_msgSend", "objc_getClass", "sel_registerName", "CGPreflightScreenCaptureAccess", "CGRequestScreenCaptureAccess"] }
 }

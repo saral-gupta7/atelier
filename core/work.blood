@@ -3,7 +3,7 @@
 namespace atelier
 
 @derive(Copy, Eq)
-pub enum JobKind { Pic, Full, Thumb, Scan, Cover }
+pub enum JobKind { Pic, Full, Thumb, Scan, Cover, Weigh, Export, Pdf, Learn, Cut, Private, Corners, Flat, Collage }
 
 pub struct Job {
     pub kind: JobKind
@@ -16,6 +16,18 @@ pub struct Job {
     h: u64 = 0
     /// Or how large, to the file's own size.
     k: f64 = 0.0
+    /// For work on a whole picture: what was done to it, the picture itself when it has no file, what it is to be,
+    /// and where that goes.
+    edit: Option<Edit> = .None
+    img: Option<image.Image> = .None
+    spec: Spec = Spec {}
+    to: str = ""
+    /// Several files with their edits, or with the pictures that have none.
+    more: Vec<(str, Edit)> = []
+    imgs: Vec<Option<image.Image>> = []
+    corners: Vec<f64> = []
+    look: u64 = 0
+    leaf: Option<Leaf> = .None
 }
 
 /// A folder with pictures in it.
@@ -39,17 +51,25 @@ pub struct Done {
     count: u64 = 0
     /// The folder isn't there any more.
     gone: bool = false
+    h: u64 = 0
+    /// The file that was written.
+    to: str = ""
+    traits: Option<Traits> = .None
+    finds: Vec<Find> = []
+    corners: Vec<f64> = []
 }
 
 pub const CAPS: image.Caps = image.Caps { max_pixels: 120_000_000, max_chunks: 65536 }
 
 /// Does one job. Never touches anything but files.
-pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let d = Done { kind: j.kind, path: j.path.clone(), source: j.source.clone(), w: j.w }
     if j.kind is .Scan {
         d.folders = scan(j.source)
         return d
     }
+    if j.kind is .Weigh | .Export | .Pdf { toil(j, mut d); return d }
+    if j.kind is .Cut | .Private | .Corners | .Flat | .Collage { craft(j, mut d); return d }
     if j.kind is .Cover {
         let all = pictures_in(j.source)
         d.count = all.len()
@@ -72,8 +92,14 @@ pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
         d.modified = st.modified.ns
         let bytes = std.sys.Fs.read(j.source)?
         d.bytes = bytes.len()
-        d.way = exif_of(bytes).way
-        let (img, fw, fh) = read(bytes, j, d.way)?
+        let kind = kind_of(j.source)
+        if j.kind is .Learn {
+            d.traits = .Some(learn(j, bytes, d.modified)?)
+            return d
+        }
+        // The system stands a picture up by itself.
+        d.way = if lent(kind) { 1 } else { exif_of(bytes).way }
+        let (img, fw, fh) = if lent(kind) { borrow(bytes, kind, j)? } else { read(bytes, j, d.way)? }
         d.pic = .Some(Pic.part(move img, fw, fh))
         ""
     } catch {
@@ -115,6 +141,17 @@ fn read(bytes: [u8], j: Job, way: u64) -> (image.Image, u32, u32) needs { std.ta
     if w + w / 25 >= img.w.to_u64() { return (move img, fw, fh) }
     let small = fold(img, 0.0, 0.0, img.w.to_f64(), img.h.to_f64(), w, h, is_solid(img))
     (move small, fw, fh)
+}
+
+/// Has the system read a file, no larger than the job needs it.
+fn borrow(bytes: [u8], kind: str, j: Job) -> (image.Image, u32, u32) needs { sight.Sight } fails { image.Error } {
+    let .Some((w, h)) = sight.Sight.size(bytes, kind) else { fail .Unsupported }
+    if w.to_u64() * h.to_u64() > CAPS.max_pixels * 2 { fail .PixelLimit { w, h } }
+    let k = need_scale(w.to_f64(), h.to_f64(), j, 1)
+    let most = if k >= 0.96 { 0 } else { std.f64.max((std.num.max(w, h).to_f64() * k).ceil(), 1.0).to_u64() }
+    let got = sight.Sight.open(bytes, kind, most)
+    let .Some(l) = move got else { fail .Unsupported }
+    (l.img, l.w, l.h)
 }
 
 /// How large the job wants a file, to its own size.
@@ -165,6 +202,13 @@ fn scan(root: str) -> Vec<Folder> needs { std.sys.Fs } {
 /// The next thing worth reading, or nothing. Whoever takes it brings what it gave to `arrive`.
 pub fn Session.wants(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
     let j = s.wants_now()
+    if j is .None {
+        // What somebody waits for comes right after what they look at.
+        if s.want_weight() is .Some(w) { return .Some(move w) }
+        let c: Option<Job> = s.chores.try_remove(0)
+        if c is .Some(_) { return c }
+        if !s.sheeted() || s.direct || s.in_view.len() == 0 || !(s.mode is .Command) { if s.want_traits() is .Some(t) { return .Some(move t) } }
+    }
     if j is .Some(_) || !s.at_ease || s.direct { return j }
     // With nothing better to do, the list of folders is made ready before anybody opens it.
     if !s.looked && s.may_look == 1 { s.look_round() }
@@ -195,19 +239,13 @@ fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
             }
         }
     }
+    // Every picture in a collage.
+    if s.mode is .Collage {
+        for i in s.collage_docs() { if s.want_pic(i, 0.0, true, (s.room.w * s.room.fine * 0.6).to_u64(), (s.room.h * s.room.fine * 0.6).to_u64()) is .Some(j) { return .Some(move j) } }
+    }
     if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, 0.0, true, (at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
     // The facts have the picture beside them.
     if s.info && sheet { if s.want_pic(s.sheet_at, 0.0, true, (320.0 * s.room.fine).to_u64(), (320.0 * s.room.fine).to_u64()) is .Some(j) { return .Some(move j) } }
-    if s.peek && s.sheeted() {
-        if s.at_ease { if s.preview() is .Some(at) {
-            // The ones a key away.
-            let i = s.shelf_at()
-            let (w, h) = ((at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64())
-            if i + 1 < s.shelved.len() { if s.want_pic(s.shelved[i + 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
-            if i > 0 { if s.want_pic(s.shelved[i - 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
-        } }
-        return .None
-    }
     // Small ones, those in view before those to come.
     if sheet {
         let ts = s.tiles()
@@ -218,14 +256,15 @@ fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
+            // Only as many as there is room for: what is let go again would be read again, for ever.
+            let took: u64 = 0
+            for t in ts { took += s.small_size(t.doc, (if s.compact { LINE_PIC } else { t.at.w }) * s.room.fine) }
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
+                took += s.small_size(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine)
+                if took > SMALL_ROOM { break }
                 if s.want_thumb(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
             }
         }
-    }
-    if s.mode is .Find && s.list is .Pictures {
-        if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, 320.0 * s.room.fine) is .Some(j) { return .Some(move j) } }
-        return .None
     }
     if s.mode is .Find && s.list is .Folders {
         let at = s.item ?? 0
@@ -303,6 +342,18 @@ fn width_for(w: f64) -> f64 {
 fn fill_scale(e: Edit, w: f64) -> f64 { std.f64.min(std.f64.max(w / e.w, w * 0.66 / e.h), 1.0) }
 
 /// Asks for a small copy of a picture, when the one there is won't do for a tile `w` pixels wide.
+/// How much the small copies may take up, in bytes.
+const SMALL_ROOM: u64 = 40_000_000
+
+/// About how much the copy of a picture for a tile `w` pixels wide takes up.
+fn Session.small_size(s: Session, doc: u64, w: f64) -> u64 {
+    let q = width_for(w)
+    if doc >= s.docs.len() || !s.docs[doc].known() { return (q * q * 5.6).to_u64() }
+    let e = s.docs[doc].edit
+    let k = std.f64.min(fill_scale(e, q), 1.0)
+    (e.w * k * e.h * k * 5.6).to_u64()
+}
+
 fn Session.want_thumb(mut s: Session, doc: u64, w: f64) -> Option<Job> {
     if doc >= s.docs.len() || w < 1.0 { return .None }
     s.clock += 1
@@ -319,7 +370,22 @@ fn Session.want_thumb(mut s: Session, doc: u64, w: f64) -> Option<Job> {
 }
 
 /// Puts what a job gave where it goes.
-pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs } {
+pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    match d.kind {
+        .Weigh => {
+            s.weighing = false
+            s.weight.bytes = d.bytes
+            s.weight.w = d.w
+            s.weight.h = d.h
+            s.weight.why = d.why.clone()
+            s.rev += 1
+            return
+        }
+        .Export | .Pdf => { s.made_file(d); s.rev += 1; return }
+        .Learn => { s.learnt(move d); return }
+        .Cut | .Private | .Corners | .Flat | .Collage => { s.crafted(move d); return }
+        _ => ()
+    }
     if d.kind is .Scan {
         for f in d.folders {
             let known = false
@@ -382,7 +448,7 @@ pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs } {
 }
 
 /// Reads one picture here and now, for something that can't wait.
-fn Session.fetch(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.fetch(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     s.clock += 1
     s.docs[doc].used = s.clock
     if s.docs[doc].pic is .Some(_) || s.docs[doc].tried || s.docs[doc].made { return }
@@ -392,7 +458,7 @@ fn Session.fetch(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// Has every pixel of a picture at hand.
-fn Session.fetch_all(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.fetch_all(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.docs[doc].pic is .Some(p) { if p.whole() { return } }
     if s.docs[doc].made { return }
     // It stays whole until whoever asked is done with it.
@@ -402,7 +468,7 @@ fn Session.fetch_all(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tas
 }
 
 /// Everything there is to read, now. For a picture of the screen, and for tests.
-pub fn Session.work_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.work_now(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     for _ in 0..400u64 {
         let j = s.wants()
         if j is .Some(q) { s.arrive(work(q)) } else { return }
@@ -416,6 +482,7 @@ fn Session.trim(mut s: Session) {
     // What is open in the facts is looked at as well.
     if s.info && s.sheeted() { shown.push(s.sheet_at) }
     if s.preview() is .Some(_) { shown.push(s.sheet_at) }
+    if s.mode is .Collage { for i in s.collage_docs() { shown.push(i) } }
     let spare: Vec<u64> = []
     let small: u64 = 0
     for i in 0..s.docs.len() {
@@ -432,8 +499,7 @@ fn Session.trim(mut s: Session) {
         s.docs[spare[o]].tried = false
         let _ = spare.try_remove(o)
     }
-    let limit: u64 = 40_000_000
-    while small > limit {
+    while small > SMALL_ROOM {
         let o: Option<u64> = .None
         // Never one that is on the screen, however much they take up.
         for i in 0..s.docs.len() { if (s.docs[i].thumb is .Some(_)) && !s.in_view.contains(i) && !shown.contains(i) { if o is .Some(q) { if s.docs[i].thumb_used < s.docs[q].thumb_used { o = .Some(i) } } else { o = .Some(i) } } }
@@ -471,7 +537,7 @@ fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
 }
 
 /// Looks whether anything changed on the disk: files that came, went, or were written by somebody else.
-pub fn Session.tend(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.tend(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     s.settle()
     for i in 0..s.watched.len() {
         let now = stamp_of(s.watched[i].path)
@@ -502,7 +568,7 @@ fn Session.refresh(mut s: Session, i: u64) needs { std.sys.Fs } {
 }
 
 /// Takes in what is in a folder now, and lets go of what isn't.
-fn Session.recount(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.recount(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let names = pictures_in(dir)
     let order: Vec<Option<u64>> = []
     let fresh: Vec<str> = []
@@ -531,10 +597,12 @@ fn Session.recount(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks
     }
     if !gone && fresh.len() == 0 { return }
     s.rearrange(order, fresh)
+    s.disordered = true
+    if s.order > 0 { if s.traits_wanted { s.learn_all() }; s.resort() }
 }
 
 /// Puts the pictures in another order. `.None` takes the next of `fresh`.
-fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let old: Vec<Option<Doc>> = []
     let all: Vec<Doc> = std.mem.take(mut s.docs)
     for d in move all { old.push(.Some(move d)) }
@@ -587,7 +655,7 @@ fn fn_place(new_at: Vec<Option<u64>>, n: u64, was: u64) -> u64 {
 // ---------------------------------------------------------------- hands
 
 /// Reads for as long as there is something to read. Runs on a thread of its own.
-pub fn hand(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn hand(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     loop {
         let got = (try jobs.recv()).ok()
         let .Some(j) = move got else { return }
@@ -596,7 +664,7 @@ pub fn hand(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { s
 }
 
 /// Gives out what there is to read and takes in what has been read. Says how much is still out.
-pub fn Session.hands(mut s: Session, jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, out: u64) -> u64 needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.hands(mut s: Session, jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, out: u64) -> u64 needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let n = out
     loop {
         let r = done.try_recv().ok()

@@ -1,7 +1,7 @@
 /// The Vim machine, driven the way a person would: with keys.
 namespace atelier
 
-fn scene() -> Session needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+fn scene() -> Session needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } fails { std.sys.IoError, image.Error } {
     std.sys.Fs.create_dir("/pics")?
     for n in 1..4u64 {
         let i = blank(40, 20)
@@ -18,7 +18,7 @@ fn scene() -> Session needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoEr
     s
 }
 
-fn Session.type(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.type(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     for i in 0..t.len() {
         let k = t.byte(i).to_u32()
         s.press(if k == '^' { key(ESC) } else if k == '~' { key(ENTER) } else { key(k) })
@@ -27,53 +27,45 @@ fn Session.type(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks } {
 
 fn Session.edit(s: Session) -> Edit { s.docs[s.here()].edit.clone() }
 
-test "counts, dot, undo and redo" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+test "dot, undo and redo, and what is no key any more" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         assert s.docs.len() == 3
-        s.type("3r")
+        s.type("r")
         assert s.edit().w == 20.0
-        s.type("5b.")
-        assert s.edit().dial[BLUR] == 10
+        s.type(".")
+        assert s.edit().w == 40.0
         s.type("u")
-        assert s.edit().dial[BLUR] == 0
+        assert s.edit().w == 20.0
         s.press(Key { ch: 'r', ctrl: true })
-        assert s.edit().dial[BLUR] == 10
-        s.type("2G")
-        assert s.here() == 1
+        assert s.edit().w == 40.0
+        s.type("u")
+        s.type("u")
+        assert !s.docs[0].changed()
+        s.type("3RFbBoO<>WZQ|")
+        s.type("gUgbghgdgsgn")
+        assert !s.docs[0].changed() && (s.mode is .Normal) && s.here() == 0
+        s.type("G")
+        assert s.here() == 2
         s.type("gg")
         assert s.here() == 0
     }
 }
 
-test "a recorded macro plays back, with a count" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
-        let s = scene()?
-        s.type("Qa3bQ")
-        assert s.edit().dial[BLUR] == 3
-        s.type("2@a")
-        assert s.edit().dial[BLUR] == 9
-        s.type("@@")
-        assert s.edit().dial[BLUR] == 12
-    }
-}
-
-test "W saves a copy and leaves the file alone" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+test "a copy under another name leaves the file alone" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         let first = std.sys.Fs.read("/pics/p1.png")?
-        s.type("ei^:filter invert~W")
+        s.type("e:filter invert~:w p1-atelier.png~")
         assert std.sys.Fs.exists("/pics/p1-atelier.png")?
-        assert !s.docs[0].changed()
         assert std.sys.Fs.read("/pics/p1.png")? == first
         s.type(":w p1-atelier.png~")
         assert s.bad
-        assert s.copy_name() == "p1-atelier-2.png"
     }
 }
 
 test "w writes the file, and u takes it back, even another day" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         let first = std.sys.Fs.read("/pics/p1.png")?
@@ -94,7 +86,7 @@ test "w writes the file, and u takes it back, even another day" {
         let t = Session { store: "/state" }
         t.resize(Room { w: 400.0, h: 320.0 })
         t.open(["/pics"])
-        t.type("e5b")
+        t.type("e:blur 5~")
         t.type("w")
         assert !t.bad
         t.type("u")
@@ -108,7 +100,7 @@ test "w writes the file, and u takes it back, even another day" {
 }
 
 test "the sheet: choose, rename, bin, and what comes and goes on the disk" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.press(key(TAB))
         assert s.mode is .Sheet
@@ -140,53 +132,61 @@ test "the sheet: choose, rename, bin, and what comes and goes on the disk" {
 }
 
 test "rows only move when the choice would leave" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         for n in 4..80u64 { s.docs.push(Doc.at("/pics/q$n.png")) }
         s.shelf_old = true
         s.press(key(TAB))
         let g = s.grid()
         for _ in 1..g.rows { s.type("j") }
-        assert s.sheet_top == 0
+        assert s.scroll == 0.0
         s.type("j")
-        assert s.sheet_top == 1
+        assert (s.scroll - s.grid().tall).abs() < 0.01
         s.type("k")
-        assert s.sheet_top == 1
+        assert (s.scroll - s.grid().tall).abs() < 0.01
         // The last row ends where the padding starts.
-        let ts = s.tiles()
-        let low = ts[ts.len() - 1].at
-        assert (low.y + low.h - (s.room.h - 14.0)).abs() < 0.01
+        let low: f64 = 0.0
+        for t in s.tiles() { if t.at.y + t.at.h < s.room.h { low = std.f64.max(low, t.at.y + t.at.h) } }
+        assert (low - (s.room.h - 14.0)).abs() < 0.01
+        // Fingers move them by any amount, and never past the ends.
+        s.roll(30.0, true)
+        assert (s.shown - s.grid().tall - 30.0).abs() < 0.01
+        s.roll(0.0 - 9000.0, true)
+        assert s.shown == 0.0
+        s.roll(900000.0, true)
+        assert s.shown == s.scroll_end()
+        s.resize(Room { w: 1000.0, h: 700.0 })
+        s.lay_out(1)
+        assert s.compact && s.preview() is .Some(_)
     }
 }
 
 test "a split asks what to show, and an area opens beside its picture" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("v")
+        s.split_open(false)
         assert s.open_panes() == 2 && (s.mode is .Sheet)
         s.type("^")
         assert s.open_panes() == 1 && (s.mode is .Normal)
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("vl~")
+        s.split_open(false)
+        s.type("l~")
         assert s.here() == 1 && s.open_panes() == 2
         s.type("H")
         assert s.here() == 0
         s.type("ev o")
         assert s.open_panes() == 3 && !s.editing
         assert s.docs[s.here()].made && s.docs[s.here()].name == "p1-part.png"
+        // It is nowhere else, so it can be saved without going to edit first.
         s.type("w")
-        assert s.docs[s.here()].made
-        s.type("ew")
         assert std.sys.Fs.exists("/pics/p1-part.png")?
         assert !s.docs[s.here()].made
     }
 }
 
 test "crop keeps its shape and stays on the picture" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("ecrr")
+        s.type("evcrr")
         let a = s.area()
         assert a.w == 20.0 && a.h == 20.0
         for _ in 0..36u64 { s.press(key(LEFT)) }
@@ -200,7 +200,7 @@ test "crop keeps its shape and stays on the picture" {
 }
 
 test "numbers and signs in adjust" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type("al")
         assert s.edit().dial[LIGHT] == 1
@@ -223,7 +223,7 @@ test "words break at their width and stand on something" {
 }
 
 test "splits open, close, and quit only when nothing would be lost" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type(":vs~:sp~n")
         assert s.open_panes() == 3
@@ -240,7 +240,7 @@ test "splits open, close, and quit only when nothing would be lost" {
 }
 
 test "arrows, words, an area and moving a mark" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type("eA ")
         s.press(Key { ch: RIGHT, shift: true })
@@ -250,10 +250,14 @@ test "arrows, words, an area and moving a mark" {
         assert s.edit().marks[1].words == "hi"
         s.type("mx")
         assert s.edit().marks.len() == 1
-        // Space takes all of it, and without it the middle is chosen.
-        s.type("^v ")
+        // Nothing is chosen to begin with. Space takes all of it, and an arrow starts one in the middle.
+        s.type("^v")
+        assert (s.mode is .Area) && !s.chosen
+        s.type(" ")
         assert s.chosen && s.area().w == 40.0
         s.type("^v")
+        assert !s.chosen
+        s.press(key(RIGHT))
         assert s.chosen && s.area().w < 40.0
         s.type("c")
         assert s.edit().w < 40.0
@@ -265,13 +269,17 @@ test "arrows, words, an area and moving a mark" {
 }
 
 test "search, find and tab completion" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("/p3~")
-        assert s.here() == 2
-        s.run("find")
-        s.type("p2~")
-        assert s.here() == 1
+        s.type("/p3")
+        assert s.sheeted() && s.shelf().len() == 1
+        s.type("~~")
+        assert s.here() == 2 && (s.mode is .Normal)
+        // An ending is a kind of file, with or without its dot, and jpeg is jpg.
+        for (n, f) in [("a.jpg", "jpeg"), ("b.JPEG", ".jpg"), ("c.heic", "heic")] { let _ = s.add("/pics/$n"); let _ = f }
+        assert s.sought("png").len() == 3 && s.sought(".PNG").len() == 3
+        assert s.sought("jpeg").len() == 2 && s.sought(".jpg").len() == 2 && s.sought("heic").len() == 1 && s.sought("webp").len() == 0
+        assert s.sought("p3 png").len() == 1
         s.type(":filter se")
         s.press(key(TAB))
         assert s.line.text == "filter sepia"
@@ -283,7 +291,7 @@ test "search, find and tab completion" {
 }
 
 test "turning and flipping put every pixel where it should go" {
-    provide { std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let i = blank(3, 2)
         for k in 0..6u64 {
             i.pixels[k * 4] = (k * 40).to_u8()
@@ -304,7 +312,7 @@ test "turning and flipping put every pixel where it should go" {
 }
 
 test "a large picture is shown small, and saved whole" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         std.sys.Fs.create_dir("/big")?
         let i = blank(2400, 1600)
         for k in 0..2400u64 * 1600 { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = (k % 251).to_u8() }
@@ -325,7 +333,7 @@ test "a large picture is shown small, and saved whole" {
 }
 
 /// Presses keys and points at random, which must never bring anything down.
-fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
     let verbs: [str; 24] = ["editing", "settings", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
     let k = seed * 7919 + 17
@@ -364,7 +372,7 @@ fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks } {
 }
 
 test "no run of keys brings it down" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         for t in 0..60u64 {
             std.sys.Fs.make_dir_all("/m/one")?
             std.sys.Fs.make_dir_all("/m/two")?
@@ -379,7 +387,7 @@ test "no run of keys brings it down" {
 }
 
 test "looking changes nothing that has to be saved, editing does" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         let first = std.sys.Fs.read("/pics/p1.png")?
@@ -388,7 +396,7 @@ test "looking changes nothing that has to be saved, editing does" {
             s.type(k)
             assert (s.mode is .Normal) && !s.editing
         }
-        s.type("r:filter dusk~5bw")
+        s.type("r:filter dusk~:blur 5~w")
         assert std.sys.Fs.read("/pics/p1.png")? == first
         assert s.docs[0].changed() && !s.docs[0].unsaved()
         s.type(":q~")
@@ -414,7 +422,7 @@ test "looking changes nothing that has to be saved, editing does" {
 }
 
 test "leaving without saving, and not being asked" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         let first = std.sys.Fs.read("/pics/p1.png")?
         s.type("ef:q~n")
@@ -427,7 +435,7 @@ test "leaving without saving, and not being asked" {
 }
 
 test "while editing, h j k l go along the tools and never to another picture" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type("j")
         assert s.here() == 1
@@ -460,17 +468,17 @@ test "while editing, h j k l go along the tools and never to another picture" {
     }
 }
 
-test "U takes everything off one, gU off all, and u brings it back" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+test "U takes everything off one, ⇧⌘U off all, and u brings it back" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("r3bjr:filter noir~")
+        s.type("r:blur 3~jr:filter noir~")
         assert s.docs[0].edit.w == 20.0 && s.docs[1].edit.w == 20.0
         s.type("U")
         assert s.docs[1].edit.w == 40.0 && s.docs[1].edit.looks.len() == 0 && !s.docs[1].changed()
         assert s.docs[0].edit.w == 20.0
         s.type("u")
         assert s.docs[1].edit.w == 20.0 && s.docs[1].edit.wears(.Noir)
-        s.type("gU")
+        s.run("reset all")
         for d in s.docs { assert !d.changed() }
         // The same from the sheet, for what was edited.
         s.type("ere")
@@ -487,7 +495,7 @@ fn copied(mut s: Session) -> Option<image.Image> {
 }
 
 test "copying gives the picture as it looks, wherever it is copied from" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type("r:filter invert~y")
         if copied(mut s) is .Some(i) { assert i.w == 20 && i.h == 40 && i.pixels[2] == 255 } else { assert false }
@@ -499,7 +507,7 @@ test "copying gives the picture as it looks, wherever it is copied from" {
 }
 
 test "a wallpaper is the picture as it looks" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         s.type("gw")
@@ -513,7 +521,7 @@ test "a wallpaper is the picture as it looks" {
 }
 
 test "tiles grow and shrink, and 0 shows one at a time" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         s.resize(Room { w: 1200.0, h: 800.0 })
@@ -531,16 +539,27 @@ test "tiles grow and shrink, and 0 shows one at a time" {
         let t = Session {}
         t.read_state("/state")
         assert t.size == s.size
-        s.type("0")
-        assert s.peek && s.tiles().len() == 0 && (s.preview() is .Some(_))
-        s.type("lj")
-        assert s.sheet_at == 2
-        s.type("hk")
-        assert s.sheet_at == 0
-        s.type("0")
-        assert !s.peek && s.tiles().len() > 0 && (s.mode is .Sheet)
-        s.type("0j~")
-        assert (s.mode is .Normal) && s.here() == 1 && !s.peek
+    }
+}
+
+test "the rows on the screen stay there while tiles change size" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        s.resize(Room { w: 1200.0, h: 800.0 })
+        for n in 4..200u64 { s.docs.push(Doc.at("/pics/q$n.png")) }
+        s.shelf_old = true
+        s.glides = true
+        s.press(key(TAB))
+        s.type("G")
+        s.shown = s.scroll
+        // Far down a long folder, and before anything has had time to glide.
+        for k in "++-------+++".split("") {
+            if k.is_empty() { continue }
+            s.type(k)
+            let seen = false
+            for t in s.tiles() { if t.doc == s.sheet_at && t.at.y + t.at.h > 0.0 && t.at.y < s.room.h { seen = true } }
+            assert seen && s.shown <= s.scroll_end()
+        }
     }
 }
 
@@ -563,25 +582,29 @@ test "splits that fit leave nothing over between pictures" {
 }
 
 test "splits are for looking: editing takes one picture, and gives the others back" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type(":vs~j")
         assert s.places().len() == 2 && s.adapts()
         s.type("e")
         assert s.editing && s.places().len() == 1
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("v")
-        assert s.open_panes() == 2 && s.editing
-        s.type("^^")
+        s.type("^")
         assert !s.editing && s.places().len() == 2
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("a")
+        // One of them has the window to itself, until the same key or Esc.
+        s.toggle_alone()
+        assert s.alone && s.places().len() == 1
+        s.toggle_alone()
+        assert !s.alone && s.places().len() == 2
+        s.toggle_alone()
+        s.type("^")
+        assert !s.alone && s.places().len() == 2
+        s.set_adapt(false)
         assert !s.adapt && s.places()[0].at.w == s.places()[1].at.w
     }
 }
 
 test "settings change with the keys, and stay changed" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         s.run("settings")
@@ -634,7 +657,7 @@ test "every filter does something, and none leaves the scale" {
 }
 
 test "the facts say what a developer wants to know" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type("i")
         assert s.info
@@ -650,7 +673,7 @@ test "the facts say what a developer wants to know" {
 }
 
 test "filters are only tried on until Enter, however they are closed" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         // They open on none, and moving shows one without keeping it.
         s.type("t")
@@ -697,10 +720,10 @@ test "filters are only tried on until Enter, however they are closed" {
 }
 
 test "all pictures show them as they are, but edits stay" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
-        s.type("rf5bz2j:filter noir~")
+        s.type("rf:blur 5~z1j:filter noir~")
         assert s.docs[0].changed() && s.docs[1].changed()
         s.type(" ")
         assert s.mode is .Sheet
@@ -723,7 +746,7 @@ test "all pictures show them as they are, but edits stay" {
 }
 
 test "q closes what is in front, and ends at all the pictures" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.type(":vs~j:sp~j")
         assert s.open_panes() == 3
@@ -747,7 +770,7 @@ test "q closes what is in front, and ends at all the pictures" {
 }
 
 test "a tile on the screen never loses its picture, whatever its size" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         std.sys.Fs.create_dir("/many")?
         let i = blank(900, 600)
         for q in 0..900u64 * 600 { i.pixels[q * 4 + 3] = 255; i.pixels[q * 4] = (q % 256).to_u8() }
@@ -775,7 +798,7 @@ test "a tile on the screen never loses its picture, whatever its size" {
 }
 
 test "folders that come and go aren't remembered" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
         s.remember("/private/tmp/x/images")
@@ -820,4 +843,103 @@ test "a corner is taken before the sides that meet there" {
     assert grip_under(b, GRIPS, p2(100.0, 303.0), 11.0) == .Some(Grip.South)
     assert grip_under(b, GRIPS, p2(200.0, 150.0), 11.0) == .Some(Grip.Whole)
     assert grip_under(b, GRIPS, p2(500.0, 150.0), 11.0) == .None
+}
+
+test "going home asks about work that isn't saved, and both answers get there" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        s.store = "/state"
+        s.go_home()
+        assert s.mode is .Sheet
+        s.type("~er")
+        s.go_home()
+        assert (s.mode is .Leaving) && s.homing
+        s.type("^")
+        assert !s.quit && !s.sheeting
+        // A crop that is only laid out counts.
+        s.type("eU")
+        s.type("vc")
+        s.set_area(Box4 { x: 0.0, y: 0.0, w: 10.0, h: 10.0 })
+        s.go_home()
+        assert (s.mode is .Leaving) && s.edit().w == 10.0
+        s.type("n")
+        assert !s.quit && (s.mode is .Sheet) && s.unsaved().len() == 0 && s.docs[0].edit.w == 40.0
+        s.type("~erE")
+        s.go_home()
+        s.type("s")
+        assert !s.quit && (s.mode is .Sheet) && s.unsaved().len() == 0
+        assert make_of(std.sys.Fs.read("/pics/p1.png")?).mime == "image/png" && s.docs[0].edit.w == 20.0
+        // Leaving still leaves.
+        s.leave(false)
+        assert s.quit
+    }
+}
+
+test "a selection has a shape, and what is done stays inside it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        let was = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.docs[0].base, s.font)
+        // The original comes back in an ellipse, whatever was done to the rest.
+        s.type("e:filter invert~v")
+        s.set_outline(2)
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.type("r")
+        assert (s.mode is .Normal) && s.edit().marks.len() == 1
+        let now = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert spot_at(now, 20, 10) == spot_at(was, 20, 10)
+        assert spot_at(now, 2, 2) != spot_at(was, 2, 2)
+        // The corner of the box is outside of the ellipse.
+        assert spot_at(now, 10, 5) != spot_at(was, 10, 5)
+        // Turned the other way round, all but the part is erased.
+        s.type("u:reset~v")
+        s.set_outline(0)
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.type("i")
+        s.press(key(RUBOUT))
+        let cut = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert cut.pixels[(2 * 40 + 2) * 4 + 3] == 0 && cut.pixels[(10 * 40 + 20) * 4 + 3] == 255
+        // A crop to a star is as large as the star, and clear round it.
+        s.type(":reset~v")
+        s.set_outline(6)
+        s.set_area(Box4 { x: 10.0, y: 2.0, w: 16.0, h: 16.0 })
+        s.chosen = true
+        s.type("c")
+        assert s.edit().w == 16.0 && s.edit().h == 16.0
+        let star = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert star.pixels[3] == 0 && star.pixels[(8 * 16 + 8) * 4 + 3] == 255
+    }
+}
+
+fn spot_at(i: image.Image, x: u64, y: u64) -> (u8, u8, u8) { let k = (y * i.w.to_u64() + x) * 4; (i.pixels[k], i.pixels[k + 1], i.pixels[k + 2]) }
+
+test "every shape fills its box, and its handles bend it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let b = Box4 { x: 10.0, y: 20.0, w: 80.0, h: 40.0 }
+        for o in OUTLINES {
+            let q = span_of(outline_in(o, Bend {}, b, [p2(0.0, 0.0), p2(1.0, 0.3), p2(0.4, 1.0)]))
+            assert (q.x - b.x).abs() < 0.01 && (q.y - b.y).abs() < 0.01 && (q.w - b.w).abs() < 0.01 && (q.h - b.h).abs() < 0.01
+        }
+        let s = scene()?
+        s.type("ev")
+        // Turned, the side across from the one that is pulled stays where it is.
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.bend.turn = 90
+        let still = s.area_grip(.West)
+        let from = s.area_grip(.East)
+        s.pull_area(Grab { grip: .East, was: s.area(), at: from }, p2(from.x, from.y - 2.0))
+        assert s.area_grip(.West).gap(still) < 0.01 && (s.area().w - 18.0).abs() < 0.01
+        // Half a turn by the handle over it.
+        let mid = p2(s.area().x + s.area().w * 0.5, s.area().y + s.area().h * 0.5)
+        s.pull_area(Grab { grip: .Twist, was: s.area(), at: mid }, p2(mid.x + 9.0, mid.y))
+        assert s.bend.turn == 90
+        // A lasso is what the pointer went along.
+        s.type("^v")
+        s.set_outline(7)
+        let v = s.lens_here()
+        for (how, x, y) in [(Poke.Down, 5.0f64, 5.0f64), (Poke.Drag, 30.0, 6.0), (Poke.Drag, 20.0, 18.0), (Poke.Up, 20.0, 18.0)] { let q = v.at(p2(x, y)); s.point(how, s.focus, q.x, q.y) }
+        assert s.chosen && s.lasso.len() == 3 && (s.area().w - 25.0).abs() < 0.5
+    }
 }

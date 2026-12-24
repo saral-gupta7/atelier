@@ -13,6 +13,9 @@ pub enum Msg {
     Text(str)
 }
 
+/// What the window calls the keys for a screenshot.
+const SHOOT: u32 = 41
+
 pub struct App {
     pub f: Face
     inbox: Vec<Msg> = []
@@ -28,6 +31,13 @@ pub struct App {
     pinches: f64 = 0.0
     /// The pointer went down on the bar of a slider, not on its name.
     slides: bool = false
+    /// Whether the keys for a screenshot are taken, and where the one that is being made will be.
+    keyed: bool = false
+    shot: str = ""
+    /// The user has been asked whether the screen may be seen.
+    begged: bool = false
+    /// The pointer is a fine cross.
+    crossed: bool = false
 }
 
 priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8(), a.to_f32()) }
@@ -52,7 +62,7 @@ priv fn named(k: ui.KeyIn, shift: bool) -> u32 {
     }
 }
 
-/// Turns what the window says into what Atelier understands.
+/// Turns what the window says into what Atelier understands. The keys for a screenshot come past it: see `live`.
 priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
     let x = e.x.to_f64()
     let y = e.y.to_f64()
@@ -64,7 +74,9 @@ priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
         .Wheel { dx, dy, precise } => .Send(Msg.Wheel { dx: dx.to_f64(), dy: dy.to_f64(), x, y, zoom: e.mods.cmd || e.mods.ctrl, fine: precise })
         .Key { key, .. } => {
             let n = named(key, e.mods.shift)
+            if n == atelier.ENTER && e.mods.cmd && e.mods.shift { return .Send(Msg.Cmd { ch: n, shift: true }) }
             if n > 0 { return .Send(Msg.Key(atelier.Key { ch: n, ctrl: e.mods.ctrl, alt: e.mods.opt, shift: e.mods.shift })) }
+            if key is .Hotkey { .. } { return .Take }
             if key is .Char { ch } {
                 if e.mods.cmd { return .Send(Msg.Cmd { ch: if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }, shift: e.mods.shift || ch >= 'A' && ch <= 'Z' }) }
                 if e.mods.ctrl { return .Send(Msg.Key(atelier.Key { ch: if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }, ctrl: true })) }
@@ -81,7 +93,7 @@ impl ui.App<Msg> for App {
         let th = atelier.THEMES[a.f.s.theme]
         let ground = v.style(ui.Style { bg: .Some(colour(th.ground, 1.0)), clip_children: true, snap_children: true })
         let still = !a.f.s.moves || a.f.still
-        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Save | .Rename | .Settings | .Leaving || a.f.s.info
+        let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Rename | .Settings | .Leaving || a.f.s.info
         let come = if over { 1.0 } else { 0.0 }
         if !still { come = atelier.clampf(v.spring("over", come.to_f32(), ui.motion.SWIFT).to_f64(), 0.0, 1.0) }
         v.stack("Atelier", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
@@ -108,7 +120,8 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let way = a.f.pieces[i].glide.clone()
     if !way.is_empty() && a.f.s.moves && !a.f.still {
         let t = ui.motion.INSTANT
-        at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", at.y.to_f32(), t).to_f64(), v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
+        let drift = a.f.pieces[i].drift
+        at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", (at.y - drift).to_f32(), t).to_f64() + drift, v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
     }
     if a.f.pieces[i].whose > 0 {
         let by = a.f.pieces[i].swell
@@ -120,55 +133,64 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let w = at.w + at.x - x
     let h = at.h + at.y - y
     if w <= 0.0 || h <= 0.0 { return }
+    if at.y < 0.0 && !(a.f.pieces[i].kind is .Words { .. }) {
+        // What goes out at the top keeps its size: a window onto its lower part.
+        let hole = ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: h.to_f32() }, pad: ui.Insets { left: x.to_f32(), top: 0.0, right: 0.0, bottom: 0.0, specified: true }, justify: .End }
+        v.col_at("p", i, hole) { mut v => a.face(mut v, i, w, at.h, light) }
+        return
+    }
     let room = ui.Box { w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: (y + h).to_f32() }, pad: ui.Insets { left: x.to_f32(), top: y.to_f32(), right: 0.0, bottom: 0.0, specified: true } }
-    v.col_at("p", i, room) { mut v =>
-        match a.f.pieces[i].kind {
-            .Fill(l) => {
-                let st = ui.Style { bg: if l.alpha > 0.0 { .Some(colour(l.tint, l.alpha)) } else { .None }, radius: l.corner.to_f32() }
-                if l.edge is .Some(c) {
-                    st.border_w = l.edge_w.to_f32()
-                    st.border = .Some(colour(c, l.edge_alpha))
-                }
-                if l.frost > 0.0 {
-                    st.overlay = true
-                    st.blocks_input = false
-                    st.frost = l.frost.to_f32()
-                }
-                if l.lift > 0.0 {
-                    st.shadow_blur = (44.0 * l.lift).to_f32()
-                    st.shadow_dy = (14.0 * l.lift).to_f32()
-                    st.shadow_alpha = if light { 0.15 } else { 0.42 }
-                }
-                v.rect("f", ui.Box { style: v.style(st), w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } })
+    v.col_at("p", i, room) { mut v => a.face(mut v, i, w, h, light) }
+}
+
+/// Draws piece `i`, `w` by `h`.
+fn App.face(a: App, mut v: ui.View<Msg>, i: u64, w: f64, h: f64, light: bool) {
+    match a.f.pieces[i].kind {
+        .Fill(l) => {
+            let st = ui.Style { bg: if l.alpha > 0.0 { .Some(colour(l.tint, l.alpha)) } else { .None }, radius: l.corner.to_f32() }
+            if l.edge is .Some(c) {
+                st.border_w = l.edge_w.to_f32()
+                st.border = .Some(colour(c, l.edge_alpha))
             }
-            .Words { text, size, face, tint, alpha } => {
-                let st = v.style(ui.Style { color: .Some(colour(tint, alpha)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
-                v.text_box("t", text, .Fixed { pt: w.to_f32() }, .Fixed { pt: h.to_f32() }, st)
+            if l.frost > 0.0 {
+                st.overlay = true
+                st.blocks_input = false
+                st.frost = l.frost.to_f32()
             }
-            .Pic { id, corner, alpha, w: iw, h: ih } => {
-                if iw > 0.0 {
-                    // More of it than fits: the middle shows.
-                    let k = std.f64.max(w / std.f64.max(iw, 1.0), h / std.f64.max(ih, 1.0))
-                    let q = if k > 1.0 { k } else { 1.0 }
-                    let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: true, opacity: alpha.to_f32() })
-                    v.row("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() }, align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: (iw * q).to_f32(), h: (ih * q).to_f32() }, id) }
-                } else if corner > 0.0 || alpha < 1.0 {
-                    let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: corner > 0.0, opacity: alpha.to_f32() })
-                    v.stack("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } }) { mut v => v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
-                } else { v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
+            if l.lift > 0.0 {
+                st.shadow_blur = (44.0 * l.lift).to_f32()
+                st.shadow_dy = (14.0 * l.lift).to_f32()
+                st.shadow_alpha = if light { 0.15 } else { 0.42 }
             }
+            v.rect("f", ui.Box { style: v.style(st), w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } })
+        }
+        .Words { text, size, face, tint, alpha } => {
+            let st = v.style(ui.Style { color: .Some(colour(tint, alpha)), font: ui.Font.sized(size.to_f32(), face), text_trim: .Cap })
+            v.text_box("t", text, .Fixed { pt: w.to_f32() }, .Fixed { pt: h.to_f32() }, st)
+        }
+        .Pic { id, corner, alpha, w: iw, h: ih } => {
+            if iw > 0.0 {
+                // More of it than fits: the middle shows.
+                let k = std.f64.max(w / std.f64.max(iw, 1.0), h / std.f64.max(ih, 1.0))
+                let q = if k > 1.0 { k } else { 1.0 }
+                let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: true, opacity: alpha.to_f32() })
+                v.row("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() }, align: .Center, justify: .Center }) { mut v => v.image("i", ui.Size { w: (iw * q).to_f32(), h: (ih * q).to_f32() }, id) }
+            } else if corner > 0.0 || alpha < 1.0 {
+                let st = v.style(ui.Style { radius: corner.to_f32(), clip_children: corner > 0.0, opacity: alpha.to_f32() })
+                v.stack("c", ui.Box { style: st, w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: h.to_f32() } }) { mut v => v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
+            } else { v.image("i", ui.Size { w: w.to_f32(), h: h.to_f32() }, id) }
         }
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.ProcSys, Cocoa } {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.ProcSys, Cocoa, sight.Mac, sight.Sight.Live } {
         atelier.start_small()
         start()
     }
 }
 
-pub const VERSION: str = "0.3.1"
+pub const VERSION: str = "0.4.0"
 
 priv const USAGE: str = "Atelier, for looking at pictures and changing them
 
@@ -192,7 +214,7 @@ fn kept(what: str, one: str) -> str needs { std.sys.Host } {
 }
 
 /// Reads the paintings that are about to be seen, and lets go of them after.
-fn App.hang(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
+fn App.hang(mut a: App) needs { std.sys.Host, std.tasks.Tasks, sight.Sight } {
     let start = a.f.s.docs.len() == 0 || a.f.s.mode is .Welcome
     let d = kept("art", "atelier.jpg")
     let of = atelier.THEMES[a.f.s.theme].id.clone()
@@ -227,12 +249,13 @@ fn greeting() -> str needs { std.sys.Host } {
     if h < 5 { "Still up?" } else if h < 12 { "Good morning" } else if h < 18 { "Good afternoon" } else { "Good evening" }
 }
 
-fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host, Cocoa } {
+fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHost, ui.desktop.Host, Cocoa } {
     let files: Vec<str> = []
     let keys = ""
     let shot = ""
     let theme = ""
     let hidden = false
+    let at = atelier.p2(-1.0, -1.0)
     let w = 1240.0
     let h = 820.0
     let all = std.os.args()
@@ -254,6 +277,12 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
             "--shot" => { shot = v; i += 1 }
             // For measuring, without anything coming up on the screen.
             "--hidden" => hidden = true
+            // Where the pointer is in a picture of the window.
+            "--at" => {
+                let p = v.split("x")
+                if p.len() == 2 { at = atelier.p2(std.num.parse_f64(p[0]) ?? 0.0, std.num.parse_f64(p[1]) ?? 0.0) }
+                i += 1
+            }
             "--theme" => { theme = v; i += 1 }
             "--size" => {
                 let p = v.split("x")
@@ -287,6 +316,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 84.0 } else { 10.0 }, still: quiet } }
     a.f.scale = scale_of(sh, quiet)
     a.f.hello = greeting()
+    a.f.s.glides = !quiet
     a.f.fit()
     if files.len() > 0 { a.f.s.open(files) } else { a.f.s.begin() }
     if !keys.is_empty() || quiet { a.f.s.work_now() }
@@ -298,6 +328,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     }
     let sc = ui.Scene.open<Msg>(256, w.to_f32(), h.to_f32())
     if quiet {
+        a.f.at = at
         a.know()
         a.f.lay(mut sh)
         a.f.s.work_now()
@@ -331,9 +362,10 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
 }
 
 /// From the first frame to the last.
-fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Channel<atelier.Job>, done: std.sync.Channel<atelier.Done>) needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host, Cocoa } {
+fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Channel<atelier.Job>, done: std.sync.Channel<atelier.Done>) needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHost, ui.desktop.Host, Cocoa } {
     let text = ui.OutlineText { advance: 8.5 }
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let none = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
     let drawn: u64 = 0
     let out: u64 = 0
     let title = ""
@@ -347,12 +379,15 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
     a.stirred = std.perf.now_ns()
     while !a.f.s.quit {
         // A window nobody can see gets no frames, and must not spin while it waits for one.
-        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
+        let wait: u64 = if a.f.s.rev != drawn || a.f.moving() || a.f.late || a.f.more || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if out > 0 { 4 } else { 250 }
+        for i in 0..64u64 { ev[i] = none }
         let open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
             sh.poll_inputs(wait, mut into, mut sc, mut a, text)
         }
         a.f.now = std.perf.now_ns()
+        // The keys for a screenshot count wherever the user is, so they can't go to whatever in the window has the keys.
+        for i in 0..64u64 { if ev[i].kind == ui.engine.EV_HOTKEY && ev[i].a == SHOOT.to_i32() { a.f.s.asks.push(.Shoot); a.answer(sh) } }
         if !open {
             // The window was closed. It stays until nothing would be lost, or somebody said that it may be.
             a.f.s.leave(false)
@@ -388,6 +423,9 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             sh.set_visible(true)
             focused = false
         }
+        let _ = a.f.s.save_next()
+        a.shoot_keys(mut sh)
+        a.shot_in(mut sh)
         out = a.f.s.hands(jobs, done, out)
         // What work on whole pictures leaves behind goes back once it is quiet.
         if a.f.s.rev != drawn { heavy = true } else if heavy && out == 0 && !a.down && !sc.wants_frame() && a.inbox.len() == 0 {
@@ -412,7 +450,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             if atelier.THEMES[themed].light != atelier.THEMES[a.f.s.theme].light { let _ = sh.set_theme(if atelier.THEMES[a.f.s.theme].light { .Light } else { .Dark }) }
             themed = a.f.s.theme
         }
-        if a.f.s.rev != drawn || a.f.moving() || a.f.more || a.f.ghosts.len() > 0 {
+        if a.f.s.rev != drawn || a.f.moving() || a.f.late || a.f.more || a.f.ghosts.len() > 0 {
             a.know()
             a.f.lay(mut sh)
             drawn = a.f.s.rev
@@ -428,10 +466,13 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
         idle = kind is .Idle
         if !idle { let _ = sh.present(mut sc, kind, sc.wants_frame()) }
         let to = a.points()
-        if to != a.pointer {
+        let cross = a.crosses()
+        if to != a.pointer || a.crossed && !cross {
             a.pointer = to
             let _ = sh.set_cursor(to)
         }
+        if cross { cross_pointer() }
+        a.crossed = cross
         if !focused {
             ui.dispatch(mut sc, mut a, Msg.Start)
             focused = true
@@ -443,11 +484,18 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
 priv fn still(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else { false } }
 
 /// Looks up the facts, when they are to be shown, and the colours there are most of.
-fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
+fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks, sight.Sight } {
     a.hang()
-    if !a.f.s.info || a.f.s.docs.len() == 0 { return }
-    a.f.facts = a.f.s.about()
+    let beside = a.f.s.sheet_whole() && a.f.s.compact
+    if !a.f.s.info && !beside || a.f.s.docs.len() == 0 { return }
     let d = a.f.s.sheet_or_here()
+    if beside && !a.f.still {
+        // Reading a whole file takes a moment, so only once the choice rests.
+        if a.f.s.docs[d].path != a.f.rests_on { a.f.rests_on = a.f.s.docs[d].path.clone(); a.f.rests_since = a.f.now; a.f.facts = []; a.f.hues = []; a.f.hues_of = "" }
+        if a.f.now < a.f.rests_since + 110_000_000 { a.f.waits = true; return }
+    }
+    a.f.waits = false
+    a.f.facts = a.f.s.about()
     let there = a.f.s.docs[d].pic is .Some(_)
     let mark = "$d ${a.f.s.docs[d].rev} $there"
     if mark == a.f.hues_of { return }
@@ -478,11 +526,18 @@ fn App.pinch(mut a: App, by: f64) needs { std.sys.Fs } {
         }
         return
     }
-    if a.f.s.mode is .Settings | .Find | .Help | .Leaving | .Sure { return }
+    if a.f.s.mode is .Settings | .Find | .Help | .Leaving | .Sure | .Stage | .Collage { return }
     if a.pane_at(a.f.at.x, a.f.at.y) is .Some((p, px, py)) {
         a.f.s.look_at(p)
         a.f.s.zoom_at(by, px, py)
     }
+}
+
+/// Whether the pointer is over a picture that a part is about to be drawn on.
+fn App.crosses(a: App) -> bool {
+    if !(a.f.s.mode is .Area) || a.f.busy && !a.f.s.held || a.f.under(a.f.at) is .Some(_) { return false }
+    if a.pane_at(a.f.at.x, a.f.at.y) is .Some((p, x, y)) { return p == a.f.s.focus && (a.f.s.held || !a.f.s.chosen || !(a.f.s.grip_near(x, y) is .Some(_))) }
+    false
 }
 
 /// The shape the pointer has where it is.
@@ -498,6 +553,8 @@ fn App.points(a: App) -> ui.PointerCursor {
             return match g { .East | .West => .ResizeEW, .North | .South => .ResizeNS, _ => .Pointer }
         }
         if a.f.s.mode is .Words { return .Text }
+        if a.f.s.mode is .Eye | .Rule { return .Default }
+        if a.f.s.mode is .Normal && a.f.s.wipe is .Some(_) { return .ResizeEW }
     }
     .Default
 }
@@ -510,10 +567,10 @@ priv fn scale_of(sh: ui.Window, quiet: bool) -> f64 needs { ui.WindowHost } {
 }
 
 /// Whether what is typed goes into a line.
-fn App.typing(a: App) -> bool { a.f.s.mode is .Find | .Command | .Search | .Save | .Rename | .Words }
+fn App.typing(a: App) -> bool { a.f.s.mode is .Find | .Command | .Search | .Rename | .Words }
 
 /// Deals with one thing that came in.
-fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     match m {
         .Start => ()
         .Key(k) => a.f.s.press(k)
@@ -543,7 +600,7 @@ fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
-fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.f.s.mode is .Welcome && ch != 'w' && ch != 'q' { return }
     match ch {
         'v' => { a.f.s.asks.push(.Paste); return }
@@ -554,17 +611,19 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
             return
         }
         '.' => { a.f.s.run("hush"); return }
+        atelier.ENTER => { if !(a.f.s.sheeted() || a.typing()) { a.f.s.toggle_alone() }; return }
+        'h' => { if shift && !(a.f.s.mode is .Leaving) { a.home() }; return }
         _ => ()
     }
     // The rest puts away what is open first.
     let was = a.f.s.mode
     let list = a.f.s.list
-    if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(atelier.ESC) }
+    if was is .Find | .Command | .Search | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(atelier.ESC) }
+    if a.f.s.in_studio_mode() && ch != 'z' && ch != '=' && ch != '+' && ch != '-' && ch != 'w' { a.key(atelier.ESC) }
     // A second press of what opened something closes it.
     if was is .Settings && ch == ',' { return }
-    if was is .Find && (ch == 'k' && (list is .Pictures) || ch == 'n' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions) || ch == 't' && (list is .Themes)) { return }
+    if was is .Find && (ch == 'n' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions) || ch == 't' && (list is .Themes)) { return }
     match ch {
-        'k' => if a.f.s.docs.len() > 0 { a.f.s.run("find") } else { a.f.s.ask_folder() }
         'n' => if shift { a.f.s.asks.push(.Pick) } else { a.f.s.ask_folder() }
         'p' => if shift { a.f.s.ask_action() }
         't' => a.f.s.ask_theme()
@@ -579,7 +638,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
             if a.f.s.mode is .Sheet { a.key(atelier.ENTER) }
             a.f.s.run("editing")
         }
-        's' => a.f.s.run(if shift { "saveas" } else { "w" })
+        's' => if shift { a.f.s.ask_export() } else { a.f.s.run("w") }
         'z' => a.f.s.run(if shift { "redo" } else { "undo" })
         'u' => if shift { a.f.s.run("reset all") } else { a.f.s.run("reset") }
         'b' => if shift { a.f.s.run("wallpaper") }
@@ -596,34 +655,58 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     }
 }
 
+/// ⇧⌘H: all the pictures, from anywhere.
+fn App.home(mut a: App) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if a.f.s.mode is .Find | .Command | .Search | .Rename | .Help | .Sure | .Settings | .Words { a.key(atelier.ESC) }
+    a.f.s.go_home()
+}
+
 /// ⌘W: closes a split, or goes to all the pictures; there it closes the window.
-fn App.close_one(mut a: App) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.close_one(mut a: App) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.f.s.docs.len() == 0 || a.f.s.sheet_whole() { a.f.s.leave(false); return }
+    if a.f.s.in_studio_mode() { a.key(atelier.ESC); return }
     if a.f.s.mode is .Adjust | .Looks | .Area | .Crop | .Pen | .Shape | .Move { for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(atelier.ESC) } } }
     if a.f.s.editing { a.f.s.stop_editing() }
     a.f.s.shut()
 }
 
-fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let listed = a.f.s.mode is .Help | .Find | .Settings
     let over = a.f.under(atelier.p2(x, y))
     let looks = a.f.s.mode is .Looks && (if over is .Some(h) { h is .Look(_) | .Away } else { false })
-    let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet) && !a.f.s.peek
+    let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet)
     if sheet && zoom {
         a.pinch(2.0f64.pow(0.0 - dy * (if fine { 0.008 } else { 0.32 })))
         return
     }
-    if sheet || listed || looks {
+    if sheet {
+        // Fingers move the rows themselves; a notch of a wheel is a way for them to go.
+        if a.f.s.sheeting { a.f.s.roll(if fine { dy } else { dy * 96.0 }, fine); return }
         a.scrolled += dy
-        let step = if !fine { 1.0 } else if looks { 44.0 } else if listed { 30.0 } else if a.f.s.compact { 52.0 } else { 90.0 }
+        let step = if fine { 90.0 } else { 1.0 }
         while a.scrolled.abs() >= step {
             let down = a.scrolled > 0.0
-            if listed || looks { a.key(if down { atelier.DOWN } else { atelier.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
+            a.f.s.roll(a.f.s.row_tall() * (if down { 1.0 } else { 0.0 - 1.0 }), true)
             a.scrolled -= if down { step } else { 0.0 - step }
         }
         return
     }
-    if a.f.s.mode is .Leaving | .Sure | .Command | .Search | .Save | .Rename || a.f.s.sheeted() { return }
+    if a.f.carded() && x >= a.f.w - SIDE && !listed && !looks && !zoom && !(a.f.s.mode is .Adjust) {
+        a.f.rows_top += if fine { dy } else { dy * 36.0 }
+        a.f.s.rev += 1
+        return
+    }
+    if listed || looks {
+        a.scrolled += dy
+        let step = if !fine { 1.0 } else if looks { 44.0 } else { 30.0 }
+        while a.scrolled.abs() >= step {
+            let down = a.scrolled > 0.0
+            a.key(if down { atelier.DOWN } else { atelier.UP })
+            a.scrolled -= if down { step } else { 0.0 - step }
+        }
+        return
+    }
+    if a.f.s.mode is .Leaving | .Sure | .Command | .Search | .Rename | .Stage | .Collage || a.f.s.sheeted() { return }
     if a.pane_at(x, y) is .Some((p, px, py)) {
         a.f.s.look_at(p)
         // Two fingers move a picture that is larger than its room. A wheel zooms, and so does ⌘.
@@ -650,7 +733,7 @@ fn App.slide_to(mut a: App, i: u64, x: f64) {
     a.f.s.slide_set(i, v)
 }
 
-fn App.point(mut a: App, how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.point(mut a: App, how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.f.at != atelier.p2(x, y) || !(how is .Move) { a.stirred = std.perf.now_ns() }
     let was = a.f.under(a.f.at)
     let had = a.f.at
@@ -677,10 +760,6 @@ fn App.point(mut a: App, how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bo
         return
     }
     if a.f.s.docs.len() == 0 { return }
-    if a.f.s.mode is .Sheet && a.f.s.peek {
-        if how2 is .Down && clicks == 2 { a.key(atelier.ENTER) }
-        return
-    }
     if a.f.s.mode is .Sheet {
         let r = a.f.s.sheet_room()
         let at = atelier.p2(x, y - a.f.top())
@@ -704,13 +783,13 @@ fn App.point(mut a: App, how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bo
             return
         }
         a.f.s.point(how2, p, px, py)
-        if how2 is .Down && a.f.s.mode is .Area | .Crop | .Words | .Move | .Pen | .Shape { a.f.busy = true; a.f.s.rev += 1 }
+        if how2 is .Down && a.f.s.mode is .Area | .Crop | .Words | .Move | .Pen | .Shape | .Page | .Rule { a.f.busy = true; a.f.s.rev += 1 }
     }
 }
 
-fn App.key(mut a: App, c: u32) needs { std.sys.Fs, std.tasks.Tasks } { a.f.s.press(atelier.key(c)) }
+fn App.key(mut a: App, c: u32) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } { a.f.s.press(atelier.key(c)) }
 
-fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     match h {
         .Browse => a.f.s.asks.push(.Pick)
         .Folder => a.f.s.ask_folder()
@@ -721,23 +800,26 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         .Key(c) => a.key(c)
         .Back(i) => a.f.s.set_back(i)
         .Tint(i) => { a.rest_on(.Tints); a.f.s.set_tint(i) }
+        .Ground(i) => { a.rest_on(.Grounds); a.f.s.set_ground(i) }
+        .Outline(i) => { a.rest_on(.Outlines); a.f.s.set_outline(i) }
         .Ratio(i) => { a.rest_on(.Shapes); a.f.s.set_ratio(i) }
         .Form(i) => { a.rest_on(.Forms); a.f.s.set_form(i) }
         .Hue(i) => if i < a.f.hues.len() { a.f.s.asks.push(.CopyText(atelier.hex(a.f.hues[i]))) }
         .Dress(i) => a.f.s.theme = i
-        .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
+        .Lay(i) => { a.f.s.lay_out(i); a.f.s.unkept = true }
         .Go(i) => {
             let does = GOES[i].does
             if does == "settings" { a.f.s.ask_settings() } else { a.f.s.run(does) }
         }
         .Tool(i) => {
+            if a.f.s.in_studio_mode() { a.key(atelier.ESC) }
             let edit = a.f.s.editing
             let t = if edit { atelier.EDITING[i].clone() } else { atelier.LOOKING[i].clone() }
             // A tool that is open closes on a second press.
             let lit = if edit { if a.f.s.tool_open() is .Some(k) { k == i } else { false } } else { t.does == "a" && a.f.s.mode is .Adjust || t.does == "t" && a.f.s.mode is .Looks }
             for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(atelier.ESC) } }
             if edit { a.f.s.tool_at = i }
-            if !lit { a.key(t.does.byte(0).to_u32()) }
+            if !lit { if t.does == "crop" { a.f.s.open_tool(t.does) } else { a.key(t.does.byte(0).to_u32()) } }
         }
         .Slide(i) => {
             a.f.s.slider = i
@@ -762,7 +844,8 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
             let all = a.f.s.rows()
             if i < all.len() {
                 a.f.s.opt_at = i
-                if all[i].kind is .Act { a.key(all[i].key) }
+                if all[i].kind is .Act | .Deed { a.key(all[i].key) }
+                if all[i].kind is .Toggle | .Choice { a.f.s.row_by(i, 1) }
             }
         }
         .Less(i) => a.step_row(i, 0 - 1)
@@ -776,7 +859,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
     }
 }
 
-fn App.step_row(mut a: App, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.step_row(mut a: App, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.f.s.mode is .Settings { a.f.s.set_by(i, by) } else { a.f.s.row_by(i, by * (if a.f.s.mode is .Crop { 10 } else { 1 })) }
 }
 
@@ -801,7 +884,7 @@ fn hang(path: str) -> bool needs { std.sys.Host, Cocoa } {
 }
 
 /// Does what the session asked of the world outside.
-fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, ui.desktop.Host, ui.WindowHost, Cocoa } {
+fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.desktop.Host, ui.WindowHost, Cocoa } {
     while a.f.s.asks.try_pop() is .Some(q) {
         match q {
             .CopyText(t) => {
@@ -826,6 +909,7 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
                 a.f.s.binned(gone)
                 if gone.len() < all.len() { a.f.s.warn("Not everything could be moved to the bin") }
             }
+            .Shoot => a.shoot()
             .Wallpaper(p) => if hang(p) { a.f.s.say("On your desktop now") } else { a.f.s.warn("The desktop picture couldn’t be changed") }
             .Reveal(p) => {
                 let ok = try {
@@ -846,8 +930,53 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
     }
 }
 
+/// The keys for a screenshot, wherever the user is: ⌃⌥4.
+fn App.shoot_keys(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
+    if a.keyed == a.f.s.shoots { return }
+    a.keyed = a.f.s.shoots
+    if a.keyed {
+        if !sh.register_hotkey(SHOOT, 21, ui.Mods { ctrl: true, opt: true }) { a.f.s.warn("Another program has taken ⌃⌥4") }
+    } else { let _ = sh.unregister_hotkey(SHOOT) }
+}
+
+/// Has the system take a picture of a part of the screen. The window goes on meanwhile.
+fn App.shoot(mut a: App) needs { std.sys.Host, Cocoa } {
+    if !a.shot.is_empty() || !on_mac() { return }
+    if !may_shoot() {
+        // Without this the system hands over the empty desktop. It asks once itself; after that its settings are the way.
+        if a.begged { let _ = atelier.ran(["/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]) } else { ask_to_shoot(); come_forward() }
+        a.begged = true
+        a.f.s.heed("screen", "Atelier may not see the screen yet", "Atelier may not see the screen yet", "Allow it under Screen Recording, then open Atelier again")
+        return
+    }
+    let dir = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    a.shot = std.path.join(dir, "atelier-shot-${std.perf.now_ns()}.png")
+    // The second file says that it is done, whether or not there is a picture.
+    if !atelier.ran(["/bin/sh", "-c", "(/usr/sbin/screencapture -i -o \"$0\" 2> \"$0.said\"; /bin/mv \"$0.said\" \"$0.done\") >/dev/null 2>&1 &", a.shot.clone()]) { a.shot = ""; a.f.s.warn("The screen can’t be captured") }
+}
+
+/// Opens the screenshot once it is there.
+fn App.shot_in(mut a: App, mut sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, sight.Sight, ui.WindowHost, Cocoa } {
+    if a.shot.is_empty() || !(std.sys.Fs.exists("${a.shot}.done") ?? false) { return }
+    let file = std.mem.take(mut a.shot)
+    let b = (try std.sys.Fs.read(file)).ok()
+    let said = (try std.sys.Fs.read("$file.done")).ok()
+    let _ = (try std.sys.Fs.remove("$file.done")).ok()
+    // Esc was pressed: nothing was taken. Only when the system complains did something go wrong.
+    let .Some(q) = move b else {
+        if said is .Some(w) { if w.len() > 0 { a.f.s.warn("The screen couldn’t be captured") } }
+        return
+    }
+    let _ = (try std.sys.Fs.remove(file)).ok()
+    let t = (try std.time.local(std.sys.Clock.wall())).ok()
+    a.f.s.shot_taken(q, if t is .Some(d) { "Screenshot ${std.time.format_civil(d, "%Y-%m-%d")} at ${std.time.format_civil(d, "%H.%M.%S")}.png" } else { "Screenshot.png" })
+    sh.set_visible(true)
+    come_forward()
+    a.lost = true
+}
+
 /// Opens what was chosen in the system's own window.
-fn App.take_in(mut a: App, files: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+fn App.take_in(mut a: App, files: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if a.f.s.mode is .Find { a.key(atelier.ESC) }
     let st = (try std.sys.Fs.stat(files[0])).ok()
     let folder = if st is .Some(x) { x.kind is .Dir } else { false }

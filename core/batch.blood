@@ -1,0 +1,252 @@
+/// The same for many pictures at once, and the same edits from one picture to the next.
+namespace atelier
+
+/// What was done to a picture, to be done to others: how it was before, and how it is.
+pub struct Clip { base: Edit, edit: Edit }
+
+/// Keeps what was done to the picture in focus. What is drawn on it stays with it.
+pub fn Session.copy_edits(mut s: Session) {
+    if s.docs.len() == 0 { return }
+    let i = s.sheet_or_here()
+    if !s.docs[i].known() || s.docs[i].edit.same(s.docs[i].base) { s.say("Nothing has been done to this one yet"); return }
+    s.clip = .Some(Clip { base: s.docs[i].base.clone(), edit: s.docs[i].edit.clone() })
+    s.say("Copied its edits. gp puts them on another")
+}
+
+/// Puts the edits that were copied on the picture that is open, or on all those chosen.
+pub fn Session.paste_edits(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let .Some(c) = s.clip else { s.say("Copy the edits of a picture first, with gy"); return }
+    let base = c.base.clone()
+    let edit = c.edit.clone()
+    let all = s.these()
+    let n: u64 = 0
+    for i in all {
+        s.know_size(i)
+        if !s.docs[i].known() || s.docs[i].made { continue }
+        let next = carried(base, edit, s.docs[i].base)
+        next.marks = s.docs[i].edit.marks.clone()
+        s.work_on(i)
+        s.docs[i].edit = move next
+        s.work_off(i)
+        n += 1
+    }
+    if !s.sheeted() { s.set_zoom(0.0) }
+    s.say(if n == 1 { "Put the edits on it" } else { "Put the edits on $n pictures" })
+}
+
+/// What was done between `base` and `edit`, done to a picture that stands as `to`. A cut keeps its place and
+/// its shape, however large the other picture is.
+fn carried(base: Edit, edit: Edit, to: Edit) -> Edit {
+    let out = Edit { dial: edit.dial, looks: edit.looks.clone(), tilt: edit.tilt, ..to.clone() }
+    // How it was turned and tilted, without how far it was moved.
+    let r = base.place.back().then(edit.place)
+    let turn = Affine { a: r.a, b: r.b, c: r.c, d: r.d }
+    let old = turn.cover(Box4 { x: 0.0, y: 0.0, w: base.w, h: base.h })
+    let new = turn.cover(Box4 { x: 0.0, y: 0.0, w: to.w, h: to.h })
+    // The page, as parts of all that could be seen.
+    let x = (0.0 - r.e - old.x) / old.w
+    let y = (0.0 - r.f - old.y) / old.h
+    let kw = edit.w / old.w
+    let kh = edit.h / old.h
+    let w = kw * new.w
+    let h = kh * new.h
+    let whole = kw > 0.999 && kh > 0.999
+    if !whole {
+        let shape = edit.w / edit.h
+        if w / h > shape { w = h * shape } else { h = w / shape }
+    }
+    let px = (x + kw * 0.5) * new.w + new.x - w * 0.5
+    let py = (y + kh * 0.5) * new.h + new.y - h * 0.5
+    if !whole {
+        px = clampf(px.round(), new.x, new.x + new.w - w)
+        py = clampf(py.round(), new.y, new.y + new.h - h)
+    }
+    out.place = to.place.then(turn).then(shift(0.0 - px, 0.0 - py))
+    out.w = std.f64.max(w.round(), 1.0)
+    out.h = std.f64.max(h.round(), 1.0)
+    out
+}
+
+/// From here on what is done to `i` is meant to be kept.
+fn Session.work_on(mut s: Session, i: u64) { s.docs[i].live = true; s.docs[i].tag = 0; s.docs[i].keep(0) }
+fn Session.work_off(mut s: Session, i: u64) { s.docs[i].live = s.editing && i == s.here() && !s.sheeted() }
+
+/// Does one thing to every picture that is chosen. It is work like any other: `w` saves it, `u` takes it back.
+pub fn Session.each(mut s: Session, what: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let all = s.these()
+    let look: Option<Look> = .None
+    if what.starts_with("filter ") { let n = what[7..].clone(); for l in LOOKS { if l.name == n { look = .Some(l.look) } } }
+    let done: u64 = 0
+    for i in all {
+        s.know_size(i)
+        if !s.docs[i].known() { continue }
+        s.work_on(i)
+        match what {
+            "right" => s.docs[i].edit.turn(1)
+            "left" => s.docs[i].edit.turn(3)
+            "over" => s.docs[i].edit.turn(2)
+            "flip" => s.docs[i].edit.flip(false)
+            _ => if look is .Some(l) { if !s.docs[i].edit.wears(l) { s.docs[i].edit.toggle(l) } }
+        }
+        s.work_off(i)
+        done += 1
+    }
+    s.rev += 1
+    s.say(if done == 1 { "Done. It isn’t saved yet" } else { "Done to $done pictures. They aren’t saved yet" })
+}
+
+/// Has every picture that is chosen, and has work in it, saved. The window does one at a time, so it stays awake.
+pub fn Session.save_these(mut s: Session) {
+    let n: u64 = 0
+    for i in s.these() { if s.docs[i].unsaved() { s.to_save.push(s.docs[i].path.clone()); n += 1 } }
+    s.saved_n = 0
+    if n == 0 { s.say("Nothing here is waiting to be saved") }
+    s.rev += 1
+}
+
+/// Saves the next of them. False when there is none.
+pub fn Session.save_next(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if s.to_save.len() == 0 { return false }
+    let path = s.to_save.try_remove(0) ?? ""
+    for i in 0..s.docs.len() {
+        if s.docs[i].path == path {
+            if !s.save_at(i) { s.to_save.clear(); return true }
+            s.saved_n += 1
+        }
+    }
+    s.trim()
+    if s.to_save.len() == 0 && s.saved_n > 1 { s.say("Saved ${s.saved_n} pictures  ·  u takes each back, even later") }
+    s.rev += 1
+    true
+}
+
+/// Gives all the pictures that are chosen a name from one pattern: `#` is a number, `*` the name it had.
+fn Session.rename_these(mut s: Session, pattern: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let all = s.these()
+    let names = s.named(pattern)
+    if names.len() != all.len() { return }
+    // Nothing is touched before all of them can have their names.
+    let olds: Vec<str> = []
+    for i in all { olds.push(s.docs[i].path.clone()) }
+    let news: Vec<str> = []
+    for k in 0..names.len() {
+        let up = std.path.parent(olds[k]) ?? ""
+        let to = if up.is_empty() { names[k].clone() } else { std.path.join(up, names[k]) }
+        if news.contains(to) { s.warn("Two would be called ${names[k]}. A # gives each a number"); return }
+        if !olds.contains(to) && (std.sys.Fs.exists(to) ?? true) { s.warn("There is already a ${names[k]} here"); return }
+        news.push(to)
+    }
+    // By way of names nobody has, for one may want the name another still wears.
+    let mid: Vec<str> = []
+    let ok = true
+    for k in 0..olds.len() {
+        let t = "${olds[k]}.atelier-$k"
+        if (try std.sys.Fs.rename(olds[k], t)).ok() is .None { ok = false; break }
+        mid.push(t)
+    }
+    let undo = !ok
+    if ok { for k in 0..mid.len() { if (try std.sys.Fs.rename(mid[k], news[k])).ok() is .None { ok = false } } }
+    if undo {
+        for k in 0..mid.len() { let _ = (try std.sys.Fs.rename(mid[k], olds[k])).ok() }
+        s.warn("They can’t be renamed, so all of them keep their names")
+        return
+    }
+    for k in 0..all.len() {
+        s.follow_original(olds[k], news[k])
+        let i = all[k]
+        if s.docs[i].source == s.docs[i].path { s.docs[i].source = news[k].clone() }
+        s.docs[i].path = news[k].clone()
+        s.docs[i].name = names[k].clone()
+    }
+    s.facts_of = ""
+    s.shelf_old = true
+    if all.len() > 0 { s.tend_order(std.path.parent(news[0]) ?? "") }
+    s.sheet_keep()
+    if ok { s.say("Renamed ${all.len()} pictures") } else { s.warn("Not all of them could be renamed") }
+}
+
+/// The names a pattern gives.
+pub fn Session.named(s: Session, pattern: str) -> Vec<str> {
+    let all = s.these()
+    let out: Vec<str> = []
+    let p = pattern.trim().replace("/", "-")
+    if p.is_empty() { return out }
+    let wide = std.num.max("${all.len()}".len(), 2)
+    for k in 0..all.len() {
+        let n = "${k + 1}"
+        while n.len() < wide { n = "0$n" }
+        let old = s.docs[all[k]].name.clone()
+        let kind = kind_of(old)
+        let t = p.replace("*", stem_of(old))
+        t = if p.contains("#") { t.replace("#", n) } else if p.contains("*") { t } else { "$t $n" }
+        out.push(if kind.is_empty() { t } else { "$t.$kind" })
+    }
+    out
+}
+
+// ---------------------------------------------------------------- what else can be done
+
+struct Offer { name: str, keys: str, does: str }
+fn offer(name: str, keys: str, does: str) -> Offer { Offer { name: name.clone(), keys: keys.clone(), does: does.clone() } }
+
+/// Everything that can be made of this picture, or done to the ones that are chosen.
+fn Session.tool_offers(s: Session) -> Vec<Offer> {
+    let n = s.these().len()
+    if !s.sheeted() {
+        let out: Vec<Offer> = [
+            offer("Export", "gx", ":export")
+            offer("Cut out what it is of", "", ":cutout")
+            offer("Hide faces, numbers and addresses", "", ":private")
+            offer("Straighten a page", "", ":scan")
+            offer("Stand it on a background", "", ":stage")
+            offer("Colour picker", "", ":pick-colour")
+            offer("Ruler", "", ":measure")
+            offer("Before and after", "\\", ":wipe")
+            offer("Copy its edits", "gy", ":copy-edits")
+            offer("Put it on the desktop", "gw", ":wallpaper")
+        ]
+        if s.clip is .Some(_) { out.push(offer("Paste edits", "gp", ":paste-edits")) }
+        if s.open_panes() > 1 { out.push(offer("Collage of these splits", "", ":collage")); out.push(offer(if s.bind { "Move splits by themselves" } else { "Move splits together" }, "", ":compare")) }
+        return out
+    }
+    let many = n > 1
+    let out: Vec<Offer> = [
+        offer("Export", "gx", ":export")
+        offer("Rename", "r", ":rename")
+        offer("Turn right", "", ":each right")
+        offer("Turn left", "", ":each left")
+        offer("Flip side to side", "", ":each flip")
+        offer("Filter", "", ":each-filter")
+    ]
+    if s.clip is .Some(_) { out.push(offer("Paste edits", "gp", ":paste-edits")) } else { out.push(offer("Copy its edits", "gy", ":copy-edits")) }
+    let waits = false
+    for i in s.these() { if s.docs[i].unsaved() { waits = true } }
+    if waits { out.push(offer("Save the changes", "w", ":save-these")) }
+    if many { out.push(offer("Collage", "", ":collage")) }
+    if many { out.push(offer("Compare side by side", "Enter", ":side-by-side")) }
+    out.push(offer("Move to the ${bin_name()}", "d", ":trash"))
+    out
+}
+
+/// What is offered in the open list, with `want` in its name.
+fn Session.offered(s: Session, want: str) -> Vec<Item> {
+    let all: Vec<Offer> = match s.list {
+        .Tools => s.tool_offers()
+        .Orders => { let o: Vec<Offer> = []; for i in 0..ORDERS.len() { o.push(offer(ORDERS[i], if i == s.order { "now" } else { "" }, ":sort ${ORDERS[i].lower()}")) }; o }
+        _ => { let o: Vec<Offer> = []; for l in LOOKS { o.push(offer(l.name, l.note, ":each filter ${l.name}")) }; o }
+    }
+    let names: Vec<str> = []
+    for a in all { names.push(a.name.clone()) }
+    let out: Vec<Item> = []
+    if want.trim().is_empty() { for a in all { out.push(Item { label: a.name.clone(), note: a.keys.clone(), value: a.does.clone() }) }; return out }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(want, names, 60, .Fuzzy) { out.push(Item { label: names[r.index].clone(), note: all[r.index].keys.clone(), value: all[r.index].does.clone() }) }
+    out
+}
+
+pub fn Session.ask_offers(mut s: Session, l: Listing) needs { std.sys.Fs } {
+    if s.docs.len() == 0 { return }
+    s.list = l
+    s.ask(.Find, "")
+    if l is .Orders { s.item = .Some(s.order) }
+}

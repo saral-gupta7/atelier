@@ -115,6 +115,31 @@ pub fn Mask.fill(mut m: Mask, edges: [Edge]) {
     }
 }
 
+/// Spreads the edge over `by` pixels: three passes of a running mean, which is as good as a bell. What touches the
+/// side of the mask stays whole there.
+pub fn Mask.feather(mut m: Mask, by: f64) {
+    let r = (by * 0.5).round().to_i64()
+    if r < 1 || m.w == 0 || m.h == 0 { return }
+    for _ in 0..3u64 { m.mean(r, 1, m.w, m.w, m.h); m.mean(r, m.w, 1, m.h, m.w) }
+}
+
+/// A running mean along `n` places that are `step` apart, for each of `lines` that are `next` apart.
+priv fn Mask.mean(mut m: Mask, r: i64, step: u64, next: u64, n: u64, lines: u64) {
+    let row: Vec<f32> = Vec.filled(n, 0.0)
+    let last = n.to_i64() - 1
+    let k = 1.0f32 / (r * 2 + 1).to_f32()
+    for q in 0..lines {
+        let at = q * next
+        for i in 0..n { row[i] = m.on[at + i * step] }
+        let sum: f32 = 0.0
+        for i in 0 - r..=r { sum += row[clampi(i, 0, last).to_u64()] }
+        for i in 0..n {
+            m.on[at + i * step] = std.f32.max(std.f32.min(sum * k, 1.0), 0.0)
+            sum += row[clampi(i.to_i64() + r + 1, 0, last).to_u64()] - row[clampi(i.to_i64() - r, 0, last).to_u64()]
+        }
+    }
+}
+
 /// Turns a filled mask inside out.
 pub fn Mask.invert(mut m: Mask) { for i in 0..m.on.len() { m.on[i] = 1.0 - m.on[i] } }
 

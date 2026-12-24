@@ -18,10 +18,8 @@ pub fn Session.open_sheet(mut s: Session) {
     // What was only tried on stays behind, and so does how closely each was looked at.
     for i in 0..s.docs.len() { s.docs[i].let_go() }
     for p in 0..s.panes.len() { s.panes[p].zoom = 0.0; s.panes[p].cx = 0.5; s.panes[p].cy = 0.5 }
-    s.before = false
     s.sheet_at = if s.docs.len() > 0 { s.here() } else { 0 }
     s.sheeting = true
-    s.peek = false
     s.mode = .Sheet
     s.sheet_keep()
     s.rev += 1
@@ -29,7 +27,6 @@ pub fn Session.open_sheet(mut s: Session) {
 
 fn Session.close_sheet(mut s: Session) {
     s.sheeting = false
-    s.peek = false
     if s.panes.len() > 0 { s.panes[s.focus].pick = false }
     s.mode = .Normal
     s.rev += 1
@@ -41,13 +38,7 @@ pub fn Session.shelf(s: Session) -> Vec<u64> { s.shelved.clone() }
 fn Session.stock(mut s: Session) {
     s.shelved.clear()
     let want = s.sift.trim()
-    if want.is_empty() { for i in 0..s.docs.len() { s.shelved.push(i) } } else {
-        let names: Vec<str> = []
-        for d in s.docs { names.push(d.name.clone()) }
-        let m = fuzzy.Matcher.new(.Smart)
-        for r in m.rank_lines(want, names, 2000, .Fuzzy) { s.shelved.push(r.index) }
-        s.shelved.sort()
-    }
+    if want.is_empty() { for i in 0..s.docs.len() { s.shelved.push(i) } } else { s.shelved = s.sought(want) }
     s.shelf_old = false
 }
 
@@ -59,47 +50,87 @@ pub fn Session.sheet_room(s: Session) -> Box4 {
     Box4 { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }
 }
 
-priv struct Grid { cols: u64, rows: u64, pad: f64, gap: f64 }
+/// `tall` is how far a row is from the next, and `view` how much of them is in sight.
+priv struct Grid { cols: u64, rows: u64, pad: f64, gap: f64, tall: f64, view: f64 }
 
 /// How wide a tile may want to be.
 pub const TILES: [f64; 9] = [104.0, 140.0, 180.0, 236.0, 300.0, 380.0, 490.0, 640.0, 860.0]
-/// How tall a line of the list is.
-const LINE_TALL: f64 = 52.0
+/// How tall a line of the details is.
+const LINE_TALL: f64 = 34.0
 /// How wide the small picture in it is.
-const LINE_PIC: f64 = 54.0
+const LINE_PIC: f64 = 36.0
+
+/// Tiles, or a list with everything about the picture beside it.
+pub fn Session.layout(s: Session) -> u64 { if s.compact { 1 } else { 0 } }
+
+pub fn Session.lay_out(mut s: Session, to: u64) {
+    s.compact = to > 0
+    s.to_top()
+    s.sheet_keep()
+    s.shown = s.scroll
+    s.rev += 1
+}
+
+fn Session.to_top(mut s: Session) { s.scroll = 0.0; s.shown = 0.0 }
+
+/// How far the rows can go.
+pub fn Session.scroll_end(s: Session) -> f64 {
+    let g = s.grid()
+    let all = (s.shelved.len() + g.cols - 1) / g.cols
+    std.f64.max(all.to_f64() * g.tall - g.view, 0.0)
+}
+
+/// How much of the rows is in sight.
+pub fn Session.row_tall(s: Session) -> f64 { s.grid().tall }
+
+pub fn Session.scroll_view(s: Session) -> f64 { s.grid().view }
+
+/// Takes the rows to `to`, slowly where a window sees to that. Those in a split move a whole row at a time,
+/// for nothing would cover the part of one that stands out.
+fn Session.scroll_to(mut s: Session, to: f64) {
+    let g = s.grid()
+    let at = clampf(to, 0.0, s.scroll_end())
+    if !s.sheeting && !s.compact { at = (at / g.tall).round() * g.tall }
+    if !s.sheeting && s.compact { at = (at / g.tall).ceil() * g.tall }
+    s.scroll = at
+    if !(s.glides && s.moves && s.sheeting) { s.shown = at }
+}
 
 fn Session.grid(s: Session) -> Grid {
     let r = s.sheet_room()
     let pad = if s.compact { 8.0 } else { s.room.pad + (if s.hush { 0.0 } else { 4.0 }) }
-    if s.compact { return Grid { cols: 1, rows: std.f64.max(((r.h - pad * 2.0) / LINE_TALL).floor(), 1.0).to_u64(), pad, gap: 0.0 } }
+    if s.compact { return Grid { cols: 1, rows: std.f64.max(((r.h - pad * 2.0) / LINE_TALL).floor(), 1.0).to_u64(), pad, gap: 0.0, tall: LINE_TALL, view: r.h - pad * 2.0 } }
     let gap = 12.0
     // Three wide to two high, stretched so that they fill the room.
     let want = TILES[std.num.min(s.size, TILES.len() - 1)]
     let cols = clampi(((r.w - pad * 2.0 + gap) / (want + gap)).round().to_i64(), 1, 24).to_u64()
     let w = (r.w - pad * 2.0 + gap) / cols.to_f64() - gap
     let rows = std.f64.max(((r.h - pad * 2.0 + gap) / (w * 0.66 + gap)).round(), 1.0).to_u64()
-    Grid { cols, rows, pad, gap }
+    let view = r.h - pad * 2.0 + gap
+    Grid { cols, rows, pad, gap, tall: view / rows.to_f64(), view }
 }
 
 /// The tiles in view, or the lines of the list.
 pub fn Session.tiles(s: Session) -> Vec<Tile> {
     let out: Vec<Tile> = []
-    if s.peek { return out }
     let r = s.sheet_room()
     let g = s.grid()
     let wide = r.w - g.pad * 2.0 + g.gap
-    let high = r.h - g.pad * 2.0 + g.gap
     let list = s.list_wide()
-    for row in 0..g.rows {
+    // A split shows whole rows, the window also the parts of them that go under the bars.
+    let from = if s.sheeting { std.f64.max(((s.shown - g.pad) / g.tall).floor(), 0.0).to_u64() } else { (s.shown / g.tall).round().to_u64() }
+    let n = if s.sheeting { ((r.h + g.pad) / g.tall).ceil().to_u64() + 1 } else { g.rows }
+    for k in 0..n {
+        let row = from + k
+        let y = g.pad + row.to_f64() * g.tall - s.shown
+        if s.sheeting && y >= r.h { break }
         for c in 0..g.cols {
-            let i = (s.sheet_top + row) * g.cols + c
+            let i = row * g.cols + c
             if i < s.shelved.len() {
-                let at = if s.compact { Box4 { x: r.x + g.pad, y: r.y + g.pad + row.to_f64() * LINE_TALL, w: list - g.pad * 2.0, h: LINE_TALL } } else {
+                let at = if s.compact { Box4 { x: r.x + g.pad, y: r.y + y, w: list - g.pad * 2.0, h: g.tall } } else {
                     let x0 = g.pad + wide * c.to_f64() / g.cols.to_f64()
                     let x1 = g.pad + wide * (c + 1).to_f64() / g.cols.to_f64() - g.gap
-                    let y0 = g.pad + high * row.to_f64() / g.rows.to_f64()
-                    let y1 = g.pad + high * (row + 1).to_f64() / g.rows.to_f64() - g.gap
-                    Box4 { x: r.x + x0, y: r.y + y0, w: x1 - x0, h: std.f64.max(y1 - y0, 1.0) }
+                    Box4 { x: r.x + x0, y: r.y + y, w: x1 - x0, h: std.f64.max(g.tall - g.gap, 1.0) }
                 }
                 let doc = s.shelved[i]
                 out.push(Tile { doc, at, on: doc == s.sheet_at })
@@ -112,8 +143,9 @@ pub fn Session.tiles(s: Session) -> Vec<Tile> {
 /// Makes the tiles larger, or smaller.
 pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
     if s.compact { return }
-    s.peek = false
-    let cols = s.grid().cols
+    let was = s.grid()
+    let cols = was.cols
+    let place = (s.shelf_at() / cols).to_f64() * was.tall - s.shown
     // A step that changes nothing here isn't one.
     loop {
         let to = s.size.to_i64() + by
@@ -122,6 +154,11 @@ pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
         if s.grid().cols != cols { break }
     }
     s.sheet_keep()
+    if s.glides && s.moves && s.sheeting {
+        // The rows are of another height now. The choice stays where it is seen, and what is left to go is glided.
+        let g = s.grid()
+        s.shown = clampf((s.shelf_at() / g.cols).to_f64() * g.tall - place, 0.0, s.scroll_end())
+    }
     s.unkept = true
     s.rev += 1
 }
@@ -129,19 +166,19 @@ pub fn Session.resize_tiles(mut s: Session, by: i64) needs { std.sys.Fs } {
 /// How wide the list is.
 pub fn Session.list_wide(s: Session) -> f64 {
     let r = s.sheet_room()
-    if r.w < 560.0 { r.w } else { clampf((r.w * 0.27).round(), 250.0, 340.0) }
+    if r.w < 700.0 { r.w } else { r.w - clampf((r.w * 0.36).round(), 290.0, 520.0) }
 }
 
 /// Where the sheet shows the picture the choice rests on, whole.
 pub fn Session.preview(s: Session) -> Option<Box4> {
     if !s.sheeted() || s.shelved.len() == 0 { return .None }
     let r = s.sheet_room()
-    if s.peek { return .Some(r.grow(0.0 - s.room.pad)) }
     let list = s.list_wide()
     if !s.compact || list >= r.w { return .None }
     let g = s.grid()
-    let pad = 24.0
-    .Some(Box4 { x: r.x + list + pad, y: r.y + pad, w: std.f64.max(r.w - list - pad * 2.0, 40.0), h: std.f64.max(r.h - pad * 2.0, 40.0) })
+    // The top right quarter; what there is to know stands under it.
+    let pad = 18.0
+    .Some(Box4 { x: r.x + list + pad, y: r.y + pad, w: std.f64.max(r.w - list - pad * 2.0, 40.0), h: std.f64.max((r.h * 0.5).round() - pad, 40.0) })
 }
 
 /// The picture the choice rests on, all of it, in `w` by `h` pixels.
@@ -172,15 +209,15 @@ pub fn Session.whole_size(s: Session, i: u64, w: f64, h: f64) -> (f64, f64) {
 fn Session.sheet_keep(mut s: Session) {
     if s.shelf_old { s.stock() }
     let n = s.shelved.len()
-    if n == 0 { s.sheet_top = 0; return }
+    if n == 0 { s.to_top(); return }
     let at = s.shelf_at()
     s.sheet_at = s.shelved[at]
     let g = s.grid()
-    let row = at / g.cols
-    let all = (n + g.cols - 1) / g.cols
-    if row < s.sheet_top { s.sheet_top = row }
-    if row >= s.sheet_top + g.rows { s.sheet_top = row + 1 - g.rows }
-    if s.sheet_top + g.rows > all { s.sheet_top = if all > g.rows { all - g.rows } else { 0 } }
+    let top = (at / g.cols).to_f64() * g.tall
+    let to = s.scroll
+    if top + g.tall > to + g.view + 0.01 { to = top + g.tall - g.view }
+    if top < to { to = top }
+    s.scroll_to(to)
 }
 
 /// Which place in the sheet the choice is at, or the nearest.
@@ -190,16 +227,18 @@ fn Session.shelf_at(s: Session) -> u64 {
     best
 }
 
-/// Moves the rows without the choice, which follows when it would be left behind.
-pub fn Session.roll(mut s: Session, by: i64) {
+/// Moves the rows by some points without the choice, which follows when it would be left behind. `held` is for
+/// fingers on them: then they are there at once.
+pub fn Session.roll(mut s: Session, by: f64, held: bool) {
     let g = s.grid()
     let n = s.shelved.len()
     if n == 0 { return }
-    let all = (n + g.cols - 1) / g.cols
-    let most = if all > g.rows { all - g.rows } else { 0 }
-    s.sheet_top = clampi(s.sheet_top.to_i64() + by, 0, most.to_i64()).to_u64()
+    s.scroll_to(s.scroll + by)
+    if held { s.shown = s.scroll }
     let at = s.shelf_at()
-    let row = clampi((at / g.cols).to_i64(), s.sheet_top.to_i64(), (s.sheet_top + g.rows - 1).to_i64()).to_u64()
+    let first = ((s.scroll - 0.5) / g.tall).ceil().to_i64()
+    let last = std.num.max(((s.scroll + g.view + 0.5) / g.tall).floor().to_i64() - 1, first)
+    let row = clampi((at / g.cols).to_i64(), std.num.max(first, 0), std.num.max(last, 0)).to_u64()
     s.sheet_at = s.shelved[std.num.min(row * g.cols + at % g.cols, n - 1)]
     s.rev += 1
 }
@@ -218,40 +257,19 @@ pub fn Session.picks(s: Session) -> u64 {
     n
 }
 
-fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.wait is .G {
         s.clear()
         match k.ch {
             'g' => if s.shelved.len() > 0 { s.sheet_at = s.shelved[0] }
-            'U' => s.strip_all()
-            'w' => s.wallpaper()
-            'f' => s.ask_folder()
-            'q' => s.hush = !s.hush
-            _ => ()
+            _ => if s.after_g(k) { return }
         }
         s.sheet_keep()
         return
     }
-    if s.peek && !k.ctrl {
-        // One at a time, as large as they go.
-        match k.ch {
-            'h' | 'k' | LEFT | UP | PAGE_UP => { s.peek_by(0 - s.n()); return }
-            'l' | 'j' | RIGHT | DOWN | PAGE_DOWN => { s.peek_by(s.n()); return }
-            '0' | '-' | TAB | ESC => if s.count == 0 {
-                if k.ch == ESC && s.info { s.info = false } else { s.peek = false }
-                s.clear()
-                s.sheet_keep()
-                return
-            }
-            '+' | '=' | 'c' | '/' | 'v' | 's' | 'a' | 'm' | 'V' => { s.clear(); return }
-            _ => ()
-        }
-    }
-    if s.counts(k) { return }
     if s.shelf_old { s.stock() }
     let g = s.grid()
     let n = s.shelved.len()
-    let by = s.n()
     let cols = g.cols.to_i64()
     let page = std.num.max(g.rows.to_i64(), 1)
     let move_by: i64 = 0
@@ -266,36 +284,29 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
             'k' => s.go(.Up)
             'l' => s.go(.Right)
             'g' => s.show_info()
-            'w' => {
-                s.wait = .Window
-                s.mode = .Normal
-                return
-            }
             _ => ()
         }
     } else { match k.ch {
-        'h' | LEFT => if !s.compact { move_by = 0 - by }
-        'l' | RIGHT => if s.compact { s.open_choice() } else { move_by = by }
-        'j' | DOWN => move_by = by * cols
-        'k' | UP => move_by = 0 - by * cols
+        'h' | LEFT => if !s.compact { move_by = 0 - 1 }
+        'l' | RIGHT => if s.compact { s.open_choice() } else { move_by = 1 }
+        'j' | DOWN => move_by = cols
+        'k' | UP => move_by = 0 - cols
         PAGE_DOWN => move_by = page * cols
         PAGE_UP => move_by = 0 - page * cols
-        'G' | END => if n > 0 { s.sheet_at = s.shelved[if s.count > 0 { std.num.min(s.count, n) - 1 } else { n - 1 }] }
+        'G' | END => if n > 0 { s.sheet_at = s.shelved[n - 1] }
         HOME => if n > 0 { s.sheet_at = s.shelved[0] }
-        '0' => if n > 0 { s.peek = true }
         '+' | '=' => s.resize_tiles(1)
         '-' => s.resize_tiles(0 - 1)
-        'e' | 'E' => s.say("Open a picture first, then e")
+        'e' => s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Open a picture first with  [Enter]")
         'U' => s.strip_these()
-        'u' => if n > 0 { s.undo(by) }
+        'u' => if n > 0 { s.undo(1) }
         'g' => {
             s.wait = .G
             return
         }
         ENTER | ' ' | 'o' => s.open_choice()
         'c' => {
-            s.compact = !s.compact
-            s.sheet_top = 0
+            s.lay_out(1 - s.layout())
             s.keep_state()
         }
         'm' | 'V' => if n > 0 {
@@ -309,6 +320,9 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
             for i in s.shelved { s.docs[i].picked = !all }
         }
         'i' | 'I' => s.show_info()
+        'w' => s.save_these()
+        'T' => if n > 0 { s.ask_offers(.Tools); return }
+        'O' => { s.ask_offers(.Orders); return }
         'r' => if n > 0 { s.ask_rename() }
         'd' | 'x' | DELETE | RUBOUT => if n > 0 {
             s.mode = .Sure
@@ -351,15 +365,8 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
     s.sheet_keep()
 }
 
-fn Session.peek_by(mut s: Session, by: i64) {
-    let n = s.shelved.len().to_i64()
-    if n > 0 { s.sheet_at = s.shelved[clampi(s.shelf_at().to_i64() + by, 0, n - 1).to_u64()] }
-    s.clear()
-    s.sheet_keep()
-}
-
 /// Esc lets go of one thing at a time.
-fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if slowly && s.info {
         s.info = false
         return
@@ -384,7 +391,7 @@ fn Session.back_out(mut s: Session, slowly: bool) needs { std.sys.Fs, std.tasks.
 }
 
 /// Opens what is chosen; several go side by side.
-fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.shelved.len() == 0 { return }
     let all = s.meant_ones()
     let many = s.picks() > 1
@@ -408,7 +415,7 @@ fn Session.open_choice(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks } {
 }
 
 /// A press on the sheet: the first chooses a picture, the next opens it.
-pub fn Session.tap(mut s: Session, x: f64, y: f64, add: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.tap(mut s: Session, x: f64, y: f64, add: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     for t in s.tiles() {
         if t.at.holds(p2(x, y)) {
             if add { s.sheet_at = t.doc; s.docs[t.doc].picked = !s.docs[t.doc].picked }
@@ -459,6 +466,15 @@ fn Session.ask_rename(mut s: Session) {
     let d = s.sheet_or_here()
     if d >= s.docs.len() { return }
     let name = s.docs[d].name.clone()
+    if s.sheeted() && s.picks() > 1 {
+        // Many at once are named by a pattern.
+        s.mode = .Rename
+        s.items.clear()
+        s.item = .None
+        s.line = Line.of("${std.path.file_name(std.path.parent(s.docs[d].path) ?? "") ?? "Picture"} #")
+        s.rev += 1
+        return
+    }
     let end = name.len() - (if kind_of(name).is_empty() { 0 } else { kind_of(name).len() + 1 })
     s.mode = .Rename
     s.items.clear()
@@ -467,7 +483,7 @@ fn Session.ask_rename(mut s: Session) {
     s.rev += 1
 }
 
-fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let d = s.sheet_or_here()
     if d >= s.docs.len() { return }
     let name = to.trim()
@@ -506,17 +522,19 @@ fn Session.rename(mut s: Session, to: str) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// Puts a folder's pictures back in order after a name changed.
-fn Session.tend_order(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.tend_order(mut s: Session, dir: str) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let names = pictures_in(dir)
     let order: Vec<Option<u64>> = []
     let used: Vec<bool> = Vec.filled(s.docs.len(), false)
     for n in names { for k in 0..s.docs.len() { if !used[k] && same_file(s.docs[k].path, n) { used[k] = true; order.push(.Some(k)) } } }
     for k in 0..s.docs.len() { if !used[k] { order.push(.Some(k)) } }
     s.rearrange(order, [])
+    s.disordered = true
+    s.resort()
 }
 
 /// Takes a picture off the list. Its file, if it has one, is left alone.
-fn Session.forget(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.forget(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let order: Vec<Option<u64>> = []
     for i in 0..s.docs.len() { if i != doc { order.push(.Some(i)) } }
     s.rearrange(order, [])
@@ -532,7 +550,7 @@ fn bin_name() -> str { if std.os.target_os() == 1 { "Trash" } else { "bin" } }
 
 fn Session.sure_ones(s: Session) -> Vec<u64> { if s.sheeted() { s.meant_ones() } else { [s.here()] } }
 
-fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
+fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if k.ch == 'y' || k.ch == 'Y' || k.ch == ENTER {
         let paths: Vec<str> = []
         let loose: Vec<u64> = []
@@ -545,7 +563,7 @@ fn Session.in_sure(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks }
 }
 
 /// The front end moved these files to the bin.
-pub fn Session.binned(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn Session.binned(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let order: Vec<Option<u64>> = []
     for i in 0..s.docs.len() { if !paths.contains(s.docs[i].path) { order.push(.Some(i)) } }
     let n = s.docs.len() - order.len()
@@ -553,3 +571,5 @@ pub fn Session.binned(mut s: Session, paths: Vec<str>) needs { std.sys.Fs, std.t
     let bin = bin_name()
     if n > 0 { s.say(if n == 1 { "Moved to the $bin" } else { "Moved $n pictures to the $bin" }) }
 }
+
+fn Session.at_path(s: Session, p: str) -> Option<u64> { for i in 0..s.docs.len() { if s.docs[i].path == p { return .Some(i) } }; .None }
