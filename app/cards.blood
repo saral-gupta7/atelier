@@ -636,7 +636,7 @@ fn Face.search(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.
     let at = if f.barred() { box(f.lead + 38.0, 5.0, std.f64.min(w, std.f64.max(f.w - f.lead - 230.0, 140.0)), HEAD - 11.0) } else { box((f.w - w) * 0.5, 14.0, w, 38.0) }
     if f.barred() { f.fill(at, Fill { tint: atelier.between(f.bar_tint(), th.text, 0.09), corner: 8.0 }) } else { f.board(at) }
     f.zone(at, .Away)
-    f.field(mut sh, at, "find", "Part of a name", right)
+    f.field(mut sh, at, "find", "A name, blue, tall, 2024, kept…", right)
 }
 
 /// Asks before anything goes to the bin.

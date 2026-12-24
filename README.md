@@ -29,6 +29,18 @@ Atelier opens to look. Turn a picture, flip it, try a filter, move the sliders: 
 | `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
 | `⌘.` | nothing but the picture |
 
+| More, all of it under `T` | |
+|---|---|
+| `gx` | export as JPEG, PNG, HEIC, WebP, TIFF or AVIF, smaller, or no heavier than you say; the panel shows how large the file will be |
+| `gy` `gp` | copy the edits of one picture, paste them on others |
+| `\|` | before and after, with a line to pull |
+| `gb` | cut out what the picture is of |
+| `gh` | find faces, e-mail addresses, card and phone numbers, and hide them |
+| `gd` | lay a photographed page flat |
+| `gc` `gm` | the colour of a pixel; a ruler |
+| `go` `gl` | stand a picture on a background; several on one sheet |
+| `⌃⌥4` | a screenshot, from any program, ready for arrows and words |
+
 | Editing (`e`) | |
 |---|---|
 | `h` `l`, `Enter` | go along the tools, open one |
@@ -42,7 +54,14 @@ Atelier opens to look. Turn a picture, flip it, try a filter, move the sliders: 
 | `Enter`, `m` | open one; choose several, which open side by side |
 | `+` `-` | larger and smaller tiles |
 | `0` | one at a time, filling the window |
-| `c`, `/` | a list with the picture beside it; only some names |
+| `c`, `O` | tiles, a list, or a list with all the details; sort |
+| `/` | search by name, or by `blue`, `tall`, `2024`, `canon`, `>5mb`, `kept` |
+| `T`, `w` | rename, turn, filter or join all those chosen into a PDF; save them |
+| `gs`, then `k` `x` `1`–`5` | go through a folder: keep, reject, or give stars |
+| `gn` | find pictures that are nearly the same, side by side with the sharpest marked |
+| `⇧⌘H` | here, from anywhere |
+
+Atelier opens JPEG, PNG, WebP, GIF, BMP, QOI and PPM by itself, and HEIC, AVIF, TIFF, SVG and camera RAW with what macOS has for them. Finding faces, words, pages and what a picture is of is macOS's own too, and happens on your Mac: no picture is sent anywhere.
 
 `⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes, one of Atelier's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/atelier/atelierrc` run at the start, one a line, such as `theme arrakis`.
 
@@ -59,6 +78,7 @@ blood build atelierapp.main -o atelier
 `scripts/mac.sh` makes what is under Releases. On Linux the app has to be built inside Blood's own repository for now; `scripts/linux.sh` does that and says why.
 
 - `core/` is everything that isn't a window: pictures, edits, marks, splits and the keys
+- `sight/` asks macOS for what it knows about pictures
 - `app/` draws it
 - `assets/art/` has the paintings of the themes
 - `web/` is [noz.srlgpta.xyz](https://noz.srlgpta.xyz)

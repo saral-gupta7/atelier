@@ -234,3 +234,40 @@ test "a file loses its place and camera, and keeps its picture" {
         assert x.pixels == y.pixels
     }
 }
+
+test "the pointer pulls corners, the line between before and after, and the ruler" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = three()?
+        s.type("gd")
+        s.work_now()
+        let v = s.lens_here()
+        let a = v.at(s.corner(0))
+        s.point(.Down, s.focus, a.x + 1.0, a.y + 1.0)
+        let to = v.at(p2(30.0, 20.0))
+        s.point(.Drag, s.focus, to.x, to.y)
+        s.point(.Up, s.focus, to.x, to.y)
+        assert s.corner(0).gap(p2(30.0, 20.0)) < 0.5
+        s.press(key(ESC))
+        assert s.mode is .Normal && s.draft is .None
+        s.type("gm")
+        let (p, q) = (s.lens_here().at(p2(10.0, 10.0)), s.lens_here().at(p2(40.0, 50.0)))
+        s.point(.Down, s.focus, p.x, p.y)
+        s.point(.Drag, s.focus, q.x, q.y)
+        s.point(.Up, s.focus, q.x, q.y)
+        let (long, x, y, _) = s.measured()
+        assert long == 50.0 && x == 30.0 && y == 40.0
+        s.press(key(ESC))
+        s.type("r|")
+        let m = s.lens_here().at(p2(s.page().w * 0.25, 5.0))
+        s.point(.Down, s.focus, m.x, m.y)
+        s.point(.Up, s.focus, m.x, m.y)
+        assert ((s.wipe ?? 0.0) - 0.25).abs() < 0.01
+        s.press(key(ESC))
+        s.type("Ugc")
+        let c = s.lens_here().at(p2(60.5, 45.5))
+        s.point(.Move, s.focus, c.x, c.y)
+        let i = image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?
+        let k: u64 = (45 * 120 + 60) * 4
+        assert s.eye == (i.pixels[k].to_u32() << 16 | i.pixels[k + 1].to_u32() << 8 | i.pixels[k + 2].to_u32())
+    }
+}

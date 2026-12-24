@@ -4,7 +4,7 @@ namespace atelier
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line with no keys is a heading.
-pub const HELP: [Hint; 72] = [
+pub const HELP: [Hint; 91] = [
     Hint { keys: "", does: "Look" }
     Hint { keys: "h j k l", does: "Next and previous, or move when zoomed in" }
     Hint { keys: "gg  G  7G", does: "First, last, seventh" }
@@ -13,7 +13,6 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "Space", does: "All pictures, and back again" }
     Hint { keys: "q  ⌘W", does: "Close this split, or go to all pictures" }
     Hint { keys: "i", does: "What the file is" }
-    Hint { keys: "\\", does: "Before and after" }
     Hint { keys: "", does: "Try things on. Closing lets go of them" }
     Hint { keys: "t", does: "Filters. Enter keeps one, t or Esc leaves it" }
     Hint { keys: "a", does: "Light and colour; 5 is 50, h l by one" }
@@ -24,6 +23,17 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "U  gU", does: "Take everything off this one; off all of them" }
     Hint { keys: "y  Y", does: "Copy the picture as it looks; copy its path" }
     Hint { keys: "gw", does: "Put it on the desktop as it looks" }
+    Hint { keys: "", does: "Do more with it" }
+    Hint { keys: "T", does: "Everything that can be made of it" }
+    Hint { keys: "gx", does: "Export: kind, size, how heavy" }
+    Hint { keys: "gy  gp", does: "Copy its edits, paste them on others" }
+    Hint { keys: "|  \\", does: "Before and after: a line to pull; either one" }
+    Hint { keys: "gb", does: "Cut out what it is of" }
+    Hint { keys: "gh", does: "Hide faces, numbers and addresses" }
+    Hint { keys: "gd", does: "Straighten a page" }
+    Hint { keys: "gc  gm", does: "Colour of a pixel; a ruler" }
+    Hint { keys: "go  gl", does: "Stand it on a background; a collage" }
+    Hint { keys: "⌃⌥4", does: "A screenshot, from any program" }
     Hint { keys: "", does: "Edit: e starts and stops" }
     Hint { keys: "j k  h l", does: "The tools, then a tool’s rows" }
     Hint { keys: "Enter", does: "Open the tool" }
@@ -38,19 +48,28 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "Enter  Space", does: "Open it, or all those chosen side by side" }
     Hint { keys: "+  -", does: "Larger and smaller tiles" }
     Hint { keys: "0", does: "One at a time, as large as they go" }
-    Hint { keys: "c", does: "Tiles, a list, or a list with everything about the picture" }
-    Hint { keys: "/", does: "Only names with this in them" }
+    Hint { keys: "c", does: "Tiles, a list, or a list with all its details" }
+    Hint { keys: "/", does: "Search: a name, blue, tall, 2024, >5mb, kept" }
+    Hint { keys: "O", does: "Sort" }
     Hint { keys: "m  a", does: "Choose it; choose all" }
+    Hint { keys: "T  w", does: "Do something with those chosen; save them" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }
+    Hint { keys: "", does: "Going through many" }
+    Hint { keys: "gs", does: "Start: one picture after the other" }
+    Hint { keys: "k  x  1-5", does: "Keep, reject, or give it stars" }
+    Hint { keys: "u  Enter", does: "Take that back; done" }
+    Hint { keys: "gn", does: "Find those that are nearly the same" }
     Hint { keys: "", does: "Splits, for looking" }
     Hint { keys: "⌘D  ⇧⌘D", does: "Beside, below" }
     Hint { keys: "H J K L", does: "Move between them" }
     Hint { keys: "^W a", does: "Fit their pictures, or share the window evenly" }
     Hint { keys: "^W > < + -", does: "Wider, narrower, taller, shorter" }
     Hint { keys: "^W z  ^W o", does: "Only this one for now; close the others" }
+    Hint { keys: "^W b", does: "Zoom and move them together" }
     Hint { keys: "q  ⌘W", does: "Close this one" }
     Hint { keys: "", does: "With ⌘" }
     Hint { keys: "⌘N  ⇧⌘N", does: "Another folder; the system’s own window" }
+    Hint { keys: "⇧⌘H", does: "All the pictures, from anywhere" }
     Hint { keys: "⌘K", does: "Find a picture" }
     Hint { keys: "⌘E", does: "Edit" }
     Hint { keys: "⌘C", does: "Copy as it looks" }

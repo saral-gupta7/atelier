@@ -106,6 +106,9 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     if list < r.w { f.fill(box(r.x + list - 1.0, r.y + top, 1.0, r.h), Fill { tint: atelier.between(on, th.text, 0.09) }) }
     let all = f.s.tiles()
     f.laid.clear()
+    // With marks on any of them there is room for one on each, so that the columns stay in line.
+    let marks = false
+    for t in all { if f.s.docs[t.doc].flag > 0 || f.s.docs[t.doc].stars > 0 { marks = true } }
     for t in all {
         let slim = f.s.details
         let at = box(t.at.x, t.at.y + top, t.at.w, t.at.h - 2.0)
@@ -120,7 +123,7 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         if f.s.docs[t.doc].picked { f.badge(mut sh, right - 8.0, mid); right -= 28.0 }
         if f.s.docs[t.doc].changed() { f.fill(box(right - 6.0, mid - 3.0, 6.0, 6.0), Fill { tint: th.accent, corner: 3.0 }); right -= 16.0 }
         let q = f.verdict(mut sh, t.doc, right, mid, atelier.between(ground, th.text, 0.75))
-        if q > 0.0 { right -= q + 10.0 }
+        if marks { right -= 38.0 }
         let face = if t.on { MEDIUM } else { SANS }
         if slim {
             // One line: the name, and what fits beside it in columns.
