@@ -95,6 +95,7 @@ The result should be `atelier-macos-arm64.dmg: OK`. This shows that your file is
 | Where are faces, text and subjects recognised? | On your Mac, by Apple's Vision framework, which is part of macOS. |
 | Does it need an administrator password? | Not to run. macOS may ask for yours when you allow the app for the first time. |
 | Does it run in the background? | Only while it is open. It installs no login items, helpers or extensions. |
+| Does the website count visits? | Yes, with Vercel Web Analytics, which uses no cookies. This is only the website, and never the app. |
 | Can I read the code? | Yes. All of the app's code is in this repository, under the MIT licence. |
 
 ### Permissions
