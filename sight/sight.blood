@@ -115,10 +115,10 @@ fn opened(bytes: [u8], kind: str, most: u64) -> Option<Look> needs { Mac } {
     put(how, "kCGImageSourceThumbnailMaxPixelSize", number(want.to_f64()))
     let img: u64 = 0
     if want < long {
-        // The small one a camera put in does, when it is large enough.
+        // The small one a camera put in does, when it is large enough. A smaller one would be asked for again, for ever.
         put(how, "kCGImageSourceCreateThumbnailFromImageIfAbsent", yes(true))
         img = Mac.thumb(src, 0, how)
-        if img != 0 && std.num.max(Mac.wide(img), Mac.tall(img)) * 10 < want * 9 { Mac.drop(img); img = 0 }
+        if img != 0 && std.num.max(Mac.wide(img), Mac.tall(img)) * 100 < want * 99 { Mac.drop(img); img = 0 }
     }
     if img == 0 {
         put(how, "kCGImageSourceCreateThumbnailFromImageAlways", yes(true))

@@ -332,6 +332,37 @@ test "a large picture is shown small, and saved whole" {
     }
 }
 
+test "a large JPEG is as sharp as the window, and is read once" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let (w, h) = (4400u64, 2200u64)
+        let i = blank(w, h)
+        for k in 0..w * h { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = (k % w * 255 / w).to_u8() }
+        let b = image.jpeg_encode(image.flatten_rgba(i, 0xffffff)?, 90)?
+        // Never smaller than it will be shown, however small that is.
+        for want in [4400u64, 2300, 2200, 1900, 1200, 1100, 800, 551, 550, 300, 90] {
+            let (got, fw, fh) = read(b, Job { kind: .Pic, path: "a.jpg", source: "a.jpg", w: want, h: want }, 1)?
+            assert fw.to_u64() == w && fh.to_u64() == h
+            assert got.w.to_u64() >= want && got.h.to_u64() >= want / 2
+            // The left is dark and the right is light: it is all of the picture.
+            assert got.pixels[0] < 12 && got.pixels[(got.w.to_u64() - 1) * 4] > 243
+        }
+        std.sys.Fs.create_dir("/big")?
+        std.sys.Fs.write("/big/a.jpg", b)?
+        let s = Session { store: "/state" }
+        s.resize(Room { w: 1000.0, h: 700.0, fine: 2.0 })
+        s.open(["/big/a.jpg"])
+        let reads: u64 = 0
+        for _ in 0..12u64 {
+            let j = s.wants()
+            if j is .Some(q) { if q.kind is .Pic | .Full { reads += 1 }; s.arrive(work(q)) } else { break }
+        }
+        // Opening it read it already, and that was sharp enough.
+        assert reads == 0
+        if s.docs[0].pic is .Some(p) { assert !p.whole() && p.levels[0].w >= 1900 } else { assert false }
+        assert s.wants() is .None
+    }
+}
+
 /// Presses keys and points at random, which must never bring anything down.
 fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
