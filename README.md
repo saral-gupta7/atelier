@@ -8,7 +8,7 @@ A small, quick picture viewer and editor for macOS, with Vim's keys for those wh
 
 ## Install
 
-- **Mac**, Apple silicon, macOS 15: [atelier.dmg](https://noz.srlgpta.xyz/atelier.dmg), still called noz inside until the next release. It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
+- **Mac**, Apple silicon, macOS 15: [atelier.dmg](https://noz.srlgpta.xyz/atelier.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
 - **Linux** isn't part of this release yet. `scripts/linux.sh` builds it from source, and needs a Vulkan driver to run.
 
 ## Looking, and editing
@@ -76,3 +76,5 @@ blood build atelierapp.main -o atelier
 ## Licence
 
 MIT. The typefaces are [Geist](https://vercel.com/font) and [Newsreader](https://github.com/productiontype/Newsreader), under the SIL Open Font License; the licences are in [assets/fonts](assets/fonts).
+
+The paintings on the site and in its film aren't ours, and aren't under MIT: they are by [David Revoy](https://www.davidrevoy.com), from [Pepper&Carrot](https://www.peppercarrot.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shown cropped, filtered and cut out in Atelier. David Revoy has no part in Atelier. The film's music is by Michael Ramir C., from [Mixkit](https://mixkit.co/free-stock-music/), under Mixkit's own licence.
