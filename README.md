@@ -5,7 +5,7 @@
 <h1 align="center">Atelier</h1>
 
 <p align="center">
-  A fast, private picture viewer and editor for the Mac.<br />
+  A fast, private picture viewer for the Mac, with the everyday edits built in.<br />
   Free, open source, and written entirely in <a href="https://github.com/anomalyco/blood">Blood</a>.
 </p>
 
