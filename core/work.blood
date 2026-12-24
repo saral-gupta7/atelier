@@ -124,11 +124,12 @@ fn read(bytes: [u8], j: Job, way: u64) -> (image.Image, u32, u32) needs { std.ta
         fh = p.h
         k = need_scale(p.w.to_f64(), p.h.to_f64(), j, way)
     }
-    let cut: u32 = 1
+    // How much of a JPEG is worked out, in eighths of its size.
+    let part: u32 = 8
     if jpeg && fw > 0 {
-        if k <= 0.125 { cut = 8 } else if k <= 0.25 { cut = 4 } else if k <= 0.5 && fw.to_u64() * fh.to_u64() > 9_000_000 { cut = 2 }
+        if k <= 0.125 { part = 1 } else if k <= 0.25 { part = 2 } else if k <= 0.5 && fw.to_u64() * fh.to_u64() > 9_000_000 { part = 4 }
     }
-    let img = if cut > 1 { image.jpeg_decode(bytes, CAPS, cut)? } else { image.decode(bytes, CAPS)? }
+    let img = if part < 8 { image.jpeg_decode(bytes, CAPS, part)? } else { image.decode(bytes, CAPS)? }
     if fw == 0 {
         fw = img.w
         fh = img.h

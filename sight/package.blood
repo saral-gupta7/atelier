@@ -6,7 +6,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "objc_msgSend", "objc_getClass", "sel_registerName", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
-            "CGImage*", "CGBitmapContextCreate", "CGBitmapContextCreateImage", "CGContextDrawImage", "CGColorSpace*", "CFRelease"
+            "CGImage*", "CGBitmapContextCreate", "CGBitmapContextCreateImage", "CGContextDrawImage", "CGColorSpace*", "CFRelease", "CFGetTypeID", "CFNumber*"
             "CVPixelBuffer*"
         ]
         macos: Link { frameworks: ["Foundation", "AppKit", "CoreFoundation", "CoreGraphics", "ImageIO", "CoreVideo", "Vision"] }
