@@ -52,3 +52,31 @@ test "what the camera wrote goes along, or doesn't" {
         assert Sight.about(b, "heic").w == 60
     }
 }
+
+test "numbers with fractions come and go whole" {
+    provide { Mac } {
+        for v in [0.0f64, 1.0, 0.0 - 2.5, 1.0 / 3.0, 123456789.25] { assert real(number(v)) == v }
+        assert real(0) == 0.0
+        // Something that isn't a number is no number.
+        assert real(theirs("12")) == 0.0
+    }
+}
+
+test "a drawing is filled to its edges, whatever its shape" {
+    provide { Mac, Sight.Live } {
+        let t = "<svg xmlns='http://www.w3.org/2000/svg' width='30' height='90'><rect width='30' height='45' fill='#ff0000'/><rect y='45' width='30' height='45' fill='#0000ff' fill-opacity='0.5'/></svg>"
+        for most in [0u64, 900, 90, 40] {
+            let l = Sight.open(t, "svg", most)
+            assert l is .Some(_)
+            if l is .Some(o) {
+                let (w, h) = (o.img.w.to_u64(), o.img.h.to_u64())
+                assert h == (if most == 0 { o.h.to_u64() } else { most })
+                let p: [u8] = o.img.pixels
+                let top = (h / 8 * w + w / 2) * 4
+                let low = (h - 1 - h / 8) * w * 4 + w / 2 * 4
+                assert p[top] > 240 && p[top + 2] < 40 && p[top + 3] == 255
+                assert p[low] < 40 && p[low + 2] > 230 && p[low + 3] > 120 && p[low + 3] < 136
+            }
+        }
+    }
+}

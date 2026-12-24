@@ -157,12 +157,11 @@ fn drawn(bytes: [u8], want: u64) -> Option<Look> needs { Mac } {
     let ctx = Mac.canvas(mut out, w.to_u64(), h.to_u64(), 8, w.to_u64() * 4, sp, 1)
     if sp != 0 { Mac.drop(sp) }
     if ctx == 0 { return .None }
-    let ns = Mac.kind(c"NSGraphicsContext")
-    let _ = Mac.ask(ns, Mac.name(c"saveGraphicsState"))
-    let _ = Mac.one(ns, Mac.name(c"setCurrentContext:"), Mac.two(ns, Mac.name(c"graphicsContextWithCGContext:flipped:"), ctx, 0))
-    Mac.at(img, Mac.name(c"drawInRect:"), 0.0, 0.0, w, h)
-    let _ = Mac.ask(ns, Mac.name(c"restoreGraphicsState"))
+    let rect: [f64; 4] = [0.0, 0.0, w, h]
+    let flat = Mac.framed(img, Mac.name(c"CGImageForProposedRect:context:hints:"), mut rect, 0, 0)
+    if flat != 0 { Mac.lay(ctx, 0.0, 0.0, w, h, flat) }
     Mac.drop(ctx)
+    if flat == 0 { return .None }
     loosen(mut out)
     .Some(Look { img: image.Image { w: w.to_u32(), h: h.to_u32(), pixels: out }, w: fw.to_u32(), h: fh.to_u32() })
 }
@@ -188,7 +187,7 @@ fn told(bytes: [u8], kind: str) -> Facts needs { Mac } {
         out.lens = ours(get(e, "LensModel")).trim()
         out.taken = ours(get(e, "DateTimeOriginal"))
         let all = get(e, "ISOSpeedRatings")
-        if count(all) > 0 { out.iso = Mac.real(item(all, 0), Mac.name(c"doubleValue")).to_u64() }
+        if count(all) > 0 { out.iso = real(item(all, 0)).to_u64() }
         out.stop = real_of(e, "FNumber")
         out.open = real_of(e, "ExposureTime")
         out.focal = real_of(e, "FocalLength")

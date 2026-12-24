@@ -27,10 +27,13 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - run: blood test
+      - run: blood test sight --release
       - run: BLOOD_CPU=generic scripts/mac.sh "${GITHUB_REF_NAME#v}"
         if: startsWith(github.ref, 'refs/tags/v')
       - run: BLOOD_CPU=generic scripts/mac.sh
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      # The tests are a build of their own: this opens pictures with the app that people get.
+      - run: scripts/smoke.sh
       - uses: actions/upload-artifact@v4
         with: { name: dist-mac, path: dist/* }
 

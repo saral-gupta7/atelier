@@ -2,20 +2,21 @@
 namespace sight
 
 /// Several threads may use these at once: each call makes objects of its own, inside a pool of its own, and none is
-/// ever handed to another thread. What is drawn into is chosen per thread, and nothing here touches a window.
+/// ever handed to another thread. Nothing here touches a window.
+///
+/// `objc_msgSend` takes and gives whole numbers only. A fraction travels in another register, and once one name is
+/// declared both ways some compilers read every answer from the wrong one. Fractions go by calls of their own.
 pub shareable extern service Mac {
     fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
     fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
     fn hold() -> u64 = "objc_autoreleasePoolPush";
     fn free(p: u64) = "objc_autoreleasePoolPop";
     fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
-    fn real(o: u64, m: u64) -> f64 = "objc_msgSend";
     fn one(o: u64, m: u64, a: u64) -> u64 = "objc_msgSend";
     fn two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
     fn three(o: u64, m: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend";
-    fn num(o: u64, m: u64, v: f64) -> u64 = "objc_msgSend";
     fn bytes(o: u64, m: u64, b: [u8], how: u64) -> u64 = "objc_msgSend";
-    fn at(o: u64, m: u64, x: f64, y: f64, w: f64, h: f64) = "objc_msgSend";
+    fn framed(o: u64, m: u64, @ptr mut rect: [f64], ctx: u64, hints: u64) -> u64 = "objc_msgSend";
     fn take(o: u64, m: u64, @ptr mut into: [u8], n: u64) = "objc_msgSend";
     fn take_real(o: u64, m: u64, @ptr mut into: [f64], n: u64) = "objc_msgSend";
     fn source(data: u64, how: u64) -> u64 = "CGImageSourceCreateWithData";
@@ -34,6 +35,10 @@ pub shareable extern service Mac {
     fn page(to: u64, img: u64, how: u64) = "CGImageDestinationAddImage";
     fn done(to: u64) -> u8 = "CGImageDestinationFinalize";
     fn drop(o: u64) = "CFRelease";
+    fn sort_of(o: u64) -> u64 = "CFGetTypeID";
+    fn sort_of_numbers() -> u64 = "CFNumberGetTypeID";
+    fn number_of(from: u64, sort: u64, @ptr v: [f64]) -> u64 = "CFNumberCreate";
+    fn number_in(o: u64, sort: u64, @ptr mut into: [f64]) -> u8 = "CFNumberGetValue";
     fn lock(b: u64, how: u64) -> i32 = "CVPixelBufferLockBaseAddress";
     fn unlock(b: u64, how: u64) -> i32 = "CVPixelBufferUnlockBaseAddress";
     fn base(b: u64) -> u64 = "CVPixelBufferGetBaseAddress";
@@ -62,7 +67,18 @@ fn data_of(b: [u8]) -> u64 needs { Mac } { Mac.ask(Mac.bytes(Mac.ask(Mac.kind(c"
 
 fn yes(on: bool) -> u64 needs { Mac } { Mac.one(Mac.kind(c"NSNumber"), Mac.name(c"numberWithBool:"), if on { 1 } else { 0 }) }
 
-fn number(v: f64) -> u64 needs { Mac } { Mac.num(Mac.kind(c"NSNumber"), Mac.name(c"numberWithDouble:"), v) }
+/// How they call a number with a fraction, of eight bytes.
+const DOUBLE: u64 = 13
+
+fn number(v: f64) -> u64 needs { Mac } { let one: [f64; 1] = [v]; Mac.ask(Mac.number_of(0, DOUBLE, one), Mac.name(c"autorelease")) }
+
+/// What a number of theirs is; 0 when it is something else.
+fn real(v: u64) -> f64 needs { Mac } {
+    if v == 0 || Mac.sort_of(v) != Mac.sort_of_numbers() { return 0.0 }
+    let out: [f64; 1] = [0.0]
+    let _ = Mac.number_in(v, DOUBLE, mut out)
+    out[0]
+}
 
 fn table() -> u64 needs { Mac } { Mac.ask(Mac.kind(c"NSMutableDictionary"), Mac.name(c"dictionary")) }
 
@@ -70,10 +86,7 @@ fn put(d: u64, name: str, v: u64) needs { Mac } { if v != 0 { let _ = Mac.two(d,
 
 fn get(d: u64, name: str) -> u64 needs { Mac } { if d == 0 { 0 } else { Mac.one(d, Mac.name(c"objectForKey:"), theirs(name)) } }
 
-fn real_of(d: u64, name: str) -> f64 needs { Mac } {
-    let v = get(d, name)
-    if v == 0 { 0.0 } else { Mac.real(v, Mac.name(c"doubleValue")) }
-}
+fn real_of(d: u64, name: str) -> f64 needs { Mac } { real(get(d, name)) }
 
 fn count(list: u64) -> u64 needs { Mac } { if list == 0 { 0 } else { Mac.ask(list, Mac.name(c"count")) } }
 

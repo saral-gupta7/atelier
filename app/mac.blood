@@ -3,11 +3,12 @@
 namespace atelierapp
 
 /// Objects and names of methods travel as plain numbers; 0 is nothing, and asking nothing is harmless.
+/// `objc_msgSend` gives whole numbers only: see `sight.Mac`.
 pub extern service Cocoa {
     fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
     fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
     fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
-    fn ask_real(o: u64, m: u64) -> f64 = "objc_msgSend";
+    fn number_in(o: u64, sort: u64, @ptr mut into: [f64]) -> u8 = "CFNumberGetValue";
     fn ask_at(o: u64, m: u64, i: u64) -> u64 = "objc_msgSend";
     fn ask_two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
     fn ask_four(o: u64, m: u64, a: u64, b: u64, c: u64, d: u64) -> u64 = "objc_msgSend";
@@ -44,7 +45,12 @@ pub fn Mac.pinched(mut m: Mac) -> f64 needs { Cocoa } {
         if m.pinch == 0 { return 1.0 }
         let state = Cocoa.ask(m.pinch, Cocoa.name(c"state"))
         if state != 1 && state != 2 { m.last = 0.0; return 1.0 }
-        let now = Cocoa.ask_real(m.pinch, Cocoa.name(c"magnification"))
+        let key = Cocoa.ask_text(Cocoa.kind(c"NSString"), Cocoa.name(c"stringWithUTF8String:"), c"magnification")
+        let said = Cocoa.ask_at(m.pinch, Cocoa.name(c"valueForKey:"), key)
+        let all: [f64; 1] = [0.0]
+        // 13 is a fraction of eight bytes.
+        if said != 0 { let _ = Cocoa.number_in(said, 13, mut all) }
+        let now = all[0]
         let by = (1.0 + now) / std.f64.max(1.0 + m.last, 0.05)
         m.last = now
         return if by > 0.05 && by < 20.0 { by } else { 1.0 }
