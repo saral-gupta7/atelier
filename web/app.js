@@ -142,7 +142,7 @@ function draw(now) {
 /* The film: it plays by itself without a sound, and from the start with it. */
 const screen_ = $(".screen"), movie = $("video", screen_), seek = $(".bar input"), mute = $(".mute"), go = $(".go")
 let movieHeld = still
-const loadMovie = () => { if (!movie.src) movie.src = "/film/atelier.mp4?v=3" }
+const loadMovie = () => { if (!movie.src) movie.src = "/film/atelier.mp4?v=4" }
 const toggle = () => { loadMovie(); movieHeld = !movie.paused; movieHeld ? movie.pause() : movie.play().catch(() => {}) }
 $(".loud").addEventListener("click", () => { loadMovie(); movieHeld = false; movie.muted = false; movie.currentTime = 0; screen_.classList.add("heard"); movie.play().catch(() => {}); go.focus({ preventScroll: true }) })
 movie.addEventListener("click", () => screen_.classList.contains("heard") ? toggle() : $(".loud").click())
@@ -151,7 +151,7 @@ mute.addEventListener("click", () => movie.muted = !movie.muted)
 $(".full").addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : screen_.requestFullscreen ? screen_.requestFullscreen() : movie.webkitEnterFullscreen?.())
 seek.addEventListener("input", () => { movie.currentTime = +seek.value })
 for (const n of ["play", "pause", "volumechange"]) movie.addEventListener(n, () => { screen_.classList.toggle("rest", movie.paused); go.ariaLabel = movie.paused ? "Play" : "Pause"; mute.classList.toggle("off", movie.muted); mute.ariaLabel = movie.muted ? "Sound on" : "Sound off" })
-movie.addEventListener("timeupdate", () => { seek.value = movie.currentTime; seek.style.setProperty("--at", movie.currentTime / (movie.duration || 53) * 100 + "%") })
+movie.addEventListener("timeupdate", () => { seek.value = movie.currentTime; seek.style.setProperty("--at", movie.currentTime / (movie.duration || 53.7) * 100 + "%") })
 movie.addEventListener("ended", () => { movie.muted = true; screen_.classList.remove("heard"); movieHeld = true })
 new IntersectionObserver(([e]) => { if (e.isIntersecting && !movieHeld) { loadMovie(); movie.play().catch(() => {}) } else if (!e.isIntersecting) movie.pause() }, { threshold: .3 }).observe(screen_)
 
