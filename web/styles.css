@@ -213,7 +213,7 @@ footer .hold { min-height: 640px }
 .low { position: absolute; z-index: 3; inset: auto var(--edge) 22px; display: flex; align-items: end; gap: 24px; font-size: 14px }
 .links { display: flex; gap: 20px; margin-left: auto }
 .low details { position: relative } .low summary { cursor: pointer; list-style: none; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; text-decoration-color: #b9bcbf }
-.low details p { position: absolute; right: 0; bottom: 30px; width: 300px; padding: 16px 18px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(17 18 19 / .07), 0 14px 40px -12px rgb(17 18 19 / .3); animation: come .25s var(--out) }
+.due { position: absolute; right: 0; bottom: 30px; width: min(440px, 100vw - 40px); max-height: 60svh; overflow: auto; overscroll-behavior: contain; font-size: 13px; line-height: 1.45; padding: 16px 18px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(17 18 19 / .07), 0 14px 40px -12px rgb(17 18 19 / .3); animation: come .25s var(--out) }
 
 @media (max-width: 1240px) { .seg button { padding: 0 9px } .seg { font-size: 13px; overflow-x: auto; scrollbar-width: none } }
 @media (max-width: 900px) {
@@ -237,7 +237,9 @@ footer .hold { min-height: 640px }
   .seg { align-self: stretch; overflow-x: auto; scrollbar-width: none } .board, .board div { gap: 5px } .board button { height: 44px; border-radius: 9px; font-size: 15px }
   .ans p { padding-right: 20px }
   .end { top: 45%; gap: 20px }
-  .low { flex-wrap: wrap; gap: 6px 18px; bottom: 16px } .low > p:first-child { width: 100% } .links { margin: 0 } .low details p { right: auto; left: -150px }
+  .low { flex-wrap: wrap; gap: 6px 18px; bottom: 16px } .low > p:first-child { width: 100% } .links { margin: 0 } .due { right: auto; left: 0; translate: calc(-1 * var(--at, 138px)) }
 }
 @media (max-height: 700px) and (min-width: 641px) { .sub { margin: 14px 0 20px; font-size: 16px } .get { height: 46px } .end { gap: 18px } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, ::before, ::after { animation: none !important; transition-duration: .01ms !important } }
+
+.low .due p { margin: 0; overflow-wrap: anywhere } .low .due p + p { margin-top: 10px }
