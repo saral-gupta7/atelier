@@ -62,7 +62,7 @@ pub fn look_info(l: Look) -> LookInfo {
 }
 
 @derive(Copy, Eq)
-pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels, Bar }
+pub enum MarkKind { Pen, Line, Arrow, Frame, Ring, Glow, Words, Blur, Pixels, Bar, Same, Grey, Edge, Fill, Clear, Dim }
 
 /// What words stand on.
 pub struct Back { pub name: str, pub fill: u32, pub ink: u32, pub alpha: f64, pub soft: bool = false, pub edge: f64 = 0.0 }
@@ -91,6 +91,9 @@ pub struct Mark {
     /// For words: which of `BACKS` they stand on, and how wide a line may get, in letters; 0 for any.
     pub back: u64 = 0
     pub wide: f64 = 0.0
+    /// For an area: how far its edge is spread, in the file's pixels, and whether it is all but what is inside.
+    pub soft: f64 = 0.0
+    pub out: bool = false
 }
 
 pub const TINTS: [u32; 8] = [0xff5d62, 0xffb454, 0xffe66d, 0x7ddc9a, 0x6cb6ff, 0xb79bff, 0xffffff, 0x111214]

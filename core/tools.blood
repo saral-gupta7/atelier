@@ -16,7 +16,7 @@ pub const LOOKING: [Tool; 8] = [
 ]
 
 pub const EDITING: [Tool; 13] = [
-    Tool { icon: "crop", key: "c", name: "Crop", does: "c" }
+    Tool { icon: "crop", key: "v c", name: "Crop", does: "crop" }
     Tool { icon: "turn", key: "r", name: "Turn", does: "r" }
     Tool { icon: "flip", key: "f", name: "Flip", does: "f" }
     Tool { icon: "adjust", key: "a", name: "Light and colour", does: "a", gap: true }
@@ -34,7 +34,7 @@ pub const EDITING: [Tool; 13] = [
 /// Which of `EDITING` is open.
 pub fn Session.tool_open(s: Session) -> Option<u64> {
     let want = match s.mode {
-        .Crop => "c"
+        .Crop => "crop"
         .Adjust => "a"
         .Looks => "t"
         .Area => "v"
@@ -48,12 +48,12 @@ pub fn Session.tool_open(s: Session) -> Option<u64> {
 }
 
 /// The shapes a mark can have, in the order they are offered.
-pub const FORMS: [MarkKind; 6] = [.Arrow, .Line, .Frame, .Ring, .Glow, .Blur]
-pub const FORM_NAMES: [str; 6] = ["Arrow", "Line", "Frame", "Ring", "Marker", "Blur"]
+pub const FORMS: [MarkKind; 5] = [.Arrow, .Line, .Frame, .Ring, .Glow]
+pub const FORM_NAMES: [str; 5] = ["Arrow", "Line", "Frame", "Ring", "Marker"]
 
 /// What a row in a tool holds.
 @derive(Copy, Eq)
-pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act, Choice, Toggle, Note, Grounds }
+pub enum RowKind { Tints, Backs, Forms, Shapes, Amount, Act, Choice, Toggle, Note, Grounds, Outlines, Deed }
 
 pub struct Row { pub name: str, pub kind: RowKind, pub value: str = "", pub key: u32 = 0, pub icon: str = "" }
 
@@ -68,9 +68,9 @@ pub fn Session.rows(s: Session) -> Vec<Row> {
         .Shape => [row("Shape", .Forms, ""), row("Colour", .Tints, ""), row("Thickness", .Amount, thick)]
         .Crop => {
             let a = s.area()
-            [row("Shape", .Shapes, ""), row("Width", .Amount, "${a.w.round().to_u64()}"), row("Height", .Amount, "${a.h.round().to_u64()}"), deed("Crop", ENTER, "crop")]
+            [row("Shape", .Shapes, ""), row("Width", .Amount, "${a.w.round().to_u64()}"), row("Height", .Amount, "${a.h.round().to_u64()}"), row("Tilt", .Amount, "${s.docs[s.here()].edit.tilt}°"), deed("Crop", ENTER, "crop")]
         }
-        .Area => [deed("Crop", 'c', "crop"), deed("Copy", 'y', "copy"), deed("Blur", 'b', "blur"), deed("Hide in squares", 'x', "pixels"), deed("Frame", 's', "frame"), deed("Ring", 'r', "ring"), deed("Highlight", 'g', "marker"), deed("Open beside", 'o', "beside")]
+        .Area => s.area_rows()
         .Words => [row("Colour", .Tints, ""), row("Behind", .Backs, ""), row("Size", .Amount, "${s.tall.round().to_u64()}")]
         .Move => {
             let out = [row("Colour", .Tints, ""), row("Size", .Amount, "")]
@@ -90,7 +90,14 @@ pub fn Session.row_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs, std.t
     let n = TINTS.len().to_i64()
     if s.in_studio_mode() { s.studio_by(all[i], by); s.rev += 1; return }
     match all[i].kind {
-        .Act | .Choice | .Toggle | .Note | .Grounds => ()
+        .Toggle => s.area_by(all[i].name, by)
+        .Outlines => {
+            let m = OUTLINES.len().to_i64()
+            let now: i64 = 0
+            for k in 0..OUTLINES.len() { if OUTLINES[k] == s.outlined { now = k.to_i64() } }
+            s.set_outline((((now + by) % m + m) % m).to_u64())
+        }
+        .Act | .Choice | .Note | .Grounds | .Deed => ()
         .Tints => {
             let now = s.tint
             if s.words_look() is .Some((_, ink)) { for t in 0..TINTS.len() { if TINTS[t] == ink { now = t } } }
@@ -117,7 +124,8 @@ pub fn Session.row_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs, std.t
                 s.heft = clampi(s.heft + by, 1, 16)
                 s.redraft()
             }
-            .Crop => {
+            .Area => s.area_by(all[i].name, by)
+            .Crop => if all[i].name == "Tilt" { s.tilt_crop(if by > 0 { 1 } else { 0 - 1 }) } else {
                 let far = by.to_f64()
                 let none = 0.0
                 let next = if all[i].name == "Width" { sized(s.area(), far, none, s.page(), s.ratio_now()) } else { sized(s.area(), none, far, s.page(), s.ratio_now()) }
@@ -159,6 +167,17 @@ fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks
     let n = s.rows().len()
     if n == 0 { return false }
     if s.opt_at >= n { s.opt_at = 0 }
+    if s.rows()[s.opt_at].kind is .Deed {
+        // These stand four to a line.
+        let all = s.rows()
+        let first = s.opt_at
+        while first > 0 && all[first - 1].kind is .Deed { first -= 1 }
+        let q = s.opt_at - first
+        let to: Option<u64> = match k.ch { 'l' => if s.opt_at + 1 < n { .Some(s.opt_at + 1) } else { .None }, 'h' => if q > 0 { .Some(s.opt_at - 1) } else { .None }, 'j' => .Some(if s.opt_at + 4 < n { s.opt_at + 4 } else { 0 }), 'k' => .Some(if q >= 4 { s.opt_at - 4 } else if first > 0 { first - 1 } else { s.opt_at }), _ => return false }
+        if to is .Some(i) { s.opt_at = i }
+        s.clear()
+        return true
+    }
     let much = s.rows()[s.opt_at].kind is .Amount
     let big = if !much { 1 } else if s.mode is .Crop { 10 * std.num.max(s.room.fine.to_i64(), 1) } else { 4 }
     let step: i64 = if much && (s.mode is .Crop) { std.num.max((4.0 * s.room.fine / s.lens_here().a).round().to_i64(), 1) } else { 1 }
@@ -166,8 +185,8 @@ fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks
         // Rows that only say something are passed by.
         'j' => for _ in 0..n { s.opt_at = (s.opt_at + 1) % n; if !(s.rows()[s.opt_at].kind is .Note) { break } }
         'k' => for _ in 0..n { s.opt_at = (s.opt_at + n - 1) % n; if !(s.rows()[s.opt_at].kind is .Note) { break } }
-        'l' => s.row_by(s.opt_at, step * s.n())
-        'h' => s.row_by(s.opt_at, 0 - step * s.n())
+        'l' => s.row_by(s.opt_at, step)
+        'h' => s.row_by(s.opt_at, 0 - step)
         'L' => s.row_by(s.opt_at, big * step)
         'J' | 'K' => ()
         'H' => s.row_by(s.opt_at, 0 - big * step)
@@ -180,7 +199,7 @@ fn Session.on_rows(mut s: Session, k: Key) -> bool needs { std.sys.Fs, std.tasks
 /// The key a row that does something stands for, when the choice rests on one.
 fn Session.row_key(s: Session) -> Option<u32> {
     let all = s.rows()
-    if s.opt_at < all.len() && (all[s.opt_at].kind is .Act) { .Some(all[s.opt_at].key) } else { .None }
+    if s.opt_at < all.len() && (all[s.opt_at].kind is .Act | .Deed) { .Some(all[s.opt_at].key) } else { .None }
 }
 
 // ---------------------------------------------------------------- settings
@@ -188,7 +207,7 @@ fn Session.row_key(s: Session) -> Option<u32> {
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
 
 /// The ways to see all the pictures.
-pub const LAYOUTS: [str; 3] = ["Tiles", "List", "Details"]
+pub const LAYOUTS: [str; 2] = ["Tiles", "Details"]
 
 pub const SETTINGS: [Setting; 14] = [
     Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
@@ -239,7 +258,7 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         2 => s.hush = !s.hush
         3 => s.size = clampi(s.size.to_i64() + by, 0, TILES.len().to_i64() - 1).to_u64()
         4 => s.names = (((s.names.to_i64() + by) % 3 + 3) % 3).to_u64()
-        5 => s.lay_out((((s.layout().to_i64() + by) % 3 + 3) % 3).to_u64())
+        5 => s.lay_out(1 - s.layout())
         6 => s.adapt = !s.adapt
         7 => s.looks_tall = !s.looks_tall
         8 => s.wheel_zooms = !s.wheel_zooms

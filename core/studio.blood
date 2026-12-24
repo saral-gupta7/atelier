@@ -308,7 +308,6 @@ pub fn Session.in_studio_mode(s: Session) -> bool { s.mode is .Export | .Hide | 
 
 fn Session.in_studio(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let drawn = s.mode is .Eye | .Rule
-    if !drawn && s.counts(k) { return }
     if k.ch == ESC || k.ch == 'q' { s.leave_studio(); s.clear(); return }
     if k.ch == '?' { s.leave_studio(); s.mode = .Help; s.help_at = 0; return }
     if s.mode is .Page {

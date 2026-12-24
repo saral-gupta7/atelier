@@ -27,48 +27,40 @@ fn Session.type(mut s: Session, t: str) needs { std.sys.Fs, std.tasks.Tasks, sig
 
 fn Session.edit(s: Session) -> Edit { s.docs[s.here()].edit.clone() }
 
-test "counts, dot, undo and redo" {
+test "dot, undo and redo, and what is no key any more" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         assert s.docs.len() == 3
-        s.type("3r")
+        s.type("r")
         assert s.edit().w == 20.0
-        s.type("5b.")
-        assert s.edit().dial[BLUR] == 10
+        s.type(".")
+        assert s.edit().w == 40.0
         s.type("u")
-        assert s.edit().dial[BLUR] == 0
+        assert s.edit().w == 20.0
         s.press(Key { ch: 'r', ctrl: true })
-        assert s.edit().dial[BLUR] == 10
-        s.type("2G")
-        assert s.here() == 1
+        assert s.edit().w == 40.0
+        s.type("u")
+        s.type("u")
+        assert !s.docs[0].changed()
+        s.type("3RFbBoO<>WZQ|")
+        s.type("gUgbghgdgsgn")
+        assert !s.docs[0].changed() && (s.mode is .Normal) && s.here() == 0
+        s.type("G")
+        assert s.here() == 2
         s.type("gg")
         assert s.here() == 0
     }
 }
 
-test "a recorded macro plays back, with a count" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
-        let s = scene()?
-        s.type("Qa3bQ")
-        assert s.edit().dial[BLUR] == 3
-        s.type("2@a")
-        assert s.edit().dial[BLUR] == 9
-        s.type("@@")
-        assert s.edit().dial[BLUR] == 12
-    }
-}
-
-test "W saves a copy and leaves the file alone" {
+test "a copy under another name leaves the file alone" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         let first = std.sys.Fs.read("/pics/p1.png")?
-        s.type("ei^:filter invert~W")
+        s.type("e:filter invert~:w p1-atelier.png~")
         assert std.sys.Fs.exists("/pics/p1-atelier.png")?
-        assert !s.docs[0].changed()
         assert std.sys.Fs.read("/pics/p1.png")? == first
         s.type(":w p1-atelier.png~")
         assert s.bad
-        assert s.copy_name() == "p1-atelier-2.png"
     }
 }
 
@@ -94,7 +86,7 @@ test "w writes the file, and u takes it back, even another day" {
         let t = Session { store: "/state" }
         t.resize(Room { w: 400.0, h: 320.0 })
         t.open(["/pics"])
-        t.type("e5b")
+        t.type("e:blur 5~")
         t.type("w")
         assert !t.bad
         t.type("u")
@@ -164,21 +156,20 @@ test "rows only move when the choice would leave" {
         s.roll(900000.0, true)
         assert s.shown == s.scroll_end()
         s.resize(Room { w: 1000.0, h: 700.0 })
-        s.lay_out(2)
-        assert s.compact && s.details && s.preview() is .Some(_)
+        s.lay_out(1)
+        assert s.compact && s.preview() is .Some(_)
     }
 }
 
 test "a split asks what to show, and an area opens beside its picture" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("v")
+        s.split_open(false)
         assert s.open_panes() == 2 && (s.mode is .Sheet)
         s.type("^")
         assert s.open_panes() == 1 && (s.mode is .Normal)
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("vl~")
+        s.split_open(false)
+        s.type("l~")
         assert s.here() == 1 && s.open_panes() == 2
         s.type("H")
         assert s.here() == 0
@@ -195,7 +186,7 @@ test "a split asks what to show, and an area opens beside its picture" {
 test "crop keeps its shape and stays on the picture" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("ecrr")
+        s.type("evcrr")
         let a = s.area()
         assert a.w == 20.0 && a.h == 20.0
         for _ in 0..36u64 { s.press(key(LEFT)) }
@@ -259,10 +250,14 @@ test "arrows, words, an area and moving a mark" {
         assert s.edit().marks[1].words == "hi"
         s.type("mx")
         assert s.edit().marks.len() == 1
-        // Space takes all of it, and without it the middle is chosen.
-        s.type("^v ")
+        // Nothing is chosen to begin with. Space takes all of it, and an arrow starts one in the middle.
+        s.type("^v")
+        assert (s.mode is .Area) && !s.chosen
+        s.type(" ")
         assert s.chosen && s.area().w == 40.0
         s.type("^v")
+        assert !s.chosen
+        s.press(key(RIGHT))
         assert s.chosen && s.area().w < 40.0
         s.type("c")
         assert s.edit().w < 40.0
@@ -276,11 +271,15 @@ test "arrows, words, an area and moving a mark" {
 test "search, find and tab completion" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("/p3~")
-        assert s.here() == 2
-        s.run("find")
-        s.type("p2~")
-        assert s.here() == 1
+        s.type("/p3")
+        assert s.sheeted() && s.shelf().len() == 1
+        s.type("~~")
+        assert s.here() == 2 && (s.mode is .Normal)
+        // An ending is a kind of file, with or without its dot, and jpeg is jpg.
+        for (n, f) in [("a.jpg", "jpeg"), ("b.JPEG", ".jpg"), ("c.heic", "heic")] { let _ = s.add("/pics/$n"); let _ = f }
+        assert s.sought("png").len() == 3 && s.sought(".PNG").len() == 3
+        assert s.sought("jpeg").len() == 2 && s.sought(".jpg").len() == 2 && s.sought("heic").len() == 1 && s.sought("webp").len() == 0
+        assert s.sought("p3 png").len() == 1
         s.type(":filter se")
         s.press(key(TAB))
         assert s.line.text == "filter sepia"
@@ -397,7 +396,7 @@ test "looking changes nothing that has to be saved, editing does" {
             s.type(k)
             assert (s.mode is .Normal) && !s.editing
         }
-        s.type("r:filter dusk~5bw")
+        s.type("r:filter dusk~:blur 5~w")
         assert std.sys.Fs.read("/pics/p1.png")? == first
         assert s.docs[0].changed() && !s.docs[0].unsaved()
         s.type(":q~")
@@ -469,17 +468,17 @@ test "while editing, h j k l go along the tools and never to another picture" {
     }
 }
 
-test "U takes everything off one, gU off all, and u brings it back" {
+test "U takes everything off one, ⇧⌘U off all, and u brings it back" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        s.type("r3bjr:filter noir~")
+        s.type("r:blur 3~jr:filter noir~")
         assert s.docs[0].edit.w == 20.0 && s.docs[1].edit.w == 20.0
         s.type("U")
         assert s.docs[1].edit.w == 40.0 && s.docs[1].edit.looks.len() == 0 && !s.docs[1].changed()
         assert s.docs[0].edit.w == 20.0
         s.type("u")
         assert s.docs[1].edit.w == 20.0 && s.docs[1].edit.wears(.Noir)
-        s.type("gU")
+        s.run("reset all")
         for d in s.docs { assert !d.changed() }
         // The same from the sheet, for what was edited.
         s.type("ere")
@@ -540,16 +539,6 @@ test "tiles grow and shrink, and 0 shows one at a time" {
         let t = Session {}
         t.read_state("/state")
         assert t.size == s.size
-        s.type("0")
-        assert s.peek && s.tiles().len() == 0 && (s.preview() is .Some(_))
-        s.type("lj")
-        assert s.sheet_at == 2
-        s.type("hk")
-        assert s.sheet_at == 0
-        s.type("0")
-        assert !s.peek && s.tiles().len() > 0 && (s.mode is .Sheet)
-        s.type("0j~")
-        assert (s.mode is .Normal) && s.here() == 1 && !s.peek
     }
 }
 
@@ -578,13 +567,17 @@ test "splits are for looking: editing takes one picture, and gives the others ba
         assert s.places().len() == 2 && s.adapts()
         s.type("e")
         assert s.editing && s.places().len() == 1
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("v")
-        assert s.open_panes() == 2 && s.editing
-        s.type("^^")
+        s.type("^")
         assert !s.editing && s.places().len() == 2
-        s.press(Key { ch: 'w', ctrl: true })
-        s.type("a")
+        // One of them has the window to itself, until the same key or Esc.
+        s.toggle_alone()
+        assert s.alone && s.places().len() == 1
+        s.toggle_alone()
+        assert !s.alone && s.places().len() == 2
+        s.toggle_alone()
+        s.type("^")
+        assert !s.alone && s.places().len() == 2
+        s.set_adapt(false)
         assert !s.adapt && s.places()[0].at.w == s.places()[1].at.w
     }
 }
@@ -709,7 +702,7 @@ test "all pictures show them as they are, but edits stay" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
         s.store = "/state"
-        s.type("rf5bz2j:filter noir~")
+        s.type("rf:blur 5~z1j:filter noir~")
         assert s.docs[0].changed() && s.docs[1].changed()
         s.type(" ")
         assert s.mode is .Sheet
@@ -844,7 +837,7 @@ test "going home asks about work that isn't saved, and both answers get there" {
         assert !s.quit && !s.sheeting
         // A crop that is only laid out counts.
         s.type("eU")
-        s.type("c")
+        s.type("vc")
         s.set_area(Box4 { x: 0.0, y: 0.0, w: 10.0, h: 10.0 })
         s.go_home()
         assert (s.mode is .Leaving) && s.edit().w == 10.0
@@ -858,5 +851,74 @@ test "going home asks about work that isn't saved, and both answers get there" {
         // Leaving still leaves.
         s.leave(false)
         assert s.quit
+    }
+}
+
+test "a selection has a shape, and what is done stays inside it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        let was = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.docs[0].base, s.font)
+        // The original comes back in an ellipse, whatever was done to the rest.
+        s.type("e:filter invert~v")
+        s.set_outline(2)
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.type("r")
+        assert (s.mode is .Normal) && s.edit().marks.len() == 1
+        let now = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert spot_at(now, 20, 10) == spot_at(was, 20, 10)
+        assert spot_at(now, 2, 2) != spot_at(was, 2, 2)
+        // The corner of the box is outside of the ellipse.
+        assert spot_at(now, 10, 5) != spot_at(was, 10, 5)
+        // Turned the other way round, all but the part is erased.
+        s.type("u:reset~v")
+        s.set_outline(0)
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.type("i")
+        s.press(key(RUBOUT))
+        let cut = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert cut.pixels[(2 * 40 + 2) * 4 + 3] == 0 && cut.pixels[(10 * 40 + 20) * 4 + 3] == 255
+        // A crop to a star is as large as the star, and clear round it.
+        s.type(":reset~v")
+        s.set_outline(6)
+        s.set_area(Box4 { x: 10.0, y: 2.0, w: 16.0, h: 16.0 })
+        s.chosen = true
+        s.type("c")
+        assert s.edit().w == 16.0 && s.edit().h == 16.0
+        let star = finish(s.docs[0].pic ?? Pic.of(blank(1, 1)), s.edit(), s.font)
+        assert star.pixels[3] == 0 && star.pixels[(8 * 16 + 8) * 4 + 3] == 255
+    }
+}
+
+fn spot_at(i: image.Image, x: u64, y: u64) -> (u8, u8, u8) { let k = (y * i.w.to_u64() + x) * 4; (i.pixels[k], i.pixels[k + 1], i.pixels[k + 2]) }
+
+test "every shape fills its box, and its handles bend it" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let b = Box4 { x: 10.0, y: 20.0, w: 80.0, h: 40.0 }
+        for o in OUTLINES {
+            let q = span_of(outline_in(o, Bend {}, b, [p2(0.0, 0.0), p2(1.0, 0.3), p2(0.4, 1.0)]))
+            assert (q.x - b.x).abs() < 0.01 && (q.y - b.y).abs() < 0.01 && (q.w - b.w).abs() < 0.01 && (q.h - b.h).abs() < 0.01
+        }
+        let s = scene()?
+        s.type("ev")
+        // Turned, the side across from the one that is pulled stays where it is.
+        s.set_area(Box4 { x: 10.0, y: 5.0, w: 20.0, h: 10.0 })
+        s.chosen = true
+        s.bend.turn = 90
+        let still = s.area_grip(.West)
+        let from = s.area_grip(.East)
+        s.pull_area(Grab { grip: .East, was: s.area(), at: from }, p2(from.x, from.y - 2.0))
+        assert s.area_grip(.West).gap(still) < 0.01 && (s.area().w - 18.0).abs() < 0.01
+        // Half a turn by the handle over it.
+        let mid = p2(s.area().x + s.area().w * 0.5, s.area().y + s.area().h * 0.5)
+        s.pull_area(Grab { grip: .Twist, was: s.area(), at: mid }, p2(mid.x + 9.0, mid.y))
+        assert s.bend.turn == 90
+        // A lasso is what the pointer went along.
+        s.type("^v")
+        s.set_outline(7)
+        let v = s.lens_here()
+        for (how, x, y) in [(Poke.Down, 5.0f64, 5.0f64), (Poke.Drag, 30.0, 6.0), (Poke.Drag, 20.0, 18.0), (Poke.Up, 20.0, 18.0)] { let q = v.at(p2(x, y)); s.point(how, s.focus, q.x, q.y) }
+        assert s.chosen && s.lasso.len() == 3 && (s.area().w - 25.0).abs() < 0.5
     }
 }

@@ -163,10 +163,8 @@ fn Session.to_one(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, s
     if s.sheeted() { s.open_choice() }
     s.close_rack(false)
     if s.open_panes() > 1 { s.alone = true }
-    s.cull = .None
     s.wipe = .None
     s.info = false
-    s.before = false
     s.mode = .Normal
     s.need()
 }
@@ -380,7 +378,6 @@ pub fn Session.start_collage(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks
     for d in docs { if s.at_path(d) is .Some(i) { s.know_size(i) } }
     s.stop_editing()
     if s.sheeted() { s.close_sheet(); s.only() }
-    s.cull = .None
     s.wipe = .None
     s.alone = true
     s.info = false

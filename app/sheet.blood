@@ -28,11 +28,7 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     let r = f.s.sheet_room()
     f.glide()
     if f.s.shelf().len() == 0 {
-        f.words_mid(sh, r.x + r.w * 0.5, top + r.y + r.h * 0.5, r.w - 40.0, if f.s.sift.is_empty() { "No pictures here" } else { "No name has “${f.s.sift}” in it" }, 13.0, SANS, th.muted)
-        return
-    }
-    if f.s.peek {
-        f.beside(mut sh, 4.0)
+        f.words_mid(sh, r.x + r.w * 0.5, top + r.y + r.h * 0.5, r.w - 40.0, if f.s.sift.is_empty() { "No pictures here" } else { "Nothing here for “${f.s.sift}”" }, 13.0, SANS, th.muted)
         return
     }
     if f.s.compact {
@@ -65,12 +61,6 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             if f.s.docs[t.doc].picked {
                 f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.accent, alpha: 0.22, corner: 9.0 }), layer: f.layer, swell, whose: mine + 2 })
                 f.badge(mut sh, at.x + at.w - 17.0, at.y + 17.0)
-            }
-            let q = f.s.docs[t.doc].flag > 0 || f.s.docs[t.doc].stars > 0
-            if q && at.w > 70.0 {
-                let long = if f.s.docs[t.doc].stars > 0 { 38.0 } else { 23.0 }
-                f.fill(box(at.x + 7.0, at.y + 7.0, long, 21.0), Fill { tint: 0x0b0c10, alpha: 0.66, corner: 7.0 })
-                let _ = f.verdict(mut sh, t.doc, at.x + long + 2.0, at.y + 17.5, 0xffffff)
             }
             if f.s.names == 2 || f.s.names == 1 && (t.on || f.hover(at)) { f.label(sh, at, f.s.docs[t.doc].name, t.on) }
         }
@@ -106,44 +96,30 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
     if list < r.w { f.fill(box(r.x + list - 1.0, r.y + top, 1.0, r.h), Fill { tint: atelier.between(on, th.text, 0.09) }) }
     let all = f.s.tiles()
     f.laid.clear()
-    // With marks on any of them there is room for one on each, so that the columns stay in line.
-    let marks = false
-    for t in all { if f.s.docs[t.doc].flag > 0 || f.s.docs[t.doc].stars > 0 { marks = true } }
     for t in all {
-        let slim = f.s.details
         let at = box(t.at.x, t.at.y + top, t.at.w, t.at.h - 2.0)
         let mid = at.y + at.h * 0.5
         let over = f.hover(at)
         let ground = if t.on { atelier.between(on, th.accent, 0.2) } else { on }
-        if t.on { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: ground, corner: if slim { 7.0 } else { 10.0 } }), layer: f.layer, glide: "row", drift: 0.0 - f.s.shown }) } else if over { f.fill(at, Fill { tint: atelier.between(on, th.text, 0.055), corner: if slim { 7.0 } else { 10.0 } }) }
-        let pic = if slim { box(at.x + 5.0, mid - 12.0, 36.0, 24.0) } else { box(at.x + 6.0, mid - 19.0, 54.0, 38.0) }
-        if !f.tile(mut sh, t.doc, pic, if slim { 4.0 } else { 6.0 }, 0.0) { f.fill(pic, Fill { tint: atelier.between(on, th.text, 0.07), corner: if slim { 4.0 } else { 6.0 } }) }
+        if t.on { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: ground, corner: 7.0 }), layer: f.layer, glide: "row", drift: 0.0 - f.s.shown }) } else if over { f.fill(at, Fill { tint: atelier.between(on, th.text, 0.055), corner: 7.0 }) }
+        let pic = box(at.x + 5.0, mid - 12.0, 36.0, 24.0)
+        if !f.tile(mut sh, t.doc, pic, 4.0, 0.0) { f.fill(pic, Fill { tint: atelier.between(on, th.text, 0.07), corner: 4.0 }) }
         let x = pic.x + pic.w + 11.0
         let right = at.x + at.w - 12.0
         if f.s.docs[t.doc].picked { f.badge(mut sh, right - 8.0, mid); right -= 28.0 }
         if f.s.docs[t.doc].changed() { f.fill(box(right - 6.0, mid - 3.0, 6.0, 6.0), Fill { tint: th.accent, corner: 3.0 }); right -= 16.0 }
-        let q = f.verdict(mut sh, t.doc, right, mid, atelier.between(ground, th.text, 0.75))
-        if marks { right -= 38.0 }
         let face = if t.on { MEDIUM } else { SANS }
-        if slim {
-            // One line: the name, and what fits beside it in columns.
-            let soft = atelier.between(ground, th.text, if t.on { 0.75 } else { 0.55 })
-            let cols: [(str, f64); 3] = [(f.s.weight(t.doc), 64.0), (f.s.format_of(t.doc), 52.0), (f.s.pixels_of(t.doc), 104.0)]
-            for (words, wide_) in cols {
-                if right - wide_ - x < 170.0 { break }
-                let q = wide(sh, words, 11.5, SANS)
-                let _ = f.words(sh, right - q, mid, q + 3.0, words, 11.5, SANS, soft)
-                right -= wide_
-            }
-            let (name, n) = cut_name(sh, f.s.docs[t.doc].name, right - x - 10.0, 12.5, face)
-            let _ = f.words(sh, x, mid, n + 3.0, name, 12.5, face, if t.on { th.strong } else { atelier.between(on, th.text, if over { 1.0 } else { 0.88 }) })
-            continue
+        // One line: the name, and what fits beside it in columns.
+        let soft = atelier.between(ground, th.text, if t.on { 0.75 } else { 0.55 })
+        let cols: [(str, f64); 3] = [(f.s.weight(t.doc), 64.0), (f.s.format_of(t.doc), 52.0), (f.s.pixels_of(t.doc), 104.0)]
+        for (words, wide_) in cols {
+            if right - wide_ - x < 170.0 { break }
+            let q = wide(sh, words, 11.5, SANS)
+            let _ = f.words(sh, right - q, mid, q + 3.0, words, 11.5, SANS, soft)
+            right -= wide_
         }
-        let (name, n) = cut_name(sh, f.s.docs[t.doc].name, right - x, 12.5, face)
-        let about = f.s.brief(t.doc)
-        let y = if about.is_empty() { mid } else { mid - 8.0 }
-        let _ = f.words(sh, x, y, n + 3.0, name, 12.5, face, if t.on { th.strong } else { atelier.between(on, th.text, if over { 1.0 } else { 0.88 }) })
-        let _ = f.words(sh, x, mid + 9.0, right - x, about, 11.0, SANS, atelier.between(ground, th.text, if t.on { 0.7 } else { 0.5 }))
+        let (name, n) = cut_name(sh, f.s.docs[t.doc].name, right - x - 10.0, 12.5, face)
+        let _ = f.words(sh, x, mid, n + 3.0, name, 12.5, face, if t.on { th.strong } else { atelier.between(on, th.text, if over { 1.0 } else { 0.88 }) })
     }
     // How far down the list this is.
     let end = f.s.scroll_end()
@@ -152,7 +128,7 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         f.fill(box(r.x + list - 5.0, r.y + top + 3.0 + (r.h - 6.0 - long) * f.s.shown / end, 2.5, long), Fill { tint: atelier.between(on, th.text, 0.22), corner: 1.25 })
     }
     f.beside(mut sh, 8.0)
-    if f.s.details && list < r.w { f.known(mut sh, box(r.x + list, r.y + top + r.h * 0.5, r.w - list, r.h * 0.5)) }
+    if list < r.w { f.known(mut sh, box(r.x + list, r.y + top + r.h * 0.5, r.w - list, r.h * 0.5)) }
 }
 
 /// Everything about the picture the choice rests on, under it.

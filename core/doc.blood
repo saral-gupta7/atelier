@@ -46,9 +46,6 @@ pub struct Doc {
     pub traits: Option<Traits> = .None
     learning: bool = false
     unlearnt: bool = false
-    /// 1 is kept, 2 is rejected; and how many stars.
-    pub flag: u64 = 0
-    pub stars: u64 = 0
 }
 
 pub fn Doc.at(path: str) -> Doc {

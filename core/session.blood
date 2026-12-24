@@ -3,15 +3,15 @@
 namespace atelier
 
 @derive(Copy, Eq)
-pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Rename, Sure, Find, Sheet, Help, Welcome, Settings, Leaving, Export, Hide, Page, Eye, Rule, Stage, Collage }
+pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Rename, Sure, Find, Sheet, Help, Welcome, Settings, Leaving, Export, Hide, Page, Eye, Rule, Stage, Collage }
 
 /// What the list to choose from has in it.
 @derive(Copy, Eq)
-pub enum Listing { Pictures, Folders, Themes, Actions, Tools, Orders, After, Filters }
+pub enum Listing { Folders, Themes, Actions, Tools, Orders, Filters }
 
 /// What a key that waits for another is waiting for.
 @derive(Copy, Eq)
-priv enum Wait { None, G, Z, Window, Record, Play, Capital, Mark }
+priv enum Wait { None, G, Z }
 
 /// Something that can be done again with `.`
 @derive(Copy, Eq)
@@ -54,6 +54,8 @@ pub struct Room {
 @derive(Copy)
 struct Snug { pad: f64, most: f64 }
 
+pub struct Notice { pub icon: str, pub title: str, pub line: str }
+
 pub struct Session {
     pub docs: Vec<Doc> = []
     pub panes: Vec<Pane> = []
@@ -63,11 +65,10 @@ pub struct Session {
     pub alone: bool = false
     pub mode: Mode = .Normal
     pub room: Room = Room {}
-    pub count: u64 = 0
     wait: Wait = .None
     pub shown_keys: str = ""
     pub line: Line = Line {}
-    pub list: Listing = .Pictures
+    pub list: Listing = .Folders
     pub items: Vec<Item> = []
     pub item: Option<u64> = .None
     typed: str = ""
@@ -76,6 +77,8 @@ pub struct Session {
     pub seek: str = ""
     pub note: str = ""
     pub bad: bool = false
+    /// What the card over the picture says, for as long as there is a note.
+    pub notice: Option<Notice> = .None
     /// Where the cross is, on the page of the picture in focus.
     pub cur: P2 = P2 { x: 0.0, y: 0.0 }
     pub from: P2 = P2 { x: 0.0, y: 0.0 }
@@ -83,6 +86,11 @@ pub struct Session {
     /// There is an area; without one the whole picture waits, dimmed.
     pub chosen: bool = false
     grab: Option<Grab> = .None
+    /// The outline a selection has, how it is bent, the points of a lasso from 0 to 1, and those being drawn.
+    pub outlined: Outline = .Box
+    pub bend: Bend = Bend {}
+    pub lasso: Vec<P2> = []
+    pub trail_of: Vec<P2> = []
     /// The shape a crop keeps, one of `SHAPES`.
     pub ratio: u64 = 0
     pub shape: MarkKind = .Arrow
@@ -102,15 +110,9 @@ pub struct Session {
     pub look: u64 = 0
     /// Where it rested when the filters were opened.
     look_from: u64 = 0
-    macros: Map<u32, Vec<Key>> = Map.new()
-    pub taping: Option<u32> = .None
-    tape: Vec<Key> = []
-    played: u32 = 0
-    depth: u64 = 0
     last: Option<Op> = .None
     pub theme: u64 = 0
     kept_theme: u64 = 0
-    pub before: bool = false
     /// Changes are being made to be kept. Without it, all that is done is only a way of looking.
     pub editing: bool = false
     /// Where the choice rests among the tools, and in the rows of the one that is open.
@@ -130,16 +132,12 @@ pub struct Session {
     pub shown: f64 = 0.0
     /// Whether a window takes care of getting there slowly.
     pub glides: bool = false
-    /// A list with the picture beside it, in place of tiles.
+    /// A list with the picture and all there is to know beside it, in place of tiles.
     pub compact: bool = false
-    /// The list with the picture at the top right, and everything about it under that.
-    pub details: bool = false
     /// Once nothing would be lost, all the pictures are next, not the end.
     pub homing: bool = false
     /// How wide a tile wants to be, one of `TILES`.
     pub size: u64 = 3
-    /// The picture the choice rests on has the whole sheet.
-    pub peek: bool = false
     /// Splits take the shape of what is in them.
     pub adapt: bool = true
     /// How many columns the open list has.
@@ -228,13 +226,9 @@ pub struct Session {
     saved_n: u64 = 0
     // ---- what is known of them, and what was said of them
     traits_wanted: bool = false
-    seeking_alike: bool = false
     /// One of `ORDERS`, and whether they stand in another than that of their names.
     pub order: u64 = 0
     disordered: bool = false
-    cull: Option<Cull> = .None
-    marked: Map<str, u64> = Map.new()
-    marks_unkept: bool = false
     // ---- the tools with a panel
     pub finds: Vec<Find> = []
     pub hide_with: u64 = 0
@@ -343,11 +337,7 @@ fn Session.meant(s: Session, arg: str) -> str needs { std.sys.Fs } {
 
 fn Session.add(mut s: Session, path: str) -> u64 {
     for i in 0..s.docs.len() { if same_file(s.docs[i].path, path) { return i } }
-    let d = Doc.at(path)
-    let (f, n) = s.marks_for(path)
-    d.flag = f
-    d.stars = n
-    s.docs.push(move d)
+    s.docs.push(Doc.at(path))
     s.shelf_old = true
     s.docs.len() - 1
 }
@@ -362,7 +352,6 @@ pub fn Session.show(mut s: Session, doc: u64) needs { std.sys.Fs, std.tasks.Task
     s.clock += 1
     s.docs[doc].used = s.clock
     if s.direct { s.fetch(doc) }
-    s.before = false
     s.trim()
     s.rev += 1
 }
@@ -476,7 +465,7 @@ pub fn Session.stamp(s: Session, pane: u64, w: u64, h: u64) -> u64 {
     let mine = pane == s.focus
     let r = if doc < s.docs.len() { "${s.docs[doc].rev} ${s.docs[doc].sharp().to_bits()}" } else { "" }
     let look = if mine && s.trying() { s.look + 1 } else { 0 }
-    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h $look ${if s.before { 1u64 } else { 0u64 }} ${if mine { s.wet } else { 0u64 }} ${if s.adapts() { 1u64 } else { 0u64 }} ${if mine { (s.wipe ?? 0.0 - 1.0).to_bits() } else { 0u64 }} ${if mine && s.previews() { 1u64 + s.theme } else { 0u64 }}"
+    let t = "$doc $r ${p.zoom.to_bits()} ${p.cx.to_bits()} ${p.cy.to_bits()} $w $h $look ${if mine { s.wet } else { 0u64 }} ${if s.adapts() { 1u64 } else { 0u64 }} ${if mine { (s.wipe ?? 0.0 - 1.0).to_bits() } else { 0u64 }} ${if mine && s.previews() { 1u64 + s.theme } else { 0u64 }}"
     std.hash.xxh64(t, 0)
 }
 
@@ -486,7 +475,7 @@ pub fn Session.frame(s: Session, pane: u64, w: u64, h: u64) -> Box4 {
     let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
     if p.doc >= s.docs.len() { return Box4 { w: 0.0, h: 0.0, ..all } }
     if pane == s.focus && s.previews() { return all }
-    let e = if s.before { s.docs[p.doc].base } else { s.docs[p.doc].edit }
+    let e = s.docs[p.doc].edit
     let r = lens(p, e, w.to_f64(), h.to_f64(), s.snug()).cover(Box4 { x: 0.0, y: 0.0, w: e.w, h: e.h }).meet(all)
     let x = r.x.floor()
     let y = r.y.floor()
@@ -512,7 +501,6 @@ pub fn Session.picture(s: Session, pane: u64, w: u64, h: u64, part: Box4) -> ima
     // Until it has been read, the small one stands in.
     if d.best() is .Some(pic) {
         let mine = pane == s.focus
-        if s.before { return draw(pic, d.base, lens(p, d.base, w.to_f64(), h.to_f64(), s.snug()).then(away), pw, ph, s.font) }
         let e = d.edit.clone()
         if mine && s.trying() { e.looks = rack_looks(s.look) }
         if mine { if s.draft is .Some(m) { e.marks.push(m.clone()) } }
@@ -559,12 +547,22 @@ fn mark_box(m: Mark, e: Edit, f: Font) -> Box4 {
 pub fn Session.say(mut s: Session, move t: str) {
     s.note = move t
     s.bad = false
+    s.notice = .None
     s.rev += 1
 }
 
 pub fn Session.warn(mut s: Session, move t: str) {
+    s.notice = .Some(Notice { icon: "info", title: t.clone(), line: "" })
     s.note = move t
     s.bad = true
+    s.rev += 1
+}
+
+/// Something that has to be seen: a small card over the picture. `line` has keys between [ and ].
+pub fn Session.heed(mut s: Session, icon: str, t: str, title: str, line: str) {
+    s.note = t.clone()
+    s.bad = false
+    s.notice = .Some(Notice { icon: icon.clone(), title: title.clone(), line: line.clone() })
     s.rev += 1
 }
 
@@ -829,7 +827,6 @@ pub fn Session.go_home(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sigh
     if s.mode is .Crop && s.chosen && s.area() != s.page() { let a = s.area(); s.crop_now(a) }
     if s.mode is .Looks { s.close_rack(s.editing) }
     if s.in_studio_mode() { s.leave_studio() }
-    s.cull = .None
     s.wipe = .None
     if !s.sheeted() { s.stop_editing() }
     if s.asks_first && s.unsaved().len() > 0 {
@@ -917,7 +914,6 @@ fn Session.base(s: Session) -> Mode { if s.sheeting || s.panes.len() > 0 && s.pa
 /// Starts to edit the picture in focus, as it looks now, or stops.
 pub fn Session.toggle_edit(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if s.mode is .Words { return }
-    s.cull = .None
     s.wipe = .None
     if s.editing {
         s.stop_editing()
@@ -925,7 +921,7 @@ pub fn Session.toggle_edit(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, 
         return
     }
     if s.sheeted() || !(s.mode is .Normal | .Adjust | .Looks) {
-        s.say("Open a picture first, then e")
+        s.heed("sheet", "Open a picture first, then e", "Open a picture first", "Press [Enter], then [e]")
         return
     }
     if !s.need() { return }
@@ -936,7 +932,6 @@ pub fn Session.toggle_edit(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, 
     // One picture at a time, whatever is beside it.
     if s.open_panes() > 1 { s.alone = true }
     s.hush = false
-    s.before = false
     s.info = false
     s.rev += 1
 }
@@ -958,7 +953,7 @@ pub fn Session.stop_editing(mut s: Session) {
 fn Session.may_edit(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     if !s.need() { return false }
     if s.editing { return true }
-    s.say("Press e to edit first")
+    s.heed("pen", "Press e to edit first", "This is for editing", "Press [e] to start")
     false
 }
 

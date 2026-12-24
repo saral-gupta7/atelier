@@ -3,7 +3,7 @@
 namespace atelier
 
 @derive(Copy, Eq)
-pub enum JobKind { Pic, Full, Thumb, Scan, Cover, Weigh, Export, Clean, Pdf, Learn, Cut, Private, Corners, Flat, Collage }
+pub enum JobKind { Pic, Full, Thumb, Scan, Cover, Weigh, Export, Pdf, Learn, Cut, Private, Corners, Flat, Collage }
 
 pub struct Job {
     pub kind: JobKind
@@ -68,7 +68,7 @@ pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
         d.folders = scan(j.source)
         return d
     }
-    if j.kind is .Weigh | .Export | .Clean | .Pdf { toil(j, mut d); return d }
+    if j.kind is .Weigh | .Export | .Pdf { toil(j, mut d); return d }
     if j.kind is .Cut | .Private | .Corners | .Flat | .Collage { craft(j, mut d); return d }
     if j.kind is .Cover {
         let all = pictures_in(j.source)
@@ -246,39 +246,25 @@ fn Session.wants_now(mut s: Session) -> Option<Job> needs { std.tasks.Tasks } {
     if s.preview() is .Some(at) { if s.want_pic(s.sheet_at, 0.0, true, (at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64()) is .Some(j) { return .Some(move j) } }
     // The facts have the picture beside them.
     if s.info && sheet { if s.want_pic(s.sheet_at, 0.0, true, (320.0 * s.room.fine).to_u64(), (320.0 * s.room.fine).to_u64()) is .Some(j) { return .Some(move j) } }
-    if s.peek && s.sheeted() {
-        if s.at_ease { if s.preview() is .Some(at) {
-            // The ones a key away.
-            let i = s.shelf_at()
-            let (w, h) = ((at.w * s.room.fine).ceil().to_u64(), (at.h * s.room.fine).ceil().to_u64())
-            if i + 1 < s.shelved.len() { if s.want_pic(s.shelved[i + 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
-            if i > 0 { if s.want_pic(s.shelved[i - 1], 0.0, false, w, h) is .Some(j) { return .Some(move j) } }
-        } }
-        return .None
-    }
     // Small ones, those in view before those to come.
     if sheet {
         let ts = s.tiles()
         s.in_view.clear()
         for t in ts { s.in_view.push(t.doc) }
-        for t in ts { if s.want_thumb(t.doc, (if s.compact { s.line_pic() } else { t.at.w }) * s.room.fine) is .Some(j) { return .Some(move j) } }
+        for t in ts { if s.want_thumb(t.doc, (if s.compact { LINE_PIC } else { t.at.w }) * s.room.fine) is .Some(j) { return .Some(move j) } }
         if ts.len() > 0 {
             let all = s.shelf()
             let last = ts[ts.len() - 1].doc
             let at = all.find_index { d => d == last } ?? 0
             // Only as many as there is room for: what is let go again would be read again, for ever.
             let took: u64 = 0
-            for t in ts { took += s.small_size(t.doc, (if s.compact { s.line_pic() } else { t.at.w }) * s.room.fine) }
+            for t in ts { took += s.small_size(t.doc, (if s.compact { LINE_PIC } else { t.at.w }) * s.room.fine) }
             for i in at + 1..std.num.min(at + 1 + ts.len(), all.len()) {
-                took += s.small_size(all[i], (if s.compact { s.line_pic() } else { ts[0].at.w }) * s.room.fine)
+                took += s.small_size(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine)
                 if took > SMALL_ROOM { break }
-                if s.want_thumb(all[i], (if s.compact { s.line_pic() } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
+                if s.want_thumb(all[i], (if s.compact { LINE_PIC } else { ts[0].at.w }) * s.room.fine) is .Some(j) { return .Some(move j) }
             }
         }
-    }
-    if s.mode is .Find && s.list is .Pictures {
-        if s.item is .Some(i) { if s.want_thumb(s.items[i].doc, 320.0 * s.room.fine) is .Some(j) { return .Some(move j) } }
-        return .None
     }
     if s.mode is .Find && s.list is .Folders {
         let at = s.item ?? 0
@@ -395,7 +381,7 @@ pub fn Session.arrive(mut s: Session, move d: Done) needs { std.sys.Fs, std.task
             s.rev += 1
             return
         }
-        .Export | .Clean | .Pdf => { s.made_file(d); s.rev += 1; return }
+        .Export | .Pdf => { s.made_file(d); s.rev += 1; return }
         .Learn => { s.learnt(move d); return }
         .Cut | .Private | .Corners | .Flat | .Collage => { s.crafted(move d); return }
         _ => ()
@@ -577,8 +563,7 @@ fn Session.refresh(mut s: Session, i: u64) needs { std.sys.Fs } {
     // What there was stays on the screen until the new one has been read.
     let thumb: Option<Pic> = std.mem.replace(mut s.docs[i].thumb, .None)
     let e = s.docs[i].base.clone()
-    let (flag, stars) = (s.docs[i].flag, s.docs[i].stars)
-    s.docs[i] = Doc { rev: r, saved: r, picked, flag, stars, thumb: move thumb, thumb_old: true, base: e.clone(), edit: move e, ..Doc.at(s.docs[i].path) }
+    s.docs[i] = Doc { rev: r, saved: r, picked, thumb: move thumb, thumb_old: true, base: e.clone(), edit: move e, ..Doc.at(s.docs[i].path) }
     s.rev += 1
 }
 
@@ -629,11 +614,7 @@ fn Session.rearrange(mut s: Session, order: Vec<Option<u64>>, fresh: Vec<str>) n
             let d: Option<Doc> = std.mem.replace(mut old[i], .None)
             if move d is .Some(q) { s.docs.push(move q) }
         } else {
-            let q = Doc.at(fresh[next])
-            let (f, n) = s.marks_for(q.path)
-            q.flag = f
-            q.stars = n
-            s.docs.push(move q)
+            s.docs.push(Doc.at(fresh[next]))
             next += 1
         }
     }

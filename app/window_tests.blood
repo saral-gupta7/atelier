@@ -70,17 +70,24 @@ test "splits, folders, crops and saves by the keys a window has" {
         assert a.f.s.mode is .Sheet
         a.take(Msg.Key(atelier.key(32)))
         assert a.f.s.mode is .Normal
-        cmd(mut a, 'k', false)
-        assert a.f.s.mode is .Find
-        cmd(mut a, 'k', false)
-        assert a.f.s.mode is .Normal
+        // ⇧⌘Enter does nothing for a picture on its own.
+        cmd(mut a, atelier.ENTER, true)
+        assert !a.f.s.alone
         cmd(mut a, 'd', false)
         assert a.f.s.open_panes() == 2 && a.f.s.mode is .Sheet
         words(mut a, "l")
         a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.docs[a.f.s.here()].name == "b.png"
-        a.take(Msg.Key(atelier.Key { ch: 'h', ctrl: true }))
+        words(mut a, "H")
         assert a.f.s.docs[a.f.s.here()].name == "a.png"
+        // Among splits it is the one in focus that gets the window; the same keys or Esc bring the others back.
+        cmd(mut a, atelier.ENTER, true)
+        assert a.f.s.alone && a.f.s.places().len() == 1
+        cmd(mut a, atelier.ENTER, true)
+        assert !a.f.s.alone && a.f.s.places().len() == 2
+        cmd(mut a, atelier.ENTER, true)
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
+        assert !a.f.s.alone && a.f.s.places().len() == 2
         cmd(mut a, 'd', true)
         assert a.f.s.open_panes() == 3
         // A split nobody chose a picture for goes away again.
@@ -92,7 +99,7 @@ test "splits, folders, crops and saves by the keys a window has" {
         assert a.f.s.hush && a.f.top() == 0.0
         cmd(mut a, '.', false)
         // A crop pulled in by its left side with the pointer.
-        words(mut a, "ec")
+        words(mut a, "evc")
         a.f.fit()
         let pane = a.f.here()
         let all = a.f.on_page(pane, a.f.s.area())
@@ -184,9 +191,10 @@ test "without single letters, only the other keys do something" {
         a.take(Msg.Key(atelier.key(atelier.RIGHT)))
         assert a.f.s.here() == 1
         // What is typed into a line still arrives.
-        cmd(mut a, 'k', false)
+        cmd(mut a, 'f', false)
         words(mut a, "c.p")
         assert a.f.s.line.text == "c.p"
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.here() == 2
     }
@@ -259,7 +267,7 @@ test "whatever ⌘ opens is drawn at once" {
         a.f.fit()
         a.f.s.open(["/p/a.png"])
         a.f.s.work_now()
-        for c in [116u32, 110, 107, 112, 44, 105, 46] {
+        for c in [116u32, 110, 112, 44, 105, 46] {
             for _ in 0..2u64 {
                 let was = a.f.s.rev
                 cmd(mut a, c, c == 112)

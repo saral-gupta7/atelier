@@ -153,7 +153,6 @@ fn Session.rename_these(mut s: Session, pattern: str) needs { std.sys.Fs, std.ta
     }
     for k in 0..all.len() {
         s.follow_original(olds[k], news[k])
-        s.remark(olds[k], news[k])
         let i = all[k]
         if s.docs[i].source == s.docs[i].path { s.docs[i].source = news[k].clone() }
         s.docs[i].path = news[k].clone()
@@ -196,19 +195,18 @@ fn Session.tool_offers(s: Session) -> Vec<Offer> {
     if !s.sheeted() {
         let out: Vec<Offer> = [
             offer("Export", "gx", ":export")
-            offer("Cut out what it is of", "gb", ":cutout")
-            offer("Hide faces, numbers and addresses", "gh", ":private")
-            offer("Copy without place and camera", "", ":clean")
-            offer("Straighten a page", "gd", ":scan")
-            offer("Stand it on a background", "go", ":stage")
-            offer("Colour picker", "gc", ":pick-colour")
-            offer("Ruler", "gm", ":measure")
-            offer("Before and after, side by side", "|", ":wipe")
+            offer("Cut out what it is of", "", ":cutout")
+            offer("Hide faces, numbers and addresses", "", ":private")
+            offer("Straighten a page", "", ":scan")
+            offer("Stand it on a background", "", ":stage")
+            offer("Colour picker", "", ":pick-colour")
+            offer("Ruler", "", ":measure")
+            offer("Before and after", "\\", ":wipe")
             offer("Copy its edits", "gy", ":copy-edits")
+            offer("Put it on the desktop", "gw", ":wallpaper")
         ]
         if s.clip is .Some(_) { out.push(offer("Paste edits", "gp", ":paste-edits")) }
-        if s.open_panes() > 1 { out.push(offer("Collage of these splits", "gl", ":collage")); out.push(offer(if s.bind { "Move splits by themselves" } else { "Move splits together" }, "^W b", ":compare")) }
-        out.push(offer("Keep or reject, one by one", "gs", ":cull"))
+        if s.open_panes() > 1 { out.push(offer("Collage of these splits", "", ":collage")); out.push(offer(if s.bind { "Move splits by themselves" } else { "Move splits together" }, "", ":compare")) }
         return out
     }
     let many = n > 1
@@ -224,13 +222,9 @@ fn Session.tool_offers(s: Session) -> Vec<Offer> {
     let waits = false
     for i in s.these() { if s.docs[i].unsaved() { waits = true } }
     if waits { out.push(offer("Save the changes", "w", ":save-these")) }
-    out.push(offer("Copy without place and camera", "", ":clean"))
-    if many { out.push(offer("Collage", "gl", ":collage")) }
-    out.push(offer("Join into a PDF", "", ":pdf"))
+    if many { out.push(offer("Collage", "", ":collage")) }
     if many { out.push(offer("Compare side by side", "Enter", ":side-by-side")) }
     out.push(offer("Move to the ${bin_name()}", "d", ":trash"))
-    out.push(offer("Keep or reject, one by one", "gs", ":cull"))
-    out.push(offer("Find pictures that are nearly the same", "gn", ":alike"))
     out
 }
 
@@ -239,7 +233,6 @@ fn Session.offered(s: Session, want: str) -> Vec<Item> {
     let all: Vec<Offer> = match s.list {
         .Tools => s.tool_offers()
         .Orders => { let o: Vec<Offer> = []; for i in 0..ORDERS.len() { o.push(offer(ORDERS[i], if i == s.order { "now" } else { "" }, ":sort ${ORDERS[i].lower()}")) }; o }
-        .After => s.after_offers()
         _ => { let o: Vec<Offer> = []; for l in LOOKS { o.push(offer(l.name, l.note, ":each filter ${l.name}")) }; o }
     }
     let names: Vec<str> = []

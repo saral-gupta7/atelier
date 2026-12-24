@@ -24,7 +24,6 @@ pub fn bring_over(from: str, to: str) needs { std.sys.Fs } {
 
 pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
     s.store = dir.clone()
-    s.read_marks()
     let b: Vec<u8> = std.sys.Fs.read("$dir/state") ?? []
     for l in std.text.from_utf8_lossy(b).split("\n") {
         let gap = l.find(" ") ?? l.len()
@@ -33,7 +32,7 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
         match word {
             "folder" => if !s.recent.contains(rest) && !fleeting(rest) { s.recent.push(rest) }
             "theme" => if theme_at(rest) is .Some(i) { s.theme = i }
-            "compact" => { s.compact = rest != "0"; s.details = rest == "2" }
+            "compact" => s.compact = rest != "0"
             "look" => s.may_look = std.num.parse_u64(rest) ?? 0
             "size" => s.size = std.num.min(std.num.parse_u64(rest) ?? 3, TILES.len() - 1)
             "adapt" => s.adapt = rest == "1"
@@ -55,7 +54,7 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
 
 /// Writes the settings if they changed. Writing takes as long as the disk likes, so what is done many times
 /// in a row, such as making the tiles larger, only says that there is something to write.
-pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.marks_unkept { s.keep_marks() }; if s.unkept { s.unkept = false; s.keep_state() } }
+pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.unkept { s.unkept = false; s.keep_state() } }
 
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }

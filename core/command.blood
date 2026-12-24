@@ -3,7 +3,7 @@ namespace atelier
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 68] = [
+pub const VERBS: [Verb; 64] = [
     Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
     Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
@@ -56,13 +56,9 @@ pub const VERBS: [Verb; 68] = [
     Verb { name: "browse", args: "", note: "Choose files in the system’s window" }
     Verb { name: "export", args: "", note: "Make another file of it: kind, size, weight" }
     Verb { name: "sort", args: "name | newest | colour", note: "Put the pictures in order" }
-    Verb { name: "cull", args: "", note: "Keep, reject or rate them, one by one" }
-    Verb { name: "alike", args: "", note: "Find pictures that are nearly the same" }
     Verb { name: "cutout", args: "", note: "Cut out what the picture is of" }
     Verb { name: "private", args: "", note: "Hide faces, addresses and numbers" }
-    Verb { name: "clean", args: "", note: "A copy without place and camera" }
     Verb { name: "scan", args: "", note: "Lay a photographed page flat" }
-    Verb { name: "pdf", args: "", note: "Join the chosen pictures into one document" }
     Verb { name: "stage", args: "", note: "Stand it on a background" }
     Verb { name: "collage", args: "", note: "Several pictures on one sheet" }
     Verb { name: "compare", args: "", note: "Zoom and move splits together, or not" }
@@ -78,27 +74,24 @@ pub const VERBS: [Verb; 68] = [
 /// to edit first.
 pub struct Action { pub name: str, pub keys: str, does: str }
 
-pub const ACTIONS: [Action; 63] = [
+pub const ACTIONS: [Action; 55] = [
     Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
-    Action { name: "Find a picture", keys: "⌘K", does: ":find" }
+    Action { name: "Find pictures", keys: "/", does: ":find" }
     Action { name: "All pictures", keys: "Space", does: ":sheet" }
     Action { name: "Edit this picture", keys: "e", does: ":editing" }
     Action { name: "Settings", keys: "⌘,", does: ":settings" }
     Action { name: "Theme", keys: "⌘T", does: ":theme" }
     Action { name: "Save", keys: "w", does: ":w" }
-    Action { name: "Save a copy", keys: "W", does: ":saveas" }
     Action { name: "Undo", keys: "u", does: ":undo" }
     Action { name: "Redo", keys: "^R", does: ":redo" }
     Action { name: "Take everything off this picture", keys: "U", does: ":reset" }
-    Action { name: "Take everything off every picture", keys: "gU", does: ":reset all" }
+    Action { name: "Take everything off every picture", keys: "⇧⌘U", does: ":reset all" }
     Action { name: "Adjust light and colour", keys: "a", does: "a" }
     Action { name: "Filters", keys: "t", does: "t" }
     Action { name: "Turn right", keys: "r", does: "r" }
-    Action { name: "Turn left", keys: "R", does: "R" }
     Action { name: "Flip side to side", keys: "f", does: "f" }
-    Action { name: "Flip top to bottom", keys: "F", does: "F" }
-    Action { name: "Crop", keys: "e c", does: "!c" }
-    Action { name: "Choose a part", keys: "e v", does: "!v" }
+    Action { name: "Crop", keys: "e v c", does: ":crop" }
+    Action { name: "Select a part", keys: "e v", does: "!v" }
     Action { name: "Draw with the pen", keys: "e p", does: "!p" }
     Action { name: "Draw an arrow", keys: "e A", does: "!A" }
     Action { name: "Draw a frame", keys: "e s", does: "!s" }
@@ -113,31 +106,26 @@ pub const ACTIONS: [Action; 63] = [
     Action { name: "The facts about it", keys: "i", does: ":info" }
     Action { name: "Split to the right", keys: "⌘D", does: ":pick" }
     Action { name: "Split below", keys: "⇧⌘D", does: ":pick below" }
-    Action { name: "Splits that fit their pictures", keys: "^W a", does: ":fit" }
+    Action { name: "Splits that fit their pictures", keys: "", does: ":fit" }
     Action { name: "Close this split", keys: "q", does: "q" }
-    Action { name: "Only this picture", keys: "^W o", does: ":only" }
+    Action { name: "Only this split, or all of them", keys: "⇧⌘↩", does: ":alone" }
     Action { name: "Actual size", keys: "z1", does: "z1" }
     Action { name: "Fit the window", keys: "0", does: "0" }
-    Action { name: "Before and after", keys: "\\", does: "\\" }
     Action { name: "Calm: nothing but the picture", keys: "⌘.", does: ":hush" }
-    Action { name: "Export: kind, size, weight", keys: "gx", does: ":export" }
+    Action { name: "Export: kind, size, PDF, without the place", keys: "gx", does: ":export" }
     Action { name: "What else can be done with it", keys: "T", does: ":tools" }
     Action { name: "Sort the pictures", keys: "O", does: ":sort-by" }
-    Action { name: "Keep, reject or rate, one by one", keys: "gs", does: ":cull" }
-    Action { name: "Find pictures that are nearly the same", keys: "gn", does: ":alike" }
     Action { name: "Copy its edits", keys: "gy", does: ":copy-edits" }
     Action { name: "Paste edits", keys: "gp", does: ":paste-edits" }
-    Action { name: "Cut out what it is of", keys: "gb", does: ":cutout" }
-    Action { name: "Hide faces, numbers and addresses", keys: "gh", does: ":private" }
-    Action { name: "Copy without place and camera", keys: ":clean", does: ":clean" }
-    Action { name: "Straighten a page", keys: "gd", does: ":scan" }
-    Action { name: "Join into a PDF", keys: ":pdf", does: ":pdf" }
-    Action { name: "Stand it on a background", keys: "go", does: ":stage" }
-    Action { name: "Collage", keys: "gl", does: ":collage" }
-    Action { name: "Colour picker", keys: "gc", does: ":pick-colour" }
-    Action { name: "Ruler", keys: "gm", does: ":measure" }
-    Action { name: "Before and after with a line to pull", keys: "|", does: ":wipe" }
-    Action { name: "Splits zoom and move together", keys: "^W b", does: ":compare" }
+    Action { name: "Cut out what it is of", keys: "T", does: ":cutout" }
+    Action { name: "Hide faces, numbers and addresses", keys: "T", does: ":private" }
+    Action { name: "Straighten a page", keys: "T", does: ":scan" }
+    Action { name: "Stand it on a background", keys: "T", does: ":stage" }
+    Action { name: "Collage", keys: "T", does: ":collage" }
+    Action { name: "Colour picker", keys: "T", does: ":pick-colour" }
+    Action { name: "Ruler", keys: "T", does: ":measure" }
+    Action { name: "Before and after with a line to pull", keys: "\\", does: ":wipe" }
+    Action { name: "Splits zoom and move together", keys: "T", does: ":compare" }
     Action { name: "Take a picture of the screen", keys: "⌃⌥4", does: ":screenshot" }
     Action { name: "Choose files in the system’s window", keys: "⇧⌘N", does: ":browse" }
     Action { name: "The first steps, again", keys: ":welcome", does: ":welcome" }
@@ -155,17 +143,6 @@ fn Session.ask(mut s: Session, m: Mode, text: str) needs { std.sys.Fs } {
     s.items.clear()
     s.item = .None
     s.typed_more()
-    s.rev += 1
-}
-
-/// Opens the line for a copy's name, with one ready.
-fn Session.ask_name(mut s: Session) needs { std.sys.Fs } {
-    let name = s.copy_name()
-    s.mode = .Save
-    s.items.clear()
-    s.item = .None
-    let end = name.len() - kind_of(name).len() - 1
-    s.line = Line { text: name, at: end }
     s.rev += 1
 }
 
@@ -197,7 +174,6 @@ fn Session.list_again(mut s: Session) needs { std.sys.Fs } {
     let had = s.item ?? 0
     let same = s.typed == want
     s.items = match s.list {
-        .Pictures => s.found(want)
         .Folders => s.folders_for(want)
         .Themes => themes_for(want)
         .Actions => s.actions_for(want)
@@ -250,37 +226,13 @@ pub fn Session.ask_theme(mut s: Session) needs { std.sys.Fs } {
 /// What the finder says before anything is typed.
 pub fn Session.find_hint(s: Session) -> str {
     match s.list {
-        .Pictures => "Find a picture"
         .Folders => "Open a folder, or type a path"
         .Themes => "Choose a theme"
         .Actions => "What would you like to do?"
         .Tools => if s.sheeted() && s.these().len() > 1 { "With these ${s.these().len()} pictures" } else { "With this picture" }
         .Orders => "Sort by"
         .Filters => "Which filter?"
-        .After => { let (a, b) = s.tally(); "$a kept, $b rejected. What now?" }
     }
-}
-
-/// Pictures by name, best first.
-fn Session.found(s: Session, want: str) -> Vec<Item> {
-    let out: Vec<Item> = []
-    if want.trim().is_empty() {
-        for i in 0..std.num.min(s.docs.len(), 400) { out.push(Item { label: s.docs[i].name.clone(), note: folder_of(s.docs[i].path), doc: i }) }
-        return out
-    }
-    let names: Vec<str> = []
-    for d in s.docs { names.push(d.name.clone()) }
-    let m = fuzzy.Matcher.new(.Smart)
-    for r in m.rank_lines(want, names, 100, .Fuzzy) {
-        let hits: Vec<u64> = if m.match_indices(want, names[r.index]) is .Some(h) { h.positions.clone() } else { [] }
-        out.push(Item { label: names[r.index].clone(), note: folder_of(s.docs[r.index].path), hits, doc: r.index })
-    }
-    out
-}
-
-fn folder_of(path: str) -> str {
-    let up = std.path.parent(path) ?? ""
-    std.path.file_name(up) ?? up
 }
 
 /// What could finish a command.
@@ -390,17 +342,6 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, 
         s.line = move line
         return
     }
-    if listed && s.list is .Pictures && k.ctrl && (k.ch == 'v' || k.ch == 's' || k.ch == 'x') {
-        if s.item is .Some(i) {
-            let d = s.items[i].doc
-            s.quiet()
-            s.close_sheet()
-            let had = s.open_panes()
-            s.cut(k.ch != 'v')
-            if s.open_panes() > had { s.show(d) }
-        }
-        return
-    }
     if k.ch == ENTER {
         s.enter()
         return
@@ -442,14 +383,9 @@ fn Session.enter(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sigh
                 if s.find_from(1) is .Some(i) { s.show(i) } else { s.warn("No name has “${s.seek}” in it") }
             }
         }
-        .Save => { let _ = s.write(text, false) }
         .Rename => if s.sheeted() && s.picks() > 1 { s.rename_these(text) } else { s.rename(text) }
         .Find => if picked is .Some((d, value)) {
             match list {
-                .Pictures => {
-                    s.close_sheet()
-                    s.show(d)
-                }
                 .Folders => s.move_to(value)
                 .Themes => {
                     s.theme = if text.is_empty() { theme } else { d }
@@ -497,7 +433,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
     }
     match verb {
         "w" | "write" => if s.docs[s.here()].made && !s.sheeted() || s.may_edit() { let _ = if arg.is_empty() { s.save() } else { s.write(arg, force) } }
-        "sav" | "saveas" => if s.docs[s.here()].made && !s.sheeted() || s.may_edit() { if arg.is_empty() { s.ask_name() } else { let _ = s.write(arg, force) } }
+        "sav" | "saveas" => if arg.is_empty() { s.ask_export() } else if s.docs[s.here()].made && !s.sheeted() || s.may_edit() { let _ = s.write(arg, force) }
         "wq" | "x" => if s.docs.len() == 0 || !s.docs[s.here()].unsaved() && arg.is_empty() || (if arg.is_empty() { s.save() } else { s.write(arg, force) }) { s.close_pane(true) }
         "q" | "quit" | "close" | "clo" => s.close_pane(force)
         "qa" | "qall" => s.leave(force)
@@ -510,23 +446,19 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         }
         "pick" => s.split_open(arg == "below")
         "folder" | "cd" => if arg.is_empty() { s.ask_folder() } else { s.move_to(s.expand(arg)) }
-        "find" => s.find_picture()
+        "find" => s.search()
         "export" => s.ask_export()
         "tools" => s.ask_offers(.Tools)
         "sort-by" => s.ask_offers(.Orders)
         "each-filter" => s.ask_offers(.Filters)
         "sort" => if arg.is_empty() { s.ask_offers(.Orders) } else { s.sort_by_name(arg) }
-        "cull" => s.start_cull()
-        "alike" | "duplicates" => s.find_alike()
         "copy-edits" => s.copy_edits()
         "paste-edits" => s.paste_edits()
         "each" => s.each(arg)
         "save-these" => s.save_these()
         "cutout" => s.cut_subject()
         "private" => s.start_private()
-        "clean" => s.clean_these()
         "scan" => s.start_page()
-        "pdf" => s.join_these()
         "stage" => s.start_stage()
         "collage" => s.start_collage()
         "compare" => s.set_bind(!s.bind)
@@ -534,11 +466,6 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "pick-colour" | "pick-color" => s.start_eye(false)
         "measure" | "ruler" => s.start_eye(true)
         "side-by-side" => s.open_choice()
-        "bin-rejected" => s.bin_rejected()
-        "move-kept" => s.move_kept()
-        "only-kept" => { s.sift = "kept"; s.shelf_old = true; if !s.sheeted() { s.open_sheet() }; s.sheet_keep() }
-        "choose-kept" => { for i in 0..s.docs.len() { s.docs[i].picked = s.docs[i].flag == 1 }; s.say("${s.picks()} chosen. T has what can be done with them") }
-        "forget-marks" => { for i in 0..s.docs.len() { s.docs[i].flag = 0; s.docs[i].stars = 0 }; s.keep_marks() }
         "screenshot" => s.asks.push(.Shoot)
         "rename" | "mv" => if s.docs.len() > 0 { if arg.is_empty() { s.ask_rename() } else { s.rename(arg) } }
         "trash" | "rm" | "delete" => if s.docs.len() > 0 { s.stop_editing(); s.mode = .Sure }
@@ -547,11 +474,12 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "welcome" => s.greet()
         "home" => s.go_home()
         "tiles" | "list" | "details" => {
-            s.lay_out(if verb == "tiles" { 0 } else if verb == "list" { 1 } else { 2 })
+            s.lay_out(if verb == "tiles" { 0 } else { 1 })
             s.keep_state()
             s.open_sheet()
         }
         "only" | "on" => s.only()
+        "alone" => s.toggle_alone()
         "n" | "next" | "bn" | "bnext" => s.step(1)
         "prev" | "N" | "bp" | "bprev" | "previous" => s.step(0 - 1)
         "first" | "bfirst" => s.jump(1)
@@ -588,10 +516,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "ring" | "circle" => if s.may_edit() { s.tool(.Shape, .Ring) }
         "zoom" => match arg {
             "" | "fit" => s.set_zoom(0.0)
-            "fill" => {
-                s.wait = .Z
-                s.after(key('f'))
-            }
+            "fill" => s.fill_window()
             _ => if whole(arg.trim_matches("%")) is .Some(n) { if n > 0 { s.set_zoom(n.to_f64() / 100.0) } }
         }
         "copy" | "y" | "yank" => s.yank()

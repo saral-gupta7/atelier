@@ -42,6 +42,7 @@ test "an export is another file, as small as was asked" {
         s.work_now()
         assert s.mode is .Export
         assert s.weight.bytes > 0
+        s.row_by(0, 1)
         s.type("~")
         s.work_now()
         assert std.sys.Fs.exists("/p/a.jpg")?
@@ -91,40 +92,6 @@ test "many get names from one pattern, and none is lost" {
     }
 }
 
-test "nearly the same are found, and the sharpest is kept" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
-        let s = three()?
-        s.type("gn")
-        s.work_now()
-        assert s.culling()
-        assert s.cull_group() == (1, 1)
-        assert s.open_panes() == 2
-        assert s.is_best(s.at_path("/p/b.png") ?? 9)
-        s.type("~")
-        assert !s.culling()
-        assert s.docs[s.at_path("/p/b.png") ?? 9].flag == 1 && s.docs[s.at_path("/p/a.png") ?? 9].flag == 2 && s.docs[s.at_path("/p/c.png") ?? 9].flag == 0
-    }
-}
-
-test "marks are remembered, and only the rejected go" {
-    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
-        let s = three()?
-        s.type("gsk3x")
-        assert s.docs[0].flag == 1 && s.docs[1].stars == 3 && s.docs[2].flag == 2
-        assert !s.culling() && s.sheeted()
-        s.settle()
-        let t = Session { tilde: "/home" }
-        t.read_state("/state")
-        assert t.marks_for("/p/b.png") == (1, 3) && t.marks_for("/p/c.png") == (2, 0)
-        s.press(key(ESC))
-        s.does("bin-rejected")
-        assert s.mode is .Sure && s.picks() == 1 && s.docs[2].picked
-        s.press(key('n'))
-        s.does("move-kept")
-        assert std.sys.Fs.exists("/p/Kept/a.png")? && std.sys.Fs.exists("/p/Kept/b.png")? && std.sys.Fs.exists("/p/c.png")?
-    }
-}
-
 test "pictures sort and are found by what they are" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
@@ -139,6 +106,7 @@ test "pictures sort and are found by what they are" {
         assert s.sought("tall") == [2]
         assert s.sought("wide") == [0, 1]
         assert s.sought("b.png") == [1]
+        assert s.sought("red png") == [2] && s.sought("red jpg").len() == 0
     }
 }
 
@@ -156,7 +124,7 @@ test "what is private is told from what isn't" {
 test "hiding leaves nothing of what was under it" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
-        s.type("gh")
+        s.run("private")
         s.finds = [Find { at: Box4 { x: 0.25, y: 0.4, w: 0.5, h: 0.2 }, what: 1 }]
         s.hide_with = 2
         s.type("~")
@@ -197,7 +165,8 @@ test "a collage keeps all of every picture, with even gaps" {
 test "a collage and a background are pictures of their own" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
-        s.type(" agl")
+        s.type(" a")
+        s.run("collage")
         s.work_now()
         assert s.mode is .Collage
         s.type("~")
@@ -205,7 +174,8 @@ test "a collage and a background are pictures of their own" {
         assert s.docs[s.here()].made && s.docs[s.here()].edit.w > 1000.0
         s.type("w")
         assert std.sys.Fs.exists("/p/a-collage.jpg")?
-        s.type("go~")
+        s.run("stage")
+        s.type("~")
         assert s.docs[s.here()].made
         assert s.docs.len() == 5
     }
@@ -214,11 +184,11 @@ test "a collage and a background are pictures of their own" {
 test "before and after stand beside a line" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
-        s.type("|")
+        s.type("\\")
         assert s.wipe is .None
         s.type("er")
         s.press(key(ESC))
-        s.type("|")
+        s.type("\\")
         assert s.wipe is .Some(_)
         s.press(key(ESC))
         assert s.wipe is .None
@@ -228,9 +198,11 @@ test "before and after stand beside a line" {
 test "a file loses its place and camera, and keeps its picture" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
-        s.does("clean")
-        assert std.sys.Fs.exists("/p/a-clean.png")?
-        let (x, y) = (image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?, image.decode(std.sys.Fs.read("/p/a-clean.png")?, CAPS)?)
+        // As it is, without the place: the pixels are not touched, and the quality isn't asked for.
+        s.type("gx~")
+        s.work_now()
+        assert std.sys.Fs.exists("/p/a-2.png")?
+        let (x, y) = (image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?, image.decode(std.sys.Fs.read("/p/a-2.png")?, CAPS)?)
         assert x.pixels == y.pixels
     }
 }
@@ -238,7 +210,7 @@ test "a file loses its place and camera, and keeps its picture" {
 test "the pointer pulls corners, the line between before and after, and the ruler" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = three()?
-        s.type("gd")
+        s.run("scan")
         s.work_now()
         let v = s.lens_here()
         let a = v.at(s.corner(0))
@@ -249,7 +221,7 @@ test "the pointer pulls corners, the line between before and after, and the rule
         assert s.corner(0).gap(p2(30.0, 20.0)) < 0.5
         s.press(key(ESC))
         assert s.mode is .Normal && s.draft is .None
-        s.type("gm")
+        s.run("measure")
         let (p, q) = (s.lens_here().at(p2(10.0, 10.0)), s.lens_here().at(p2(40.0, 50.0)))
         s.point(.Down, s.focus, p.x, p.y)
         s.point(.Drag, s.focus, q.x, q.y)
@@ -257,13 +229,14 @@ test "the pointer pulls corners, the line between before and after, and the rule
         let (long, x, y, _) = s.measured()
         assert long == 50.0 && x == 30.0 && y == 40.0
         s.press(key(ESC))
-        s.type("r|")
+        s.type("r\\")
         let m = s.lens_here().at(p2(s.page().w * 0.25, 5.0))
         s.point(.Down, s.focus, m.x, m.y)
         s.point(.Up, s.focus, m.x, m.y)
         assert ((s.wipe ?? 0.0) - 0.25).abs() < 0.01
         s.press(key(ESC))
-        s.type("Ugc")
+        s.type("U")
+        s.run("pick-colour")
         let c = s.lens_here().at(p2(60.5, 45.5))
         s.point(.Move, s.focus, c.x, c.y)
         let i = image.decode(std.sys.Fs.read("/p/a.png")?, CAPS)?

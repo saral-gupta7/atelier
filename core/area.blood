@@ -1,0 +1,557 @@
+/// Selecting a part: the outline it has, how that outline is changed, and what is done with what is inside.
+namespace atelier
+
+/// What a selection can look like.
+@derive(Copy, Eq)
+pub enum Outline { Box, Round, Oval, Arch, Three, Many, Star, Free }
+
+pub const OUTLINES: [Outline; 8] = [.Box, .Round, .Oval, .Arch, .Three, .Many, .Star, .Free]
+pub const OUTLINE_NAMES: [str; 8] = ["Rectangle", "Rounded", "Ellipse", "Arch", "Triangle", "Polygon", "Star", "Lasso"]
+
+/// How each of them is bent. What a shape has no use for is left alone, for when it comes back.
+@derive(Copy, Eq)
+pub struct Bend {
+    /// How round the corners are, in parts of a hundred of the most there can be.
+    pub corner: i64 = 40
+    /// How high the arch is, the same way.
+    pub curve: i64 = 100
+    /// How far along the top the tip of a triangle is.
+    pub tip: i64 = 50
+    pub sides: i64 = 6
+    pub points: i64 = 5
+    /// How far in a star goes between its points.
+    pub depth: i64 = 55
+    /// In degrees.
+    pub turn: i64 = 0
+    /// How softly it ends, in parts of a hundred.
+    pub soft: i64 = 0
+    /// Everything but what is inside.
+    pub out: bool = false
+    pub even: bool = false
+}
+
+/// What can be done, four to a line, and what each line is about.
+priv struct Deal { name: str, key: u32, icon: str }
+priv const WAYS: [Deal; 12] = [
+    Deal { name: "Crop", key: 'c', icon: "crop" }
+    Deal { name: "Copy", key: 'y', icon: "copy" }
+    Deal { name: "Beside", key: 'o', icon: "beside" }
+    Deal { name: "Erase", key: RUBOUT, icon: "erase" }
+    Deal { name: "Original", key: 'r', icon: "restore" }
+    Deal { name: "Blur", key: 'b', icon: "blur" }
+    Deal { name: "Squares", key: 'x', icon: "pixels" }
+    Deal { name: "Grey", key: 'n', icon: "grey" }
+    Deal { name: "Outline", key: 's', icon: "frame" }
+    Deal { name: "Highlight", key: 'g', icon: "marker" }
+    Deal { name: "Fill", key: 'f', icon: "fill" }
+    Deal { name: "Spotlight", key: 'd', icon: "spot" }
+]
+/// What a hint says about each of them.
+const WAY_TELLS: [str; 12] = ["Cut to it", "Copy only this", "Open it as a picture", "Leave nothing there", "Take every edit off here", "Out of focus", "Hide it in squares", "Without its colours", "A line round it", "Mark it", "One colour", "Darken the rest"]
+const WAY_HEADS: [str; 3] = ["Take it out", "Change it", "Point it out"]
+
+pub fn way_tells(k: u32) -> str { for i in 0..WAYS.len() { if WAYS[i].key == k { return WAY_TELLS[i].clone() } }; "" }
+
+// ---------------------------------------------------------------- the outline
+
+fn spun(p: P2, mid: P2, by: f64) -> P2 {
+    let (c, s) = (by.cos(), by.sin())
+    let (x, y) = (p.x - mid.x, p.y - mid.y)
+    p2(mid.x + x * c - y * s, mid.y + x * s + y * c)
+}
+
+fn mid_of(b: Box4) -> P2 { p2(b.x + b.w * 0.5, b.y + b.h * 0.5) }
+
+/// Stretches points so that they fill `b`.
+priv fn stretched(ps: [P2], b: Box4) -> Vec<P2> {
+    let lo = ps[0]
+    let hi = ps[0]
+    for p in ps { lo = p2(std.f64.min(lo.x, p.x), std.f64.min(lo.y, p.y)); hi = p2(std.f64.max(hi.x, p.x), std.f64.max(hi.y, p.y)) }
+    let w = std.f64.max(hi.x - lo.x, 0.000001)
+    let h = std.f64.max(hi.y - lo.y, 0.000001)
+    let out: Vec<P2> = []
+    for p in ps { out.push(p2(b.x + (p.x - lo.x) / w * b.w, b.y + (p.y - lo.y) / h * b.h)) }
+    out
+}
+
+/// The points round a shape that fills `b`, before it is turned. `free` are those of a lasso, from 0 to 1.
+pub fn outline_in(o: Outline, d: Bend, b: Box4, free: [P2]) -> Vec<P2> {
+    let x1 = b.x + b.w
+    let y1 = b.y + b.h
+    let out: Vec<P2> = []
+    match o {
+        .Box => return [p2(b.x, b.y), p2(x1, b.y), p2(x1, y1), p2(b.x, y1)]
+        .Round => {
+            let c = std.f64.min(b.w, b.h) * 0.5 * d.corner.to_f64() / 100.0
+            for q in 0..4u64 {
+                let cx = if q == 0 || q == 3 { b.x + c } else { x1 - c }
+                let cy = if q < 2 { b.y + c } else { y1 - c }
+                for i in 0..=20u64 { let t = (2.0 + q.to_f64() + i.to_f64() / 20.0) * std.f64.HALF_PI; out.push(p2(cx + c * t.cos(), cy + c * t.sin())) }
+            }
+        }
+        .Oval => for i in 0..120u64 { let t = i.to_f64() / 120.0 * std.f64.TAU; out.push(p2(b.x + b.w * (0.5 + 0.5 * t.cos()), b.y + b.h * (0.5 + 0.5 * t.sin()))) }
+        .Arch => {
+            let high = std.f64.min(b.h, b.w * 0.5) * d.curve.to_f64() / 100.0
+            out.push(p2(b.x, y1))
+            for i in 0..=48u64 { let t = i.to_f64() / 48.0 * std.f64.PI; out.push(p2(b.x + b.w * (0.5 - 0.5 * t.cos()), b.y + high * (1.0 - t.sin()))) }
+            out.push(p2(x1, y1))
+        }
+        .Three => return [p2(b.x + b.w * d.tip.to_f64() / 100.0, b.y), p2(x1, y1), p2(b.x, y1)]
+        .Many | .Star => {
+            let star = o is .Star
+            let n = (if star { d.points * 2 } else { d.sides }).to_u64()
+            for i in 0..n {
+                let t = i.to_f64() / n.to_f64() * std.f64.TAU - std.f64.HALF_PI
+                let r = if star && i % 2 == 1 { 1.0 - d.depth.to_f64() / 100.0 } else { 1.0 }
+                out.push(p2(r * t.cos(), r * t.sin()))
+            }
+            return stretched(out, b)
+        }
+        .Free => {
+            if free.len() < 3 { return [p2(b.x, b.y), p2(x1, b.y), p2(x1, y1), p2(b.x, y1)] }
+            for p in free { out.push(p2(b.x + p.x * b.w, b.y + p.y * b.h)) }
+        }
+    }
+    out
+}
+
+/// The points round what is selected, on the page.
+pub fn Session.outline(s: Session) -> Vec<P2> {
+    let b = s.area()
+    let by = s.bend.turn.to_f64() * std.f64.PI / 180.0
+    let mid = mid_of(b)
+    let out: Vec<P2> = []
+    for p in outline_in(s.outlined, s.bend, b, s.lasso) { out.push(if s.bend.turn == 0 { p } else { spun(p, mid, by) }) }
+    out
+}
+
+/// The smallest upright box round it.
+fn Session.area_span(s: Session) -> Box4 { span_of(s.outline()) }
+
+priv fn Session.turned(s: Session) -> f64 { s.bend.turn.to_f64() * std.f64.PI / 180.0 }
+
+/// Whether it is no more than an upright rectangle.
+priv fn Session.plain_area(s: Session) -> bool { (s.outlined is .Box) && s.bend.turn % 90 == 0 && !s.bend.out && s.bend.soft == 0 }
+
+// ---------------------------------------------------------------- its handles
+
+/// Where the handle is that bends this shape, before it is turned: the corner, the tip, or how deep a star is.
+fn Session.bend_at(s: Session) -> Option<P2> {
+    let b = s.area()
+    let least = 15.0 * s.room.fine / s.lens_here().a
+    match s.outlined {
+        .Round => { let c = std.f64.max(std.f64.min(b.w, b.h) * 0.5 * s.bend.corner.to_f64() / 100.0, least); .Some(p2(b.x + c, b.y + c)) }
+        .Arch => .Some(p2(b.x + b.w * 0.5, b.y + std.f64.max(std.f64.min(b.h, b.w * 0.5) * s.bend.curve.to_f64() / 100.0, least)))
+        .Three => .Some(p2(b.x + b.w * s.bend.tip.to_f64() / 100.0, b.y + least))
+        .Star => { let ps = outline_in(.Star, s.bend, b, []); .Some(ps[1]) }
+        _ => .None
+    }
+}
+
+/// Where a handle of the selection is on the page. `Twist` stands over it, `Bend` inside.
+pub fn Session.area_grip(s: Session, g: Grip) -> P2 {
+    let b = s.area()
+    let far = 24.0 * s.room.fine / s.lens_here().a
+    let p = if g is .Twist { p2(b.x + b.w * 0.5, b.y - far) } else if g is .Bend { s.bend_at() ?? mid_of(b) } else { grip_at(b, g) }
+    spun(p, mid_of(b), s.turned())
+}
+
+/// Every handle there is now.
+pub fn Session.area_grips(s: Session) -> Vec<Grip> {
+    let out: Vec<Grip> = []
+    for g in GRIPS { out.push(g) }
+    out.push(.Twist)
+    if s.bend_at() is .Some(_) { out.push(.Bend) }
+    out
+}
+
+fn Session.area_under(s: Session, at: P2) -> Option<Grip> {
+    if !s.chosen { return .None }
+    for g in [Grip.Bend, Grip.Twist] { if (g is .Twist || s.bend_at() is .Some(_)) && s.area_grip(g).gap(at) < s.slack() { return .Some(g) } }
+    let b = s.area()
+    grip_under(b, GRIPS, spun(at, mid_of(b), 0.0 - s.turned()), s.slack())
+}
+
+/// The selection after the handle that was taken went from where it was to `at`.
+fn Session.pull_area(mut s: Session, g: Grab, at: P2) {
+    let mid = mid_of(g.was)
+    let by = s.turned()
+    if g.grip is .Twist {
+        let t = ((at.y - mid.y).atan2(at.x - mid.x) + std.f64.HALF_PI) * 180.0 / std.f64.PI
+        let d = t.round().to_i64()
+        // It holds on a little to what is straight.
+        let near = (d.to_f64() / 45.0).round().to_i64() * 45
+        if (d - near).abs() <= 3 { d = near }
+        s.bend.turn = whole_turn(d)
+        return
+    }
+    let p = spun(at, mid, 0.0 - by)
+    if g.grip is .Bend {
+        let b = g.was
+        let short = std.f64.max(std.f64.min(b.w, b.h) * 0.5, 0.001)
+        match s.outlined {
+            .Round => s.bend.corner = clampi((((p.x - b.x) + (p.y - b.y)) * 0.5 / short * 100.0).round().to_i64(), 0, 100)
+            .Arch => s.bend.curve = clampi(((p.y - b.y) / std.f64.max(std.f64.min(b.h, b.w * 0.5), 0.001) * 100.0).round().to_i64(), 0, 100)
+            .Three => s.bend.tip = clampi(((p.x - b.x) / std.f64.max(b.w, 0.001) * 100.0).round().to_i64(), 0, 100)
+            .Star => s.bend.depth = clampi((100.0 - p2((p.x - mid.x) / (b.w * 0.5), (p.y - mid.y) / (b.h * 0.5)).gap(p2(0.0, 0.0)) * 100.0).round().to_i64(), 5, 95)
+            _ => ()
+        }
+        return
+    }
+    let was = spun(g.at, mid, 0.0 - by)
+    if g.grip is .Whole {
+        let page = s.page()
+        let b = Box4 { x: g.was.x + at.x - g.at.x, y: g.was.y + at.y - g.at.y, ..g.was }
+        // Its middle stays on the picture.
+        s.set_area(Box4 { x: clampf(b.x, page.x - b.w * 0.5, page.x + page.w - b.w * 0.5), y: clampf(b.y, page.y - b.h * 0.5, page.y + page.h - b.h * 0.5), ..b })
+        return
+    }
+    let far = Box4 { x: 0.0 - 1.0e7, y: 0.0 - 1.0e7, w: 2.0e7, h: 2.0e7 }
+    let page = if s.bend.turn == 0 { s.page() } else { far }
+    let b = pulled(g.was, g.grip, p.x - was.x, p.y - was.y, page, if s.bend.even { 1.0 } else { 0.0 })
+    // The side across stays where it is on the page, though the middle it is turned about moves.
+    let c = spun(mid_of(b), mid, by)
+    s.set_area(Box4 { x: c.x - b.w * 0.5, y: c.y - b.h * 0.5, ..b })
+}
+
+fn whole_turn(d: i64) -> i64 { let t = ((d % 360) + 360) % 360; if t > 180 { t - 360 } else { t } }
+
+// ---------------------------------------------------------------- drawing one
+
+/// Selecting starts with nothing chosen: the picture steps back and the cross waits.
+fn Session.start_area(mut s: Session) {
+    s.mode = .Area
+    s.opt_at = 0
+    s.aim()
+    s.chosen = false
+    s.held = false
+    s.grab = .None
+    s.trail_of.clear()
+    s.bend.turn = 0
+    s.bend.out = false
+}
+
+fn Session.point_area(mut s: Session, how: Poke, x: f64, y: f64, raw: P2, at: P2) {
+    match how {
+        .Down => if s.grip_near(x, y) is .Some(q) { s.grab = .Some(Grab { grip: q, was: s.area(), at: raw }) } else {
+            s.from = at
+            s.cur = at
+            s.chosen = false
+            s.grab = .None
+            s.held = true
+            s.bend.turn = 0
+            s.trail_of = [at]
+        }
+        .Drag => if s.grab is .Some(g) { s.pull_area(g, raw) } else if s.held {
+            s.cur = at
+            let far = 3.0 * s.room.fine / s.lens_here().a
+            if s.outlined is .Free {
+                if s.trail_of.len() == 0 || s.trail_of[s.trail_of.len() - 1].gap(at) > far * 0.6 { s.trail_of.push(at) }
+                if s.trail_of.len() > 2 { s.close_lasso() }
+            } else {
+                if s.bend.even {
+                    let d = std.f64.min(std.f64.max((at.x - s.from.x).abs(), (at.y - s.from.y).abs()), s.even_room(at))
+                    s.cur = p2(s.from.x + (if at.x < s.from.x { 0.0 - d } else { d }), s.from.y + (if at.y < s.from.y { 0.0 - d } else { d }))
+                }
+                if s.from.gap(at) > far { s.chosen = true }
+            }
+        }
+        .Up => { s.grab = .None; s.held = false }
+        .Move => ()
+    }
+}
+
+/// How large something with equal sides can get from where it was started, toward `at`.
+priv fn Session.even_room(s: Session, at: P2) -> f64 {
+    let p = s.page()
+    std.f64.min(if at.x < s.from.x { s.from.x } else { p.w - s.from.x }, if at.y < s.from.y { s.from.y } else { p.h - s.from.y })
+}
+
+/// Makes what the pointer went along into the shape.
+priv fn Session.close_lasso(mut s: Session) {
+    let b = span_of(s.trail_of)
+    if b.w < 1.0 || b.h < 1.0 { return }
+    s.lasso.clear()
+    for p in s.trail_of { s.lasso.push(p2((p.x - b.x) / b.w, (p.y - b.y) / b.h)) }
+    s.set_area(b)
+    s.chosen = true
+}
+
+pub fn Session.set_outline(mut s: Session, i: u64) {
+    if !(s.mode is .Area) || i >= OUTLINES.len() { return }
+    let was = s.outlined
+    s.outlined = OUTLINES[i]
+    // A lasso has to be drawn.
+    if s.outlined is .Free && !(was is .Free) { s.chosen = false; s.lasso.clear() }
+    s.rev += 1
+}
+
+// ---------------------------------------------------------------- the panel
+
+fn Session.area_rows(s: Session) -> Vec<Row> {
+    let d = s.bend
+    let out: Vec<Row> = [row("Shape", .Outlines, "")]
+    match s.outlined {
+        .Round => out.push(row("Corners", .Amount, "${d.corner}"))
+        .Arch => out.push(row("Curve", .Amount, "${d.curve}"))
+        .Three => out.push(row("Tip", .Amount, "${d.tip}"))
+        .Many => out.push(row("Sides", .Amount, "${d.sides}"))
+        .Star => { out.push(row("Points", .Amount, "${d.points}")); out.push(row("Depth", .Amount, "${d.depth}")) }
+        _ => ()
+    }
+    out.push(row("Turn", .Amount, "${d.turn}°"))
+    out.push(row("Soft edge", .Amount, "${d.soft}"))
+    if !(s.outlined is .Free) { out.push(row("Equal sides", .Toggle, if d.even { "1" } else { "" })) }
+    out.push(row("All but this", .Toggle, if d.out { "1" } else { "" }))
+    out.push(row("Colour", .Tints, ""))
+    for i in 0..WAYS.len() {
+        let w = WAYS[i]
+        out.push(Row { name: w.name.clone(), kind: .Deed, value: if i % 4 == 0 { WAY_HEADS[i / 4].clone() } else { "" }, key: w.key, icon: w.icon.clone() })
+    }
+    out
+}
+
+/// How large it is, for the head of the panel.
+pub fn Session.area_size(s: Session) -> str {
+    if !s.chosen { return "" }
+    let b = s.area_span().meet(s.page())
+    "${b.w.round().to_u64()} × ${b.h.round().to_u64()}"
+}
+
+fn Session.area_by(mut s: Session, name: str, by: i64) {
+    match name {
+        "Corners" => s.bend.corner = clampi(s.bend.corner + by * 2, 0, 100)
+        "Curve" => s.bend.curve = clampi(s.bend.curve + by * 2, 0, 100)
+        "Tip" => s.bend.tip = clampi(s.bend.tip + by * 2, 0, 100)
+        "Sides" => s.bend.sides = clampi(s.bend.sides + (if by > 0 { 1 } else { 0 - 1 }), 3, 16)
+        "Points" => s.bend.points = clampi(s.bend.points + (if by > 0 { 1 } else { 0 - 1 }), 3, 24)
+        "Depth" => s.bend.depth = clampi(s.bend.depth + by * 2, 5, 95)
+        "Turn" => s.bend.turn = whole_turn(s.bend.turn + by)
+        "Soft edge" => s.bend.soft = clampi(s.bend.soft + by * 2, 0, 100)
+        "All but this" => s.bend.out = !s.bend.out
+        "Equal sides" => {
+            s.bend.even = !s.bend.even
+            if s.bend.even && s.chosen {
+                let b = s.area()
+                let n = std.f64.min(b.w, b.h)
+                s.set_area(Box4 { x: b.x + (b.w - n) * 0.5, y: b.y + (b.h - n) * 0.5, w: n, h: n })
+            }
+        }
+        _ => ()
+    }
+}
+
+// ---------------------------------------------------------------- the keys
+
+fn Session.in_area(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    if k.ch == RUBOUT || k.ch == DELETE { s.do_way(RUBOUT); s.clear(); return }
+    if k.ch >= 0xe000 && !k.ctrl { if way_of(k) is .Some(way) { s.shove(way, k.shift); s.clear(); return } }
+    if s.on_rows(k) { return }
+    match k.ch {
+        ESC | 'v' => s.mode = .Normal
+        ' ' | 'a' => {
+            if s.outlined is .Free { s.outlined = .Box }
+            s.bend.turn = 0
+            let page = s.page()
+            s.set_area(page)
+            s.chosen = true
+        }
+        ENTER => {
+            let does = s.row_key() ?? 'c'
+            s.do_way(does)
+        }
+        'i' => s.bend.out = !s.bend.out
+        ':' => s.ask(.Command, "")
+        '?' => { s.mode = .Help; s.help_at = 0 }
+        _ => s.do_way(k.ch)
+    }
+    s.clear()
+}
+
+/// The arrows move the selection, and with Shift they size it. Without one they start one in the middle.
+priv fn Session.shove(mut s: Session, way: Way, size: bool) {
+    let page = s.page()
+    if !s.chosen {
+        if s.outlined is .Free { s.outlined = .Box }
+        s.set_area(Box4 { x: page.w * 0.3, y: page.h * 0.3, w: page.w * 0.4, h: page.h * 0.4 })
+        s.chosen = true
+        return
+    }
+    let far = 8.0 * s.room.fine / s.lens_here().a
+    let none: f64 = 0.0
+    let (dx, dy) = match way { .Left => (none - far, none), .Right => (far, none), .Up => (none, none - far), .Down => (none, far) }
+    let a = s.area()
+    s.set_area(if size { sized(a, dx, dy, page, if s.bend.even { 1.0 } else { 0.0 }) } else { pulled(a, .Whole, dx, dy, page, 0.0) })
+}
+
+/// Does what the key stands for with what is selected. Before anything is, it is what will be done.
+fn Session.do_way(mut s: Session, k: u32) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let at: Option<u64> = .None
+    for i in 0..WAYS.len() { if WAYS[i].key == k { at = .Some(i) } }
+    let .Some(w) = at else { return }
+    if !s.chosen {
+        if k == 'c' { s.start_crop(); return }
+        let all = s.rows()
+        for i in 0..all.len() { if all[i].kind is .Deed && all[i].key == k { s.opt_at = i } }
+        s.say("${WAYS[w].name}: draw round the part, then Enter")
+        return
+    }
+    let i = s.here()
+    let b = s.area_span().meet(s.page())
+    if b.w < 1.0 || b.h < 1.0 { s.say("That is too small"); return }
+    match k {
+        'c' => {
+            s.docs[i].keep(0)
+            let next = s.part_of()
+            s.docs[i].edit = move next
+            s.centre()
+            s.mode = .Normal
+            s.set_zoom(0.0)
+            s.say("Cropped to ${s.docs[i].edit.w.to_u64()} × ${s.docs[i].edit.h.to_u64()}")
+        }
+        'y' => {
+            let q = s.part_of()
+            s.hand_over(i, q)
+            s.mode = .Normal
+        }
+        'o' => s.open_part()
+        _ => {
+            let kind: MarkKind = match k { 'r' => .Same, 'b' => .Blur, 'x' => .Pixels, 'n' => .Grey, 's' => .Edge, 'g' => .Glow, 'f' => .Fill, 'd' => .Dim, _ => .Clear }
+            let m = s.area_mark(kind)
+            if kind is .Dim { m.out = !m.out }
+            s.put(move m)
+            s.mode = .Normal
+            s.say(match k { 'r' => "The original is back there", 'b' => "Blurred that part", 'x' => "Hid that part", 'n' => "Took the colours out there", 's' => "Drew a line round it", 'g' => "Marked it", 'f' => "Filled it", 'd' => "Darkened the rest", _ => "Erased it" })
+        }
+    }
+}
+
+/// The selection as a mark of some kind, kept on the file's own pixels.
+priv fn Session.area_mark(s: Session, kind: MarkKind) -> Mark {
+    let m = s.mark(kind, s.outline(), s.nib())
+    let e = s.docs[s.here()].edit
+    if kind is .Blur { m.size = 40.0 }
+    if kind is .Pixels { m.size = std.f64.max(std.f64.max(e.w, e.h) / 64.0, 4.0) * e.place.back().scale() }
+    m.out = s.bend.out
+    let a = s.area()
+    m.soft = s.bend.soft.to_f64() / 100.0 * 0.25 * std.f64.min(a.w, a.h) * e.place.back().scale()
+    m
+}
+
+/// The picture cut to the selection, clear outside of it when it isn't a plain rectangle.
+priv fn Session.part_of(s: Session) -> Edit {
+    let e = s.docs[s.here()].edit.clone()
+    if !s.plain_area() {
+        let m = s.area_mark(.Clear)
+        m.out = !m.out
+        e.marks.push(move m)
+    }
+    if !s.bend.out { let b = s.area_span(); e.crop(b) }
+    e
+}
+
+/// Opens the part beside its picture, as a picture of its own that isn't saved yet.
+priv fn Session.open_part(mut s: Session) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
+    let e = s.part_of()
+    let name = s.free_name(s.here(), "part")
+    if !s.plain_area() && !name.ends_with(".png") { name = "${stem_of(name)}.png" }
+    let path = s.where_to(name)
+    let got = s.finished(s.here(), e)
+    let .Some(img) = move got else { return }
+    let had = s.open_panes()
+    s.mode = .Normal
+    s.cut(false)
+    if s.open_panes() == had { return }
+    let i = s.add(path)
+    let p = Pic.of(move img)
+    let fresh = Edit.fresh(p.fw, p.fh)
+    s.docs[i].base = fresh.clone()
+    s.docs[i].edit = move fresh
+    s.docs[i].pic = .Some(move p)
+    s.docs[i].tried = true
+    s.docs[i].made = true
+    s.show(i)
+    s.say("Only here so far. w saves it as $name")
+}
+
+// ---------------------------------------------------------------- how it looks
+
+/// What lies over the picture while a part is selected: dark where nothing will happen, and a fine line. `ps` is the
+/// outline and `pic` the picture, both in the pixels of the `w` by `h` that are made.
+pub fn veil(ps: [P2], pic: Box4, w: u64, h: u64, fine: f64, soft: f64, dark_in: bool, closed: bool) -> image.Image {
+    let out = blank(w, h)
+    if w == 0 || h == 0 || ps.len() < 2 { return out }
+    let all = Box4 { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    let es: Vec<Edge> = []
+    for i in 0..ps.len() { es.push(Edge { a: ps[i], b: ps[(i + 1) % ps.len()] }) }
+    let m = Mask.over(all, w, h)
+    if closed { m.fill(es) }
+    m.feather(soft)
+    let line = Mask.over(all, w, h)
+    let halo = Mask.over(all, w, h)
+    for i in 0..ps.len() - (if closed { 0 } else { 1 }) { line.line(es[i].a, es[i].b, 0.62 * fine); halo.line(es[i].a, es[i].b, 1.25 * fine) }
+    let on = pic.meet(all)
+    for y in 0..h {
+        let fy = std.f64.min(on.y + on.h, y.to_f64() + 1.0) - std.f64.max(on.y, y.to_f64())
+        for x in 0..w {
+            let i = y * w + x
+            let fx = std.f64.min(on.x + on.w, x.to_f64() + 1.0) - std.f64.max(on.x, x.to_f64())
+            let there = (clampf(fx, 0.0, 1.0) * clampf(fy, 0.0, 1.0)).to_f32()
+            let c = m.on[i]
+            let dark = (if dark_in { c } else { 1.0 - c }) * 0.58 * there
+            let a = std.f32.max(dark, halo.on[i] * 0.4)
+            let l = line.on[i]
+            let k = i * 4
+            let sum = a * (1.0 - l) + l
+            if sum > 0.0 {
+                let v = (255.0 * l / sum).to_u8()
+                for q in 0..3u64 { out.pixels[k + q] = v }
+                out.pixels[k + 3] = (sum * 255.0 + 0.5).to_u8()
+            }
+        }
+    }
+    out
+}
+
+/// A little drawing of a shape for its button.
+pub fn outline_icon(i: u64, side: u64, tint: u32) -> image.Image {
+    let out = blank(side, side)
+    let n = side.to_f64()
+    let o = OUTLINES[i]
+    let k = n / 24.0
+    let b = if o is .Oval | .Many | .Star { Box4 { x: 4.0 * k, y: 4.0 * k, w: 16.0 * k, h: 16.0 * k } } else { Box4 { x: 4.0 * k, y: 5.5 * k, w: 16.0 * k, h: 13.0 * k } }
+    let loop_of: [P2; 12] = [p2(0.05, 0.42), p2(0.16, 0.14), p2(0.42, 0.02), p2(0.68, 0.1), p2(0.92, 0.06), p2(1.0, 0.34), p2(0.86, 0.6), p2(0.9, 0.88), p2(0.62, 1.0), p2(0.4, 0.84), p2(0.16, 0.9), p2(0.0, 0.7)]
+    let ps = outline_in(o, Bend { corner: 62 }, b, loop_of)
+    if o is .Free { ps = rounded(ps, Affine {}); ps.push(ps[0]) }
+    let all = Box4 { x: 0.0, y: 0.0, w: n, h: n }
+    let m = Mask.over(all, side, side)
+    for q in 0..ps.len() { m.line(ps[q], ps[(q + 1) % ps.len()], 0.75 * k) }
+    ink(mut out, m, tint, 1.0, all)
+    out
+}
+
+/// The same for the pane in focus, `pw` by `ph` points large, with the picture at `pic` in it.
+pub fn Session.veil_pic(s: Session, w: u64, h: u64, pw: f64, ph: f64, pic: Box4) -> image.Image {
+    let v = s.lens_here()
+    let (kx, ky) = (w.to_f64() / std.f64.max(pw * s.room.fine, 1.0), h.to_f64() / std.f64.max(ph * s.room.fine, 1.0))
+    let ps: Vec<P2> = []
+    for p in s.outline() { let q = v.at(p); ps.push(p2(q.x * kx, q.y * ky)) }
+    let a = s.area()
+    let soft = s.bend.soft.to_f64() / 100.0 * 0.25 * std.f64.min(a.w, a.h) * v.scale() * kx
+    let (ux, uy) = (w.to_f64() / std.f64.max(pw, 1.0), h.to_f64() / std.f64.max(ph, 1.0))
+    veil(ps, Box4 { x: pic.x * ux, y: pic.y * uy, w: pic.w * ux, h: pic.h * uy }, w, h, s.room.fine * kx, soft, s.bend.out, true)
+}
+
+/// Changes whenever that would look different.
+pub fn Session.veil_mark(s: Session) -> u64 {
+    let v = s.lens_here()
+    let a = s.area()
+    let t = v.at(p2(a.x, a.y))
+    let q = v.at(p2(a.x + a.w, a.y + a.h))
+    let d = s.bend
+    let free = if s.outlined is .Free { "${s.trail_of.len()}" } else { "" }
+    std.hash.xxh64("${t.x} ${t.y} ${q.x} ${q.y} ${s.outline_at()} ${d.corner} ${d.curve} ${d.tip} ${d.sides} ${d.points} ${d.depth} ${d.turn} ${d.soft} ${d.out} $free", 7)
+}
+
+/// Which of `OUTLINES` it is.
+pub fn Session.outline_at(s: Session) -> u64 { for i in 0..OUTLINES.len() { if OUTLINES[i] == s.outlined { return i } }; 0 }

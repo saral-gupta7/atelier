@@ -3,7 +3,7 @@ namespace atelier
 
 /// Which part of a box is held. `Whole` moves all of it.
 @derive(Copy, Eq)
-pub enum Grip { Whole, North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest }
+pub enum Grip { Whole, North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest, Twist, Bend }
 
 pub const GRIPS: [Grip; 8] = [.NorthWest, .North, .NorthEast, .East, .SouthEast, .South, .SouthWest, .West]
 
@@ -34,7 +34,7 @@ fn grip_part(g: Grip) -> P2 {
         .South => p2(0.5, 1.0)
         .SouthWest => p2(0.0, 1.0)
         .West => p2(0.0, 0.5)
-        .Whole => p2(0.5, 0.5)
+        .Whole | .Twist | .Bend => p2(0.5, 0.5)
     }
 }
 
@@ -112,7 +112,8 @@ pub fn Session.grip_near(s: Session, x: f64, y: f64) -> Option<Grip> {
     if !s.ready() { return .None }
     let at = s.lens_here().back().at(p2(x, y))
     match s.mode {
-        .Area | .Crop => if s.chosen { grip_under(s.area(), GRIPS, at, s.slack()) } else { .None }
+        .Area => s.area_under(at)
+        .Crop => if s.chosen { grip_under(s.area(), GRIPS, at, s.slack()) } else { .None }
         .Move | .Words => {
             let .Some(b) = s.mark_frame() else { return .None }
             let gs: Vec<Grip> = if s.mode is .Words { [.East, .West, .NorthWest, .NorthEast, .SouthEast, .SouthWest] } else { grips_of(s.docs[s.here()].edit.marks[s.picked], s.docs[s.here()].edit) }

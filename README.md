@@ -17,53 +17,43 @@ Atelier opens to look. Turn a picture, flip it, try a filter, move the sliders: 
 
 | Looking | |
 |---|---|
-| `h` `l`, `gg` `G` | previous and next, first and last |
+| `h` `l` | previous and next |
 | `+` `-` `0`, pinch, `⌘` and scroll | zoom |
 | `Space`, `q` | all pictures and back; close this split, or go to all pictures |
 | `r` `f`, `a` | turn, flip; light and colour |
 | `t` | filters: go through them, `Enter` keeps one, `t` or `Esc` leaves the picture as it was |
 | `y` or `⌘C` | copy the picture as it looks |
-| `U`, `gU` | take everything off this one, off all of them |
-| `gw` | put it on the desktop |
-| `i` | what the file is, with its colours |
-| `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
-| `⌘.` | nothing but the picture |
-
-| More, all of it under `T` | |
-|---|---|
-| `gx` | export as JPEG, PNG, HEIC, WebP, TIFF or AVIF, smaller, or no heavier than you say; the panel shows how large the file will be |
+| `\\` | before and after, with a line to pull |
 | `gy` `gp` | copy the edits of one picture, paste them on others |
-| `\|` | before and after, with a line to pull |
-| `gb` | cut out what the picture is of |
-| `gh` | find faces, e-mail addresses, card and phone numbers, and hide them |
-| `gd` | lay a photographed page flat |
-| `gc` `gm` | the colour of a pixel; a ruler |
-| `go` `gl` | stand a picture on a background; several on one sheet |
-| `⌃⌥4` | a screenshot, from any program, ready for arrows and words |
+| `gw` | put it on the desktop |
+| `⌘D` `⇧⌘D`, `H J K L` | split right, split below, go between them |
+| `⇧⌘↩` | the split you are in over the whole window, and back |
+| `⌘.` | nothing but the picture |
 
 | Editing (`e`) | |
 |---|---|
-| `h` `l`, `Enter` | go along the tools, open one |
-| `j` `k`, then `h` `l` | choose a row in a tool, change it |
-| `c` `v` | crop; select a part to crop, copy, blur or hide, `Space` takes all of it |
+| `v` | select a part: rectangle, rounded, ellipse, arch, triangle, polygon, star or lasso, each with handles for its own geometry |
+| then `c` `y` `o` `⌫` | crop to it, copy it, open it beside, erase it |
+| then `r` | take every edit off inside it, and leave the rest |
+| then `b` `x` `n`, `s` `g` `f` `d` | blur, squares, grey; outline, highlight, fill, spotlight |
+| `v` `c` | crop, before anything is selected |
 | `p` `A` `s` `i` | pen, arrow, frame, words |
-| `w`, `W` | save, keeping the original so that `u` still brings it back; save a copy |
+| `w` or `⌘S` | save, keeping the original so that `u` still brings it back |
+| `gx` or `⇧⌘S` | export as JPEG, PNG, HEIC, WebP, TIFF, AVIF or PDF, smaller, or no heavier than you say; the panel shows how large the file will be |
 
 | All pictures (`Space`) | |
 |---|---|
 | `Enter`, `m` | open one; choose several, which open side by side |
-| `+` `-` | larger and smaller tiles |
-| `0` | one at a time, filling the window |
-| `c`, `O` | tiles, a list, or a list with all the details; sort |
-| `/` | search by name, or by `blue`, `tall`, `2024`, `canon`, `>5mb`, `kept` |
-| `T`, `w` | rename, turn, filter or join all those chosen into a PDF; save them |
-| `gs`, then `k` `x` `1`–`5` | go through a folder: keep, reject, or give stars |
-| `gn` | find pictures that are nearly the same, side by side with the sharpest marked |
+| `c`, `O` | tiles, or a list with all the details; sort |
+| `/` | search by name, or by `png`, `blue`, `tall`, `2024`, `canon`, `>5mb` |
+| `T` | rename, turn, filter or export all those chosen, or join them into a PDF |
 | `⇧⌘H` | here, from anywhere |
+
+`T` also cuts out what a picture is of, finds faces, e-mail addresses, card and phone numbers and hides them, lays a photographed page flat, reads the colour of a pixel, measures, stands a picture on a background, and puts several on one sheet. `⌃⌥4` takes a screenshot from any program; macOS asks once whether Atelier may.
 
 Atelier opens JPEG, PNG, WebP, GIF, BMP, QOI and PPM by itself, and HEIC, AVIF, TIFF, SVG and camera RAW with what macOS has for them. Finding faces, words, pages and what a picture is of is macOS's own too, and happens on your Mac: no picture is sent anywhere.
 
-`⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes, one of Atelier's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/atelier/atelierrc` run at the start, one a line, such as `theme arrakis`.
+`⌘N` opens a folder, `⌘T` has the themes, one of Atelier's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/atelier/atelierrc` run at the start, one a line, such as `theme arrakis`.
 
 ## Build
 
