@@ -1,7 +1,7 @@
 {
   "cleanUrls": true,
   "redirects": [
-    { "source": "/(noz|nozoku).dmg", "destination": "https://github.com/saral-gupta7/noz/releases/latest/download/noz-macos-arm64.dmg", "permanent": false }
+    { "source": "/(atelier|noz|nozoku).dmg", "destination": "https://github.com/saral-gupta7/atelier/releases/latest/download/noz-macos-arm64.dmg", "permanent": false }
   ],
   "headers": [
     {

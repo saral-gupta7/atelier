@@ -1,10 +1,10 @@
 /// A picture on disk, what has been done to it, and the way back.
-namespace nz
+namespace atelier
 
 pub struct Doc {
     pub path: str
     pub name: str
-    /// Where its pixels are read from: the file, or the original noz kept when it wrote over it.
+    /// Where its pixels are read from: the file, or the original Atelier kept when it wrote over it.
     source: str = ""
     pub pic: Option<Pic> = .None
     /// All of it as the file has it, but small.
@@ -35,7 +35,7 @@ pub struct Doc {
     pub picked: bool = false
     /// Only here so far: there is no file of it yet.
     pub made: bool = false
-    /// The file has changes in it that noz wrote.
+    /// The file has changes in it that Atelier wrote.
     worn: bool = false
     /// It is being edited, so what is done now is meant to be saved.
     live: bool = false

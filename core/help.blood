@@ -1,5 +1,5 @@
 /// Every key, in the order a person meets them.
-namespace nz
+namespace atelier
 
 pub struct Hint { pub keys: str, pub does: str }
 

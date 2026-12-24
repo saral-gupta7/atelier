@@ -1,7 +1,7 @@
 /// What the window shows, as a flat list of pieces. The session decides, this lays out, and the
 /// view only draws the list. The pictures stand between two bars that never cover them; in the calm
 /// mode there are no bars at all.
-namespace nozapp
+namespace atelierapp
 
 /// How far things stay from the edge, and how tall the bar at the top and the one at the bottom are.
 pub const EDGE: f64 = 10.0
@@ -55,7 +55,7 @@ fn Kind.faded(k: Kind, by: f64) -> Kind {
 }
 
 pub struct Piece {
-    pub at: nz.Box4
+    pub at: atelier.Box4
     pub kind: Kind
     pub layer: u64 = 0
     /// Pieces with a name move to where they go next.
@@ -71,35 +71,35 @@ pub struct Piece {
 pub enum Hit { Tool(u64), Go(u64), Slide(u64), Look(u64), Row(u64), Opt(u64), Less(u64), More(u64), Set(u64), Back(u64), Tint(u64), Ratio(u64), Form(u64), Hue(u64), Dress(u64), Key(u32), Folder, Browse, Tiles, List, Size(u64), Pane(u64), Shut(u64), Keep, Yes, No, Away, Out }
 
 @derive(Copy)
-pub struct Zone { pub at: nz.Box4, pub hit: Hit, pub layer: u64 = 0 }
+pub struct Zone { pub at: atelier.Box4, pub hit: Hit, pub layer: u64 = 0 }
 
 /// The buttons that are about more than one picture.
-pub const GOES: [nz.Tool; 5] = [
-    nz.Tool { icon: "folder", key: "⌘N", name: "Open a folder", does: "folder" }
-    nz.Tool { icon: "find", key: "⌘K", name: "Find a picture", does: "find" }
-    nz.Tool { icon: "sheet", key: "Space", name: "All pictures", does: "sheet" }
-    nz.Tool { icon: "info", key: "i", name: "About this picture", does: "info" }
-    nz.Tool { icon: "settings", key: "⌘,", name: "Settings", does: "settings" }
+pub const GOES: [atelier.Tool; 5] = [
+    atelier.Tool { icon: "folder", key: "⌘N", name: "Open a folder", does: "folder" }
+    atelier.Tool { icon: "find", key: "⌘K", name: "Find a picture", does: "find" }
+    atelier.Tool { icon: "sheet", key: "Space", name: "All pictures", does: "sheet" }
+    atelier.Tool { icon: "info", key: "i", name: "About this picture", does: "info" }
+    atelier.Tool { icon: "settings", key: "⌘,", name: "Settings", does: "settings" }
 ]
 
 struct Tex { slot: u64, stamp: u64, id: ui.ImageId, seen: bool, w: u64 = 0, h: u64 = 0, born: u64 = 0, tile: bool = false, last: u64 = 0 }
 
 /// Where a pane's picture was.
 @derive(Copy)
-struct Spot { pane: u64, at: nz.Box4 }
+struct Spot { pane: u64, at: atelier.Box4 }
 
 /// A picture whose split has gone, on its way out.
 @derive(Copy)
-struct Ghost { id: ui.ImageId, at: nz.Box4, corner: f64 }
+struct Ghost { id: ui.ImageId, at: atelier.Box4, corner: f64 }
 
 pub struct Face {
-    pub s: nz.Session
+    pub s: atelier.Session
     pub w: f64 = 1200.0
     pub h: f64 = 800.0
     pub scale: f64 = 2.0
     /// Room for the window's own buttons.
     pub lead: f64 = 16.0
-    pub at: nz.P2 = nz.P2 { x: -1.0, y: -1.0 }
+    pub at: atelier.P2 = atelier.P2 { x: -1.0, y: -1.0 }
     /// What the pointer went down on, while it is held.
     pub held: Option<Hit> = .None
     /// The pointer is down on the picture.
@@ -107,7 +107,7 @@ pub struct Face {
     pub zones: Vec<Zone> = []
     /// What to say to somebody who has just arrived.
     pub hello: str = "Hello"
-    pub facts: Vec<nz.Fact> = []
+    pub facts: Vec<atelier.Fact> = []
     pub hues: Vec<u32> = []
     hues_of: str = ""
     /// The painting of the theme for the start page, and small ones of all of them for the list.
@@ -127,7 +127,7 @@ pub struct Face {
     /// Where the tiles were when they were last drawn, and what the chosen one comes back from.
     laid: Vec<Spot> = []
     was_sheet: bool = false
-    back: Option<nz.Box4> = .None
+    back: Option<atelier.Box4> = .None
     pub now: u64 = 0
     /// Nothing moves: this is for a picture of the window.
     pub still: bool = false
@@ -166,12 +166,12 @@ pub fn keep_in(first: u64, row: u64, rows: u64, all: u64) -> u64 {
     std.num.min(f, if all > rows { all - rows } else { 0 })
 }
 
-fn box(x: f64, y: f64, w: f64, h: f64) -> nz.Box4 { nz.Box4 { x, y, w, h } }
+fn box(x: f64, y: f64, w: f64, h: f64) -> atelier.Box4 { atelier.Box4 { x, y, w, h } }
 
-fn Face.fill(mut f: Face, at: nz.Box4, look: Fill) { f.pieces.push(Piece { at, kind: .Fill(look), layer: f.layer }) }
+fn Face.fill(mut f: Face, at: atelier.Box4, look: Fill) { f.pieces.push(Piece { at, kind: .Fill(look), layer: f.layer }) }
 
 /// A fill that moves to its place when it was somewhere else before.
-fn Face.slide_fill(mut f: Face, name: str, at: nz.Box4, look: Fill) { f.pieces.push(Piece { at, kind: .Fill(look), layer: f.layer, glide: name.clone() }) }
+fn Face.slide_fill(mut f: Face, name: str, at: atelier.Box4, look: Fill) { f.pieces.push(Piece { at, kind: .Fill(look), layer: f.layer, glide: name.clone() }) }
 
 fn wide(sh: ui.Window, t: str, size: f64, face: u8) -> f64 needs { ui.WindowHost } { sh.measure_text(t, size.to_f32(), face, "").to_f64() }
 
@@ -230,11 +230,11 @@ fn Face.words_mid(mut f: Face, sh: ui.Window, cx: f64, y: f64, most: f64, t: str
 
 /// A key the way it looks on a keyboard. Says how wide it is.
 fn Face.key(mut f: Face, sh: ui.Window, x: f64, y: f64, t: str, on: u32) -> f64 needs { ui.WindowHost } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let n = wide(sh, t, 10.5, MONO)
     let w = std.f64.max(n + 11.0, 19.0)
-    f.fill(box(x, y - 9.0, w, 18.0), Fill { tint: nz.between(on, th.text, 0.07), corner: 5.0, edge: .Some(nz.between(on, th.text, 0.16)) })
-    let _ = f.words(sh, x + (w - n) * 0.5, y, 200.0, t, 10.5, MONO, nz.between(on, th.text, 0.86))
+    f.fill(box(x, y - 9.0, w, 18.0), Fill { tint: atelier.between(on, th.text, 0.07), corner: 5.0, edge: .Some(atelier.between(on, th.text, 0.16)) })
+    let _ = f.words(sh, x + (w - n) * 0.5, y, 200.0, t, 10.5, MONO, atelier.between(on, th.text, 0.86))
     w
 }
 
@@ -242,7 +242,7 @@ fn key_wide(sh: ui.Window, t: str) -> f64 needs { ui.WindowHost } { std.f64.max(
 
 /// Keeps a picture on the graphics card for as long as its stamp holds. `at` is how large it is made;
 /// it is shown at `on`.
-fn Face.pic_on(mut f: Face, mut sh: ui.Window, slot: u64, at: nz.Box4, on: nz.Box4, corner: f64, alpha: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } {
+fn Face.pic_on(mut f: Face, mut sh: ui.Window, slot: u64, at: atelier.Box4, on: atelier.Box4, corner: f64, alpha: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } {
     let w = (at.w * f.scale).round().to_u64()
     let h = (at.h * f.scale).round().to_u64()
     if w == 0 || h == 0 { return }
@@ -267,7 +267,7 @@ fn Face.pic_on(mut f: Face, mut sh: ui.Window, slot: u64, at: nz.Box4, on: nz.Bo
 
 /// Shows a copy of picture `d` that fills `at`. While a better one is made the old one stays, and one
 /// that has just come fades in, so that nothing ever blinks. False when there is nothing to show yet.
-fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, swell: f64) -> bool needs { ui.WindowHost, std.tasks.Tasks } {
+fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: atelier.Box4, corner: f64, swell: f64) -> bool needs { ui.WindowHost, std.tasks.Tasks } {
     let slot = std.hash.xxh64(f.s.docs[d].path, 5)
     let had: Option<u64> = .None
     for i in 0..f.tex.len() { if f.tex[i].slot == slot { had = .Some(i) } }
@@ -301,10 +301,10 @@ fn Face.tile(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64, s
     true
 }
 
-fn Face.pic(mut f: Face, mut sh: ui.Window, slot: u64, at: nz.Box4, corner: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } { f.pic_on(mut sh, slot, at, at, corner, 1.0, stamp, what) }
+fn Face.pic(mut f: Face, mut sh: ui.Window, slot: u64, at: atelier.Box4, corner: f64, stamp: u64, what: What) needs { ui.WindowHost, std.tasks.Tasks } { f.pic_on(mut sh, slot, at, at, corner, 1.0, stamp, what) }
 
 @derive(Copy)
-enum What { Pane { pane: u64, w: u64, h: u64, part: nz.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark, Glow, Art(u64) }
+enum What { Pane { pane: u64, w: u64, h: u64, part: atelier.Box4 }, Whole(u64), Look(u64), Cover(u64), Mark, Glow, Art(u64) }
 
 fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tasks.Tasks } {
     match what {
@@ -312,9 +312,9 @@ fn Face.make(f: Face, what: What, w: u64, h: u64) -> image.Image needs { std.tas
         .Whole(d) => f.s.whole_pic(d, w, h)
         .Look(i) => f.s.look_tile(i, w, h)
         .Cover(i) => f.s.cover_pic(i)
-        .Glow => nz.glow_pic(f.glow, w, h)
-        .Art(i) => if i < f.arts.len() { f.arts[i].clone() } else { nz.blank(1, 1) }
-        .Mark => nz.emblem(w, h, box(0.0, 0.0, w.to_f64(), h.to_f64()), nz.THEMES[f.s.theme])
+        .Glow => atelier.glow_pic(f.glow, w, h)
+        .Art(i) => if i < f.arts.len() { f.arts[i].clone() } else { atelier.blank(1, 1) }
+        .Mark => atelier.emblem(w, h, box(0.0, 0.0, w.to_f64(), h.to_f64()), atelier.THEMES[f.s.theme])
     }
 }
 
@@ -331,7 +331,7 @@ pub fn Face.top(f: Face) -> f64 { if f.barred() { HEAD } else { 0.0 } }
 pub fn Face.foot(f: Face) -> f64 { if f.barred() { FOOT } else { 0.0 } }
 
 /// What the bars and the panel at the right are made of.
-fn Face.bar_tint(f: Face) -> u32 { let th = nz.THEMES[f.s.theme]; nz.between(th.ground, th.panel, 0.55) }
+fn Face.bar_tint(f: Face) -> u32 { let th = atelier.THEMES[f.s.theme]; atelier.between(th.ground, th.panel, 0.55) }
 
 /// Whether the filters lie in a row under the picture.
 fn Face.strip(f: Face) -> bool { f.s.mode is .Looks && (!f.s.looks_tall || f.w < 700.0) }
@@ -346,7 +346,7 @@ pub fn Face.carded(f: Face) -> bool {
 pub fn Face.fit(mut f: Face) {
     let w = if f.carded() { f.w - SIDE } else { f.w }
     let foot = f.foot() + (if f.strip() { STRIP } else { 0.0 })
-    f.s.resize(nz.Room { w, h: std.f64.max(f.h - f.top() - foot, 40.0), fine: f.scale, pad: EDGE + 2.0, gap: 14.0, cap: if f.bare() { 0.0 } else { CAP } })
+    f.s.resize(atelier.Room { w, h: std.f64.max(f.h - f.top() - foot, 40.0), fine: f.scale, pad: EDGE + 2.0, gap: 14.0, cap: if f.bare() { 0.0 } else { CAP } })
     if f.s.mode is .Find && (f.s.list is .Folders | .Themes) { f.s.list_cols = std.num.max(((std.f64.min(f.w - 40.0, 800.0) - 24.0) / 190.0).to_u64(), 1) }
 }
 
@@ -472,10 +472,10 @@ fn Face.along(f: Face) -> f64 {
     1.0 - t * t * t
 }
 
-fn Face.hover(f: Face, at: nz.Box4) -> bool { at.holds(f.at) && !f.busy }
+fn Face.hover(f: Face, at: atelier.Box4) -> bool { at.holds(f.at) && !f.busy }
 
 /// The zone under a place: the one furthest to the front, and of those the last.
-pub fn Face.under(f: Face, at: nz.P2) -> Option<Hit> {
+pub fn Face.under(f: Face, at: atelier.P2) -> Option<Hit> {
     let best: Option<Hit> = .None
     let high: u64 = 0
     for z in f.zones {
@@ -487,25 +487,25 @@ pub fn Face.under(f: Face, at: nz.P2) -> Option<Hit> {
     best
 }
 
-fn Face.zone(mut f: Face, at: nz.Box4, hit: Hit) { f.zones.push(Zone { at, hit, layer: f.layer }) }
+fn Face.zone(mut f: Face, at: atelier.Box4, hit: Hit) { f.zones.push(Zone { at, hit, layer: f.layer }) }
 
 // ---------------------------------------------------------------- the bars
 
 /// A button with a drawing on it. Says whether the pointer is over it.
-fn Face.button_icon(mut f: Face, mut sh: ui.Window, b: nz.Box4, icon: str, lit: bool, hit: Hit) -> bool needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+fn Face.button_icon(mut f: Face, mut sh: ui.Window, b: atelier.Box4, icon: str, lit: bool, hit: Hit) -> bool needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
     let over = f.hover(b)
     let on = if f.layer >= CARDS { th.panel } else { f.bar_tint() }
-    if lit { f.fill(b, Fill { tint: nz.between(on, th.accent, 0.2), corner: 7.0 }) } else if over { f.fill(b, Fill { tint: nz.between(on, th.text, 0.1), corner: 7.0 }) }
+    if lit { f.fill(b, Fill { tint: atelier.between(on, th.accent, 0.2), corner: 7.0 }) } else if over { f.fill(b, Fill { tint: atelier.between(on, th.text, 0.1), corner: 7.0 }) }
     let k = 16.0
-    f.icon(mut sh, icon, box(b.x + (b.w - k) * 0.5, b.y + (b.h - k) * 0.5, k, k), if lit { th.accent } else if over { th.strong } else { nz.between(on, th.text, 0.82) })
+    f.icon(mut sh, icon, box(b.x + (b.w - k) * 0.5, b.y + (b.h - k) * 0.5, k, k), if lit { th.accent } else if over { th.strong } else { atelier.between(on, th.text, 0.82) })
     f.zone(b, hit)
     over
 }
 
 /// What a button is for, and its key, close to it.
 fn Face.tip(mut f: Face, sh: ui.Window, cx: f64, y: f64, name: str, key: str) needs { ui.WindowHost } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     // Not for a pointer that only passes by; but once one has shown, the ones beside it do so at once.
     if name != f.tip_of {
         f.tip_since = if f.now < f.tip_last + NEAR_NS && f.now > f.tip_since + REST_NS { f.now - REST_NS - FADE_NS } else { f.now }
@@ -522,12 +522,12 @@ fn Face.tip(mut f: Face, sh: ui.Window, cx: f64, y: f64, name: str, key: str) ne
     let k = wide(sh, key, 11.5, SANS)
     let w = a + k + 30.0
     let y = y + (1.0 - see) * 3.0
-    let at = box(nz.clampf(cx - w * 0.5, 6.0, std.f64.max(f.w - w - 6.0, 6.0)), y, w, 28.0)
+    let at = box(atelier.clampf(cx - w * 0.5, 6.0, std.f64.max(f.w - w - 6.0, 6.0)), y, w, 28.0)
     // The colours the other way round, so that it stands off from whatever is under it.
     f.fill(at, Fill { tint: th.strong, alpha: see, corner: 8.0, lift: 0.3 * see })
     let from = f.pieces.len()
     let _ = f.words(sh, at.x + 11.0, y + 14.0, 300.0, name, 11.5, MEDIUM, th.ground)
-    let _ = f.words(sh, at.x + 19.0 + a, y + 14.0, 80.0, key, 11.5, SANS, nz.between(th.strong, th.ground, 0.55))
+    let _ = f.words(sh, at.x + 19.0 + a, y + 14.0, 80.0, key, 11.5, SANS, atelier.between(th.strong, th.ground, 0.55))
     for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
     f.layer = was
 }
@@ -548,12 +548,12 @@ fn Face.go(mut f: Face, mut sh: ui.Window, x: f64, i: u64) needs { ui.WindowHost
 
 /// The bar at the top: where you are at the left, where you can go at the right.
 fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let on = f.bar_tint()
     let sheet = f.s.sheet_whole()
     let mid = HEAD * 0.5
     f.fill(box(0.0, 0.0, f.w, HEAD), Fill { tint: on })
-    f.fill(box(0.0, HEAD - 1.0, f.w, 1.0), Fill { tint: nz.between(on, th.text, 0.09) })
+    f.fill(box(0.0, HEAD - 1.0, f.w, 1.0), Fill { tint: atelier.between(on, th.text, 0.09) })
     // At the right.
     let right = f.w - 8.0
     let goes: [u64; 3] = [4, 3, 1]
@@ -562,12 +562,12 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         // Tiles, or a list.
         right -= 74.0
         let all = box(right, mid - 14.0, 62.0, 28.0)
-        f.fill(all, Fill { tint: nz.between(on, th.text, 0.06), corner: 8.0 })
-        f.slide_fill("kind", box(all.x + 2.0 + (if f.s.compact { 29.0 } else { 0.0 }), all.y + 2.0, 29.0, 24.0), Fill { tint: nz.between(on, th.text, 0.14), corner: 6.0 })
+        f.fill(all, Fill { tint: atelier.between(on, th.text, 0.06), corner: 8.0 })
+        f.slide_fill("kind", box(all.x + 2.0 + (if f.s.compact { 29.0 } else { 0.0 }), all.y + 2.0, 29.0, 24.0), Fill { tint: atelier.between(on, th.text, 0.14), corner: 6.0 })
         for k in 0..2u64 {
             let b = box(all.x + 2.0 + 29.0 * k.to_f64(), all.y + 2.0, 29.0, 24.0)
             let lit = f.s.compact == (k == 1)
-            f.icon(mut sh, if k == 0 { "sheet" } else { "list" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { nz.between(on, th.text, 0.6) })
+            f.icon(mut sh, if k == 0 { "sheet" } else { "list" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if lit || f.hover(b) { th.strong } else { atelier.between(on, th.text, 0.6) })
             if f.hover(b) && f.held is .None { f.tip(sh, b.x + 14.0, HEAD + 4.0, if k == 0 { "Tiles" } else { "A list" }, "c") }
             f.zone(b, if k == 0 { .Tiles } else { .List })
         }
@@ -596,8 +596,8 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
             let b = box(x - 5.0, mid - 12.0, fw + 10.0, 24.0)
             let over = f.hover(b)
             f.zone(b, .Go(2))
-            x += f.words(sh, x, mid, fw + 2.0, folder, 13.0, SANS, if over { th.strong } else { nz.between(on, th.text, 0.72) })
-            x += 8.0 + f.words(sh, x + 8.0, mid, 10.0, "/", 13.0, SANS, nz.between(on, th.text, 0.35)) + 8.0
+            x += f.words(sh, x, mid, fw + 2.0, folder, 13.0, SANS, if over { th.strong } else { atelier.between(on, th.text, 0.72) })
+            x += 8.0 + f.words(sh, x + 8.0, mid, 10.0, "/", 13.0, SANS, atelier.between(on, th.text, 0.35)) + 8.0
             room -= fw + 22.0
         }
         let (t, q) = cut_name(sh, f.s.docs[d].name, room, 13.0, BOLD)
@@ -607,30 +607,30 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         f.fill(box(x + 8.0, mid - 3.0, 6.0, 6.0), Fill { tint: th.accent, corner: 3.0 })
         x += 14.0
     }
-    if x + on2 + 14.0 < right + 16.0 { let _ = f.words(sh, x + 11.0, mid, on2 + 4.0, of, 12.0, SANS, nz.between(on, th.text, 0.6)) }
+    if x + on2 + 14.0 < right + 16.0 { let _ = f.words(sh, x + 11.0, mid, on2 + 4.0, of, 12.0, SANS, atelier.between(on, th.text, 0.6)) }
 }
 
 /// A word on a small ground of its own. Says where it ends.
 fn Face.pill(mut f: Face, sh: ui.Window, x: f64, mid: f64, t: str, loud: bool) -> f64 needs { ui.WindowHost } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let on = f.bar_tint()
     let n = wide(sh, t, 11.5, MEDIUM)
-    let ground = if loud { th.accent } else { nz.between(on, th.text, 0.12) }
+    let ground = if loud { th.accent } else { atelier.between(on, th.text, 0.12) }
     f.fill(box(x, mid - 10.0, n + 18.0, 20.0), Fill { tint: ground, corner: 6.0 })
-    let _ = f.words(sh, x + 9.0, mid, n + 4.0, t, 11.5, MEDIUM, if !loud { th.strong } else if nz.pale(th.accent) { 0x12140f } else { 0xffffff })
+    let _ = f.words(sh, x + 9.0, mid, n + 4.0, t, 11.5, MEDIUM, if !loud { th.strong } else if atelier.pale(th.accent) { 0x12140f } else { 0xffffff })
     x + n + 18.0
 }
 
 /// The bar at the bottom: what is going on, the tools, and how large things are.
 fn Face.low(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let on = f.bar_tint()
     let sheet = f.s.sheet_whole()
     let y = f.h - FOOT
     let mid = y + FOOT * 0.5
     f.fill(box(0.0, y, f.w, FOOT), Fill { tint: on })
-    f.fill(box(0.0, y, f.w, 1.0), Fill { tint: nz.between(on, th.text, 0.09) })
-    let soft = nz.between(on, th.text, 0.7)
+    f.fill(box(0.0, y, f.w, 1.0), Fill { tint: atelier.between(on, th.text, 0.09) })
+    let soft = atelier.between(on, th.text, 0.7)
     let from = f.w * 0.5
     let to = f.w * 0.5
     if !sheet && !f.s.panes[f.s.focus].pick { let (a, b) = f.tools(mut sh, mid); from = a; to = b }
@@ -669,7 +669,7 @@ fn Face.low(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tas
         let (t, n) = cut_name(sh, f.s.docs[d].name, most - x - 8.0, 12.5, MEDIUM)
         let _ = f.words(sh, x, mid, n + 2.0, t, 12.5, MEDIUM, th.strong)
     } else if f.s.editing {
-        if f.s.mode is .Normal { let _ = f.words(sh, x, mid, most - x, nz.EDITING[f.s.tool_at].name, 12.5, MEDIUM, th.text) }
+        if f.s.mode is .Normal { let _ = f.words(sh, x, mid, most - x, atelier.EDITING[f.s.tool_at].name, 12.5, MEDIUM, th.text) }
     } else if f.s.mode is .Normal {
         // What has been tried on.
         let all = ""
@@ -690,9 +690,9 @@ fn Face.noted(f: Face, sh: ui.Window, most: f64) -> bool needs { ui.WindowHost }
 
 /// Smaller and larger tiles, and how large they are now. Says where it starts.
 fn Face.tile_size(mut f: Face, mut sh: ui.Window, mid: f64) -> f64 needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let on = f.bar_tint()
-    let n = nz.TILES.len()
+    let n = atelier.TILES.len()
     let line = 84.0
     let x = f.w - 10.0 - 28.0 * 2.0 - line - 12.0
     let a = box(x, mid - 13.0, 28.0, 26.0)
@@ -701,7 +701,7 @@ fn Face.tile_size(mut f: Face, mut sh: ui.Window, mid: f64) -> f64 needs { ui.Wi
     if f.button_icon(mut sh, b, "more", false, .Key('+')) && f.held is .None { f.tip(sh, b.x + 14.0, f.h - FOOT - 32.0, "Larger", "+") }
     let r = box(a.x + 34.0, mid - 1.5, line, 3.0)
     let at = f.s.size.to_f64() / (n - 1).to_f64()
-    f.fill(r, Fill { tint: nz.between(on, th.text, 0.16), corner: 1.5 })
+    f.fill(r, Fill { tint: atelier.between(on, th.text, 0.16), corner: 1.5 })
     f.slide_fill("tiles", box(r.x, r.y, std.f64.max(line * at, 3.0), 3.0), Fill { tint: th.accent, corner: 1.5 })
     f.slide_fill("knob", box(r.x + line * at - 5.5, mid - 5.5, 11.0, 11.0), Fill { tint: th.strong, corner: 5.5, lift: 0.12 })
     for i in 0..n { f.zone(box(r.x + line * (i.to_f64() - 0.5) / (n - 1).to_f64(), mid - 13.0, line / (n - 1).to_f64(), 26.0), .Size(i)) }
@@ -710,27 +710,27 @@ fn Face.tile_size(mut f: Face, mut sh: ui.Window, mid: f64) -> f64 needs { ui.Wi
 
 /// The tools, in the middle of the bar. Says where they start and end.
 fn Face.tools(mut f: Face, mut sh: ui.Window, mid: f64) -> (f64, f64) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let on = f.bar_tint()
     let edit = f.s.editing
-    let n = if edit { nz.EDITING.len() } else { nz.LOOKING.len() }
+    let n = if edit { atelier.EDITING.len() } else { atelier.LOOKING.len() }
     let each = 34.0
     let w = n.to_f64() * each - 2.0
-    for i in 0..n { if (if edit { nz.EDITING[i].gap } else { nz.LOOKING[i].gap }) { w += 13.0 } }
+    for i in 0..n { if (if edit { atelier.EDITING[i].gap } else { atelier.LOOKING[i].gap }) { w += 13.0 } }
     if w > f.w - 12.0 { return (f.w * 0.5, f.w * 0.5) }
     let x = ((f.w - w) * 0.5).round()
     let start = x
     let open = f.s.tool_open()
     for i in 0..n {
-        let t = if edit { nz.EDITING[i].clone() } else { nz.LOOKING[i].clone() }
+        let t = if edit { atelier.EDITING[i].clone() } else { atelier.LOOKING[i].clone() }
         if t.gap {
-            f.fill(box(x + 5.0, mid - 8.0, 1.0, 16.0), Fill { tint: nz.between(on, th.text, 0.16) })
+            f.fill(box(x + 5.0, mid - 8.0, 1.0, 16.0), Fill { tint: atelier.between(on, th.text, 0.16) })
             x += 13.0
         }
         let b = box(x, mid - 15.0, 32.0, 30.0)
         let lit = if edit { if open is .Some(k) { k == i } else { false } } else { t.icon == "adjust" && f.s.mode is .Adjust || t.icon == "looks" && f.s.mode is .Looks }
         let rests = edit && open is .None && f.s.tool_at == i && f.s.mode is .Normal
-        if rests { f.slide_fill("tool", b, Fill { tint: nz.between(on, th.text, 0.16), corner: 7.0 }) }
+        if rests { f.slide_fill("tool", b, Fill { tint: atelier.between(on, th.text, 0.16), corner: 7.0 }) }
         if f.button_icon(mut sh, b, t.icon, lit, .Tool(i)) && f.held is .None { f.tip(sh, b.x + 16.0, f.h - FOOT - 32.0, t.name, t.key) }
         x += each
     }
@@ -738,16 +738,16 @@ fn Face.tools(mut f: Face, mut sh: ui.Window, mid: f64) -> (f64, f64) needs { ui
 }
 
 /// A picture's name, small, at the foot of it.
-fn Face.label(mut f: Face, sh: ui.Window, at: nz.Box4, name: str, on: bool) needs { ui.WindowHost } {
-    let th = nz.THEMES[f.s.theme]
+fn Face.label(mut f: Face, sh: ui.Window, at: atelier.Box4, name: str, on: bool) needs { ui.WindowHost } {
+    let th = atelier.THEMES[f.s.theme]
     let (t, n) = cut_name(sh, name, at.w - 34.0, 11.5, MEDIUM)
     if t.is_empty() || at.h < 60.0 { return }
     let b = box(at.x + (at.w - n - 18.0) * 0.5, at.y + at.h - 30.0, n + 18.0, 21.0)
     f.fill(b, Fill { tint: if on { th.accent } else { 0x0b0c10 }, alpha: if on { 1.0 } else { 0.62 }, corner: 7.0, lift: 0.12 })
-    let _ = f.words(sh, b.x + 9.0, b.y + 10.5, n + 3.0, t, 11.5, MEDIUM, if on && nz.pale(th.accent) { 0x12140f } else { 0xffffff })
+    let _ = f.words(sh, b.x + 9.0, b.y + 10.5, n + 3.0, t, 11.5, MEDIUM, if on && atelier.pale(th.accent) { 0x12140f } else { 0xffffff })
 }
 
-fn Face.icon(mut f: Face, mut sh: ui.Window, name: str, at: nz.Box4, tint: u32) needs { ui.WindowHost, std.tasks.Tasks } {
+fn Face.icon(mut f: Face, mut sh: ui.Window, name: str, at: atelier.Box4, tint: u32) needs { ui.WindowHost, std.tasks.Tasks } {
     let w = (at.w * f.scale).round().to_u64()
     let slot = std.hash.xxh64("$name $tint $w", 77)
     let id: Option<ui.ImageId> = .None
@@ -758,7 +758,7 @@ fn Face.icon(mut f: Face, mut sh: ui.Window, name: str, at: nz.Box4, tint: u32) 
         }
     }
     if id is .None {
-        let img = nz.icon(name, w, tint)
+        let img = atelier.icon(name, w, tint)
         let n = sh.upload_image(img.pixels, w, w)
         f.tex.push(Tex { slot, stamp: 0, id: n, seen: true })
         id = .Some(n)
@@ -768,14 +768,14 @@ fn Face.icon(mut f: Face, mut sh: ui.Window, name: str, at: nz.Box4, tint: u32) 
 
 /// What there is to say, for a moment, where the bar has no room for it or isn't there.
 fn Face.toast(mut f: Face, sh: ui.Window) needs { ui.WindowHost } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     f.layer = TOPMOST
     let low = EDGE + f.foot() + (if f.strip() { STRIP } else { 0.0 })
     let wait = f.waiting()
     if !f.barred() && !wait.is_empty() {
         let n = wide(sh, wait, 12.0, MONO)
         let at = box(EDGE, f.h - low - 28.0, n + 22.0, 28.0)
-        f.fill(at, Fill { tint: th.panel, corner: 8.0, edge: .Some(nz.between(th.panel, th.text, 0.14)), lift: 0.3 })
+        f.fill(at, Fill { tint: th.panel, corner: 8.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.3 })
         let _ = f.words(sh, at.x + 11.0, at.y + 14.0, n + 4.0, wait, 12.0, MONO, th.accent)
     }
     let t = f.s.note.clone()
@@ -784,19 +784,19 @@ fn Face.toast(mut f: Face, sh: ui.Window) needs { ui.WindowHost } {
     let (text, n) = cut(sh, t, f.w - 80.0, 12.0, MEDIUM)
     let room = if f.carded() { f.w - SIDE } else { f.w }
     let at = box((room - n) * 0.5 - 15.0, f.h - low - 30.0, n + 30.0, 30.0)
-    f.fill(at, Fill { tint: th.panel, corner: 15.0, edge: .Some(nz.between(th.panel, th.text, 0.14)), lift: 0.35 })
+    f.fill(at, Fill { tint: th.panel, corner: 15.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.35 })
     let _ = f.words(sh, at.x + 15.0, at.y + 15.0, n + 2.0, text, 12.0, MEDIUM, if f.s.bad { th.warm } else { th.strong })
 }
 
 // ---------------------------------------------------------------- the pictures
 
 /// Where a pane is in the window.
-pub fn Face.canvas(f: Face, p: nz.Placed) -> nz.Box4 { nz.Box4 { y: p.at.y + f.top(), ..p.at } }
+pub fn Face.canvas(f: Face, p: atelier.Placed) -> atelier.Box4 { atelier.Box4 { y: p.at.y + f.top(), ..p.at } }
 
-fn mixed(a: nz.Box4, b: nz.Box4, t: f64) -> nz.Box4 { box(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t) }
+fn mixed(a: atelier.Box4, b: atelier.Box4, t: f64) -> atelier.Box4 { box(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t) }
 
 /// Where something that is at `at` when everything has settled is now.
-fn Face.on_way(f: Face, pane: u64, at: nz.Box4, t: f64) -> nz.Box4 {
+fn Face.on_way(f: Face, pane: u64, at: atelier.Box4, t: f64) -> atelier.Box4 {
     if t >= 1.0 { return at }
     for q in f.from { if q.pane == pane { return mixed(q.at, at, t) } }
     // One that has just come grows into its place.
@@ -804,7 +804,7 @@ fn Face.on_way(f: Face, pane: u64, at: nz.Box4, t: f64) -> nz.Box4 {
 }
 
 fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let many = f.s.open_panes() > 1 && !f.s.alone
     let snug = f.s.adapts()
     let cuts = "${f.top()} ${f.carded()} ${f.strip()} ${f.s.editing} $snug"
@@ -830,7 +830,7 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             // The one the keys go to stands on a ground of its own, which moves there from the last one.
             let cap = f.s.room.cap
             let plate = box(at.x - 6.0, at.y - cap - 1.0, at.w + 12.0, at.h + cap + 7.0)
-            if mine && cap > 0.0 { f.slide_fill("pane", plate, Fill { tint: nz.between(th.ground, th.text, if th.light { 0.075 } else { 0.085 }), corner: 12.0 }) }
+            if mine && cap > 0.0 { f.slide_fill("pane", plate, Fill { tint: atelier.between(th.ground, th.text, if th.light { 0.075 } else { 0.085 }), corner: 12.0 }) }
             if cap > 0.0 { f.cap(mut sh, p.pane, box(at.x, at.y - cap, at.w, cap), mine, pick) }
         }
         if pick {
@@ -855,22 +855,22 @@ fn Face.panes(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
 }
 
 /// The name over a split: loud on the one the keys go to, quiet on the others. A press goes there.
-fn Face.cap(mut f: Face, mut sh: ui.Window, pane: u64, at: nz.Box4, mine: bool, pick: bool) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+fn Face.cap(mut f: Face, mut sh: ui.Window, pane: u64, at: atelier.Box4, mine: bool, pick: bool) needs { ui.WindowHost, std.tasks.Tasks } {
+    let th = atelier.THEMES[f.s.theme]
     let mid = at.y + at.h * 0.5
     let over = f.hover(at)
     f.zone(at, .Pane(pane))
-    let on = if mine { nz.between(th.ground, th.text, 0.085) } else { th.ground }
+    let on = if mine { atelier.between(th.ground, th.text, 0.085) } else { th.ground }
     let name = if pick { "Choose a picture".clone() } else { f.s.docs[f.s.panes[pane].doc].name.clone() }
     let x = at.x + 5.0
     if mine { f.slide_fill("lamp", box(x, mid - 2.5, 5.0, 5.0), Fill { tint: th.accent, corner: 2.5 }); x += 12.0 }
     let (t, n) = cut_name(sh, name, at.x + at.w - x - 28.0, 12.0, if mine { MEDIUM } else { SANS })
-    let _ = f.words(sh, x, mid, n + 3.0, t, 12.0, if mine { MEDIUM } else { SANS }, if mine { th.strong } else { nz.between(on, th.text, if over { 0.85 } else { 0.55 }) })
+    let _ = f.words(sh, x, mid, n + 3.0, t, 12.0, if mine { MEDIUM } else { SANS }, if mine { th.strong } else { atelier.between(on, th.text, if over { 0.85 } else { 0.55 }) })
     let b = box(at.x + at.w - 21.0, mid - 9.0, 18.0, 18.0)
     if (mine || over) && at.w > 90.0 {
         let hot = f.hover(b)
-        if hot { f.fill(b, Fill { tint: nz.between(on, th.text, 0.14), corner: 5.0 }) }
-        f.icon(mut sh, "close", box(b.x + 3.0, b.y + 3.0, 12.0, 12.0), nz.between(on, th.text, if hot { 1.0 } else { 0.55 }))
+        if hot { f.fill(b, Fill { tint: atelier.between(on, th.text, 0.14), corner: 5.0 }) }
+        f.icon(mut sh, "close", box(b.x + 3.0, b.y + 3.0, 12.0, 12.0), atelier.between(on, th.text, if hot { 1.0 } else { 0.55 }))
         f.zone(b, .Shut(pane))
     }
 }
@@ -898,33 +898,33 @@ fn Face.shine(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         f.glow_step += 1
         f.more = true
     }
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let room = box(0.0, f.top(), f.s.room.w, f.s.room.h)
     let small = box(0.0, 0.0, 128.0 / f.scale, 80.0 / f.scale)
     f.pic_on(mut sh, 9, small, room, 0.0, if th.light { 0.16 } else { 0.13 }, f.glow_step, .Glow)
 }
 
 /// A box on the page of the picture in focus, in the window.
-fn Face.on_page(f: Face, pane: nz.Box4, b: nz.Box4) -> nz.Box4 {
+fn Face.on_page(f: Face, pane: atelier.Box4, b: atelier.Box4) -> atelier.Box4 {
     let r = f.s.lens_here().cover(b)
     box(pane.x + r.x / f.scale, pane.y + r.y / f.scale, r.w / f.scale, r.h / f.scale)
 }
 
 /// Where the pane in focus is in the window.
-fn Face.here(f: Face) -> nz.Box4 {
+fn Face.here(f: Face) -> atelier.Box4 {
     for p in f.s.places() { if p.pane == f.s.focus { return f.canvas(p) } }
     box(0.0, 0.0, 0.0, 0.0)
 }
 
 /// A fill, kept inside `clip`.
-fn Face.within(mut f: Face, clip: nz.Box4, at: nz.Box4, look: Fill) {
+fn Face.within(mut f: Face, clip: atelier.Box4, at: atelier.Box4, look: Fill) {
     let r = at.meet(clip)
     if r.w > 0.0 && r.h > 0.0 { f.fill(r, look) }
 }
 
 /// What lies over the picture while it is worked on. `pane` is the whole pane, `pic` the picture in it.
-fn Face.over(mut f: Face, pane: nz.Box4, pic: nz.Box4) {
-    let th = nz.THEMES[f.s.theme]
+fn Face.over(mut f: Face, pane: atelier.Box4, pic: atelier.Box4) {
+    let th = atelier.THEMES[f.s.theme]
     let white: u32 = 0xffffff
     match f.s.mode {
         .Area | .Crop => {
@@ -973,11 +973,11 @@ fn Face.over(mut f: Face, pane: nz.Box4, pic: nz.Box4) {
         .Pen | .Shape => {
             let v = f.s.lens_here()
             let q = v.at(f.s.cur)
-            let c = nz.p2(pane.x + q.x / f.scale, pane.y + q.y / f.scale)
+            let c = atelier.p2(pane.x + q.x / f.scale, pane.y + q.y / f.scale)
             if !pane.holds(c) { return }
             let r = std.f64.max(f.s.nib() * v.scale() / f.scale, 2.0)
             f.fill(box(c.x - r - 1.5, c.y - r - 1.5, r * 2.0 + 3.0, r * 2.0 + 3.0), Fill { tint: 0, alpha: 0.0, corner: r + 1.5, edge: .Some(0x000000), edge_alpha: 0.4 })
-            f.fill(box(c.x - r, c.y - r, r * 2.0, r * 2.0), Fill { tint: nz.TINTS[f.s.tint], alpha: if f.s.held { 0.9 } else { 0.35 }, corner: r, edge: .Some(white), edge_w: 1.25 })
+            f.fill(box(c.x - r, c.y - r, r * 2.0, r * 2.0), Fill { tint: atelier.TINTS[f.s.tint], alpha: if f.s.held { 0.9 } else { 0.35 }, corner: r, edge: .Some(white), edge_w: 1.25 })
             for i in 0..4u64 {
                 let far = r + 5.0
                 let b = if i == 0 { box(c.x - far - 7.0, c.y - 0.75, 7.0, 1.5) } else if i == 1 { box(c.x + far, c.y - 0.75, 7.0, 1.5) } else if i == 2 { box(c.x - 0.75, c.y - far - 7.0, 1.5, 7.0) } else { box(c.x - 0.75, c.y + far, 1.5, 7.0) }
@@ -990,7 +990,7 @@ fn Face.over(mut f: Face, pane: nz.Box4, pic: nz.Box4) {
                 let a = f.on_page(pane, b).grow(5.0)
                 f.within(pane.grow(6.0), a, Fill { tint: th.accent, alpha: 0.0, corner: 6.0, edge: .Some(th.accent), edge_alpha: 0.95 })
                 for g in f.s.grips() {
-                    let p = nz.grip_at(a, g)
+                    let p = atelier.grip_at(a, g)
                     let side = g is .East | .West
                     let flat = g is .North | .South
                     let w = if side { 5.0 } else if flat { 16.0 } else { 9.0 }

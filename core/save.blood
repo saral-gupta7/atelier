@@ -1,11 +1,11 @@
 /// Putting pictures back on the disk. Writing over a file keeps the original first, so that any
 /// change can be taken back, today or next month.
-namespace nz
+namespace atelier
 
-/// A name for a copy that isn't taken: `sunset-noz.png`, then `sunset-noz-2.png`.
+/// A name for a copy that isn't taken: `sunset-atelier.png`, then `sunset-atelier-2.png`.
 pub fn Session.copy_name(s: Session) -> str needs { std.sys.Fs } {
     if s.docs.len() == 0 { return "" }
-    s.free_name(s.here(), "noz")
+    s.free_name(s.here(), "atelier")
 }
 
 fn Session.free_name(s: Session, doc: u64, tail: str) -> str needs { std.sys.Fs } {
@@ -72,7 +72,7 @@ pub fn Session.write(mut s: Session, name: str, force: bool) -> bool needs { std
         want = "$want.$kind"
     }
     if !can_write(kind) {
-        s.warn("noz can’t write .$kind. Try png, jpg, webp, gif, bmp, qoi or ppm")
+        s.warn("Atelier can’t write .$kind. Try png, jpg, webp, gif, bmp, qoi or ppm")
         return false
     }
     let to = s.where_to(want)
@@ -134,7 +134,7 @@ pub fn Session.save(mut s: Session) -> bool needs { std.sys.Fs, std.tasks.Tasks 
     }
     let kind = kind_of(path)
     if !can_write(kind) || kind == "gif" {
-        s.warn("noz can’t write over a .$kind. W saves a copy as png")
+        s.warn("Atelier can’t write over a .$kind. W saves a copy as png")
         return false
     }
     // Back to how it was: the original itself, to the last byte.
@@ -223,7 +223,7 @@ fn Session.keep_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs } {
     } catch { _ => false }
     if !ok { return false }
     if known {
-        // The file is what noz wrote some other day. The steps since start from that, so it is kept as well.
+        // The file is what Atelier wrote some other day. The steps since start from that, so it is kept as well.
         let now = "$to.now.${kind_of(path)}"
         let kept = try {
             let b = std.sys.Fs.read(path)?
@@ -237,14 +237,14 @@ fn Session.keep_original(mut s: Session, i: u64) -> bool needs { std.sys.Fs } {
     true
 }
 
-/// Leaves a line beside the original: when the file was last written by noz.
+/// Leaves a line beside the original: when the file was last written by Atelier.
 fn Session.note_original(s: Session, i: u64, modified: i64) needs { std.sys.Fs } {
     let to = s.original_of(s.docs[i].path)
     let line = "$modified\n${s.docs[i].path}\n"
     let _ = (try std.sys.Fs.write_atomic("$to.txt", line)).ok()
 }
 
-/// There is an original of `path`, and nobody but noz has written the file since.
+/// There is an original of `path`, and nobody but Atelier has written the file since.
 fn Session.has_original(s: Session, path: str) -> bool needs { std.sys.Fs } {
     if s.store.is_empty() { return false }
     let to = s.original_of(path)

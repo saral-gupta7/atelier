@@ -1,7 +1,27 @@
-/// Folders: the ones opened before, the ones noz finds, and what it remembers between days.
-namespace nz
+/// Folders: the ones opened before, the ones Atelier finds, and what it remembers between days.
+namespace atelier
 
 /// Reads what was kept: `key value` lines.
+/// Copies what was kept under the old name, once. The old folder stays as it is: the desktop may show a
+/// picture out of it. The settings go last, as they say that all of it is there.
+pub fn bring_over(from: str, to: str) needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$to/state") ?? false { return }
+    let had = (try std.sys.Fs.read("$from/state")).ok()
+    let .Some(state) = had else { return }
+    for d in ["originals", "wallpapers"] {
+        let all: Vec<std.sys.DirEntry> = std.sys.Fs.list("$from/$d") ?? []
+        if all.len() == 0 { continue }
+        if (try std.sys.Fs.make_dir_all("$to/$d")).ok() is .None { return }
+        for f in all {
+            if f.kind is .Dir || (std.sys.Fs.exists("$to/$d/${f.name}") ?? false) { continue }
+            let .Some(b) = (try std.sys.Fs.read("$from/$d/${f.name}")).ok() else { return }
+            if (try std.sys.Fs.write_atomic("$to/$d/${f.name}", b)).ok() is .None { return }
+        }
+    }
+    if (try std.sys.Fs.make_dir_all(to)).ok() is .None { return }
+    let _ = (try std.sys.Fs.write_atomic("$to/state", state)).ok()
+}
+
 pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
     s.store = dir.clone()
     let b: Vec<u8> = std.sys.Fs.read("$dir/state") ?? []

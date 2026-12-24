@@ -1,5 +1,5 @@
 /// The window cut into panes, as Vim cuts it.
-namespace nz
+namespace atelier
 
 /// One cut, or one pane when `pane` is set.
 @derive(Copy)

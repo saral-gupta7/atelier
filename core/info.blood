@@ -1,5 +1,5 @@
 /// The facts about a picture.
-namespace nz
+namespace atelier
 
 pub struct Fact { pub name: str, pub value: str, pub head: bool = false }
 

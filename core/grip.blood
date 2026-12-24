@@ -1,5 +1,5 @@
 /// Boxes with handles: the area, the crop, and marks that are picked up.
-namespace nz
+namespace atelier
 
 /// Which part of a box is held. `Whole` moves all of it.
 @derive(Copy, Eq)

@@ -1,15 +1,15 @@
 /// All the pictures, as tiles or as a list, and the facts about one.
-namespace nozapp
+namespace atelierapp
 
 fn Face.badge(mut f: Face, mut sh: ui.Window, cx: f64, cy: f64) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     f.fill(box(cx - 10.0, cy - 10.0, 20.0, 20.0), Fill { tint: th.accent, corner: 10.0, lift: 0.2 })
-    f.icon(mut sh, "check", box(cx - 7.0, cy - 7.0, 14.0, 14.0), if nz.pale(th.accent) { 0x141414 } else { 0xffffff })
+    f.icon(mut sh, "check", box(cx - 7.0, cy - 7.0, 14.0, 14.0), if atelier.pale(th.accent) { 0x141414 } else { 0xffffff })
 }
 
 /// The sheet, in the whole window or in the pane that is choosing.
 fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let top = f.top()
     let r = f.s.sheet_room()
     if f.s.shelf().len() == 0 {
@@ -43,9 +43,9 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
             let mine = std.hash.xxh64(f.s.docs[t.doc].path, 5)
             if t.on { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.ground, corner: 9.0, lift: 0.75 }), layer: f.layer, swell, whose: mine + 1 }) }
             if !f.tile(mut sh, t.doc, at, if t.on { 10.0 } else { 7.0 }, swell) {
-                f.fill(at, Fill { tint: nz.between(th.ground, th.text, 0.05), corner: 7.0 })
+                f.fill(at, Fill { tint: atelier.between(th.ground, th.text, 0.05), corner: 7.0 })
                 // One that can't be read says so, instead of staying empty.
-                if !f.s.docs[t.doc].why.is_empty() { f.icon(mut sh, "info", box(at.x + at.w * 0.5 - 9.0, at.y + at.h * 0.5 - 9.0, 18.0, 18.0), nz.between(th.ground, th.text, 0.4)) }
+                if !f.s.docs[t.doc].why.is_empty() { f.icon(mut sh, "info", box(at.x + at.w * 0.5 - 9.0, at.y + at.h * 0.5 - 9.0, 18.0, 18.0), atelier.between(th.ground, th.text, 0.4)) }
             }
             if f.s.docs[t.doc].picked {
                 f.pieces.push(Piece { at, kind: .Fill(Fill { tint: th.accent, alpha: 0.22, corner: 9.0 }), layer: f.layer, swell, whose: mine + 2 })
@@ -59,7 +59,7 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
 
 /// Once all that is on screen is there, the ones after and before it are made, one to a frame. Then neither
 /// scrolling nor smaller tiles bring up an empty place.
-fn Face.ahead_tiles(mut f: Face, mut sh: ui.Window, first: u64, last: u64, at: nz.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
+fn Face.ahead_tiles(mut f: Face, mut sh: ui.Window, first: u64, last: u64, at: atelier.Box4) needs { ui.WindowHost, std.tasks.Tasks } {
     let shelf = f.s.shelf()
     let (a, b) = (0u64, 0u64)
     for i in 0..shelf.len() {
@@ -76,23 +76,23 @@ fn Face.ahead_tiles(mut f: Face, mut sh: ui.Window, first: u64, last: u64, at: n
 
 /// The list, at the left on a ground of its own, with the picture beside it.
 fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let top = f.top()
     let r = f.s.sheet_room()
     let on = f.bar_tint()
     let list = f.s.list_wide()
     f.fill(box(r.x, r.y + top, list, r.h), Fill { tint: on })
-    if list < r.w { f.fill(box(r.x + list - 1.0, r.y + top, 1.0, r.h), Fill { tint: nz.between(on, th.text, 0.09) }) }
+    if list < r.w { f.fill(box(r.x + list - 1.0, r.y + top, 1.0, r.h), Fill { tint: atelier.between(on, th.text, 0.09) }) }
     let all = f.s.tiles()
     f.laid.clear()
     for t in all {
         let at = box(t.at.x, t.at.y + top, t.at.w, t.at.h - 2.0)
         let mid = at.y + at.h * 0.5
         let over = f.hover(at)
-        let ground = if t.on { nz.between(on, th.accent, 0.2) } else { on }
-        if t.on { f.slide_fill("row", at, Fill { tint: ground, corner: 10.0 }) } else if over { f.fill(at, Fill { tint: nz.between(on, th.text, 0.055), corner: 10.0 }) }
+        let ground = if t.on { atelier.between(on, th.accent, 0.2) } else { on }
+        if t.on { f.slide_fill("row", at, Fill { tint: ground, corner: 10.0 }) } else if over { f.fill(at, Fill { tint: atelier.between(on, th.text, 0.055), corner: 10.0 }) }
         let pic = box(at.x + 6.0, mid - 19.0, 54.0, 38.0)
-        if !f.tile(mut sh, t.doc, pic, 6.0, 0.0) { f.fill(pic, Fill { tint: nz.between(on, th.text, 0.07), corner: 6.0 }) }
+        if !f.tile(mut sh, t.doc, pic, 6.0, 0.0) { f.fill(pic, Fill { tint: atelier.between(on, th.text, 0.07), corner: 6.0 }) }
         let x = pic.x + pic.w + 11.0
         let right = at.x + at.w - 12.0
         if f.s.docs[t.doc].picked { f.badge(mut sh, right - 8.0, mid); right -= 28.0 }
@@ -101,8 +101,8 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         let (name, n) = cut_name(sh, f.s.docs[t.doc].name, right - x, 12.5, face)
         let about = f.s.brief(t.doc)
         let y = if about.is_empty() { mid } else { mid - 8.0 }
-        let _ = f.words(sh, x, y, n + 3.0, name, 12.5, face, if t.on { th.strong } else { nz.between(on, th.text, if over { 1.0 } else { 0.88 }) })
-        let _ = f.words(sh, x, mid + 9.0, right - x, about, 11.0, SANS, nz.between(ground, th.text, if t.on { 0.7 } else { 0.5 }))
+        let _ = f.words(sh, x, y, n + 3.0, name, 12.5, face, if t.on { th.strong } else { atelier.between(on, th.text, if over { 1.0 } else { 0.88 }) })
+        let _ = f.words(sh, x, mid + 9.0, right - x, about, 11.0, SANS, atelier.between(ground, th.text, if t.on { 0.7 } else { 0.5 }))
     }
     // How far down the list this is.
     let n = f.s.shelf().len()
@@ -110,14 +110,14 @@ fn Face.rows(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Ta
         let k = r.h / n.to_f64()
         let first: u64 = 0
         for i in 0..n { if f.s.shelf()[i] == all[0].doc { first = i } }
-        f.slide_fill("lists", box(r.x + list - 5.0, r.y + top + first.to_f64() * k + 3.0, 2.5, std.f64.max(all.len().to_f64() * k - 6.0, 18.0)), Fill { tint: nz.between(on, th.text, 0.22), corner: 1.25 })
+        f.slide_fill("lists", box(r.x + list - 5.0, r.y + top + first.to_f64() * k + 3.0, 2.5, std.f64.max(all.len().to_f64() * k - 6.0, 18.0)), Fill { tint: atelier.between(on, th.text, 0.22), corner: 1.25 })
     }
     f.beside(mut sh, 8.0)
 }
 
 /// The picture the choice rests on: beside the list, or all there is.
 fn Face.beside(mut f: Face, mut sh: ui.Window, corner: f64) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     if f.s.preview() is .Some(p) {
         let at = box(p.x, p.y + f.top(), p.w, p.h)
         let d = f.s.sheet_at
@@ -130,7 +130,7 @@ fn Face.beside(mut f: Face, mut sh: ui.Window, corner: f64) needs { ui.WindowHos
 }
 
 /// Picture `d`, all of it, in the middle of `at`.
-fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64) needs { ui.WindowHost, std.tasks.Tasks } {
+fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: atelier.Box4, corner: f64) needs { ui.WindowHost, std.tasks.Tasks } {
     let (w, h) = f.s.whole_size(d, at.w, at.h)
     if w < 1.0 || h < 1.0 { return }
     let u = f.scale
@@ -141,7 +141,7 @@ fn Face.whole(mut f: Face, mut sh: ui.Window, d: u64, at: nz.Box4, corner: f64) 
 
 /// The facts about a picture, with the picture beside them.
 fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
-    let th = nz.THEMES[f.s.theme]
+    let th = atelier.THEMES[f.s.theme]
     let d = f.s.sheet_or_here()
     if d >= f.s.docs.len() || f.facts.len() == 0 { return }
     let beside = f.w >= 700.0
@@ -158,7 +158,7 @@ fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
     f.board(at)
     f.zone(at, .Away)
     if beside {
-        f.fill(box(at.x + 10.0, at.y + 10.0, 300.0, h - 20.0), Fill { tint: nz.between(th.ground, th.panel, 0.35), corner: 9.0 })
+        f.fill(box(at.x + 10.0, at.y + 10.0, 300.0, h - 20.0), Fill { tint: atelier.between(th.ground, th.panel, 0.35), corner: 9.0 })
         f.whole(mut sh, d, box(at.x + 22.0, at.y + 22.0, 276.0, h - 44.0), 5.0)
     }
     let x0 = at.x + lead + 18.0
@@ -184,8 +184,8 @@ fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.T
         for k in 0..f.hues.len() {
             let c = f.hues[k]
             let b = box(x0 + each * k.to_f64(), cy - 13.0, each - 6.0, 26.0)
-            f.fill(b, Fill { tint: c, corner: 7.0, edge: .Some(nz.between(c, th.text, if f.hover(b) { 0.7 } else { 0.18 })) })
-            if f.hover(b) { f.tip(sh, b.x + b.w * 0.5, b.y - 34.0, "Copy", nz.hex(c)) }
+            f.fill(b, Fill { tint: c, corner: 7.0, edge: .Some(atelier.between(c, th.text, if f.hover(b) { 0.7 } else { 0.18 })) })
+            if f.hover(b) { f.tip(sh, b.x + b.w * 0.5, b.y - 34.0, "Copy", atelier.hex(c)) }
             f.zone(b, .Hue(k))
         }
     }

@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="84" alt="" />
 
-# noz
+# Atelier
 
 A small, quick picture viewer and editor for macOS, with Vim's keys for those who like them and buttons for those who don't. Written entirely in [Blood](https://github.com/anomalyco/blood).
 
@@ -8,12 +8,12 @@ A small, quick picture viewer and editor for macOS, with Vim's keys for those wh
 
 ## Install
 
-- **Mac**, Apple silicon, macOS 15: [noz.dmg](https://noz.srlgpta.xyz/noz.dmg). It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
+- **Mac**, Apple silicon, macOS 15: [atelier.dmg](https://noz.srlgpta.xyz/atelier.dmg), still called noz inside until the next release. It isn't signed with an Apple certificate, so the first time, allow it under System Settings, Privacy & Security.
 - **Linux** isn't part of this release yet. `scripts/linux.sh` builds it from source, and needs a Vulkan driver to run.
 
 ## Looking, and editing
 
-noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all of it is only a way of looking, and is gone once you go back to all the pictures. `e` starts to edit, with what you see as the beginning; there you can also crop, draw, write and save. `e` again ends it.
+Atelier opens to look. Turn a picture, flip it, try a filter, move the sliders: all of it is only a way of looking, and is gone once you go back to all the pictures. `e` starts to edit, with what you see as the beginning; there you can also crop, draw, write and save. `e` again ends it.
 
 | Looking | |
 |---|---|
@@ -44,7 +44,7 @@ noz opens to look. Turn a picture, flip it, try a filter, move the sliders: all 
 | `0` | one at a time, filling the window |
 | `c`, `/` | a list with the picture beside it; only some names |
 
-`⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes, one of noz's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/noz/nozrc` run at the start, one a line, such as `theme arrakis`.
+`⌘N` opens a folder, `⌘K` finds a picture, `⌘T` has the themes, one of Atelier's own and 27 places out of stories, each with a painting, and `⌘,` the settings. `?` lists every key. Commands in `~/.config/atelier/atelierrc` run at the start, one a line, such as `theme arrakis`.
 
 ## Build
 
@@ -53,7 +53,7 @@ You need Blood 0.0.19.
 ```sh
 blood pkg fetch
 blood test
-blood build nozapp.main -o noz
+blood build atelierapp.main -o atelier
 ```
 
 `scripts/mac.sh` makes what is under Releases. On Linux the app has to be built inside Blood's own repository for now; `scripts/linux.sh` does that and says why.

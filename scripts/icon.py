@@ -1,4 +1,4 @@
-"""Draws the noz pictures into assets/: the app icon as svg, png and icns, and the bare mark as svg.
+"""Draws the Atelier pictures into assets/: the app icon as svg, png and icns, and the bare mark as svg.
 
 A small fan of pictures, the front one with a sun. Needs a Mac with Google Chrome, which draws the svg.
 The mark is the same one `core/show.blood` draws on the start screen.
@@ -58,9 +58,9 @@ OUT.mkdir(exist_ok=True)
 (OUT / "mark.svg").write_text(mark())
 draw(icon(False), 512, OUT / "icon.png")
 with tempfile.TemporaryDirectory() as t:
-    box = Path(t) / "noz.iconset"
+    box = Path(t) / "atelier.iconset"
     box.mkdir()
     for s in (16, 32, 128, 256, 512):
         draw(icon(True), s, box / f"icon_{s}x{s}.png")
         draw(icon(True), s * 2, box / f"icon_{s}x{s}@2x.png")
-    subprocess.run(["iconutil", "-c", "icns", box, "-o", OUT / "noz.icns"], check=True)
+    subprocess.run(["iconutil", "-c", "icns", box, "-o", OUT / "atelier.icns"], check=True)

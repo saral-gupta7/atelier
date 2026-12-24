@@ -1,5 +1,5 @@
 /// Points, rectangles and the affine maps that carry a picture through its turns and flips.
-namespace nz
+namespace atelier
 
 @derive(Copy, Eq)
 pub struct P2 { pub x: f64, pub y: f64 }

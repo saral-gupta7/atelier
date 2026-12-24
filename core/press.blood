@@ -1,5 +1,5 @@
 /// What each key does. Counts, `.`, `Q` and `@`, `gg`, `zz` and `Ctrl-W` work as they do in Vim.
-namespace nz
+namespace atelier
 
 pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } {
     s.rev += 1
@@ -117,7 +117,7 @@ fn Session.normal(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks } 
             'n' => s.step(n)
             'p' => s.step(0 - n)
             'g' => s.show_info()
-            'c' => s.say(":q and Enter leaves noz")
+            'c' => s.say(":q and Enter leaves Atelier")
             'k' | 'h' | 'j' | 'l' => if s.open_panes() > 1 { s.go(match k.ch { 'h' => .Left, 'j' => .Down, 'k' => .Up, _ => .Right }) } else if k.ch == 'k' { s.find_picture() }
             _ => ()
         }

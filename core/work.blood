@@ -1,6 +1,6 @@
 /// Reading files, away from the keys. A `Job` says what is wanted, `work` does it on any thread, and
 /// the session puts what comes back where it goes.
-namespace nz
+namespace atelier
 
 @derive(Copy, Eq)
 pub enum JobKind { Pic, Full, Thumb, Scan, Cover }
@@ -78,8 +78,8 @@ pub fn work(j: Job) -> Done needs { std.sys.Fs, std.tasks.Tasks } {
         ""
     } catch {
         std.sys.IoError { .. } => "There is no file here that can be read"
-        image.Error.PixelLimit { w, h } => "$w × $h is larger than noz can open"
-        image.Error.Unsupported => "This kind of picture isn’t one noz can read"
+        image.Error.PixelLimit { w, h } => "$w × $h is larger than Atelier can open"
+        image.Error.Unsupported => "This kind of picture isn’t one Atelier can read"
         image.Error.Malformed => "The file is damaged, or isn’t a picture"
     }
     d.why = why

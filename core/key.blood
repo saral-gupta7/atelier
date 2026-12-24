@@ -1,5 +1,5 @@
 /// Keys, as the window hands them over.
-namespace nz
+namespace atelier
 
 @derive(Copy, Eq)
 pub struct Key { pub ch: u32, pub ctrl: bool = false, pub alt: bool = false, pub shift: bool = false }

@@ -1,5 +1,5 @@
 /// All the pictures at once: as tiles, or as a list with the picture beside it.
-namespace nz
+namespace atelier
 
 @derive(Copy)
 pub struct Tile { pub doc: u64, pub at: Box4, pub on: bool }
@@ -343,7 +343,7 @@ fn Session.in_sheet(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks 
         'L' => s.go(.Right)
         ESC | TAB => s.back_out(k.ch == ESC)
         // A split that asks closes. All the pictures are where everything ends.
-        'q' => if s.sheeting { s.say(if std.os.target_os() == 1 { "This is home. ⌘W leaves noz" } else { "This is home. :q leaves noz" }) } else { s.back_out(false) }
+        'q' => if s.sheeting { s.say(if std.os.target_os() == 1 { "This is home. ⌘W leaves Atelier" } else { "This is home. :q leaves Atelier" }) } else { s.back_out(false) }
         _ => ()
     } }
     if move_by != 0 && n > 0 { s.sheet_at = s.shelved[clampi(s.shelf_at().to_i64() + move_by, 0, n.to_i64() - 1).to_u64()] }

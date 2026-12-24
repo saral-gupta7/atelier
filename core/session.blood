@@ -1,6 +1,6 @@
-/// The whole of noz between a key going down and a picture being drawn. The window says how much
+/// The whole of Atelier between a key going down and a picture being drawn. The window says how much
 /// room there is, hands over keys and clicks, and shows what is asked of it.
-namespace nz
+namespace atelier
 
 @derive(Copy, Eq)
 pub enum Mode { Normal, Area, Crop, Pen, Shape, Words, Move, Adjust, Looks, Command, Search, Save, Rename, Sure, Find, Sheet, Help, Welcome, Settings, Leaving }
@@ -175,13 +175,13 @@ pub struct Session {
     watched: Vec<Watch> = []
     /// Folders opened before, the last one first.
     pub recent: Vec<str> = []
-    /// Folders with pictures in them that noz found.
+    /// Folders with pictures in them that Atelier found.
     folders: Vec<Folder> = []
     to_scan: Vec<str> = []
     pub scans: u64 = 0
     /// The first picture of a folder, small, and how many there are.
     covers: Vec<Cover> = []
-    /// noz has looked round for folders since it was started.
+    /// Atelier has looked round for folders since it was started.
     looked: bool = false
     /// The pictures whose small copies are on the screen, or about to be.
     in_view: Vec<u64> = []
@@ -202,7 +202,7 @@ pub struct Session {
     pub home: str = ""
     /// The folder `~` stands for.
     pub tilde: str = ""
-    /// The folder noz was started in.
+    /// The folder Atelier was started in.
     pub cwd: str = ""
 }
 

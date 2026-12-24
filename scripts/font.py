@@ -1,4 +1,4 @@
-"""Cuts Geist down to the letters noz writes on pictures.
+"""Cuts Geist down to the letters Atelier writes on pictures.
 
     python3 scripts/font.py Geist.ttf out.ttf
 

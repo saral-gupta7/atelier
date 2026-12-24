@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds noz for macOS: dist/noz-macos-arm64.dmg.
+# Builds Atelier for macOS: dist/atelier-macos-arm64.dmg.
 #   scripts/mac.sh [version]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,13 +9,13 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p dist
 
-blood build nozapp.main -o "$work/noz"
+blood build atelierapp.main -o "$work/atelier"
 
-app="$work/dmg/noz.app"
+app="$work/dmg/Atelier.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/fonts"
-cp "$work/noz" "$app/Contents/MacOS/noz"
-strip -x "$app/Contents/MacOS/noz"
-cp assets/noz.icns "$app/Contents/Resources/noz.icns"
+cp "$work/atelier" "$app/Contents/MacOS/atelier"
+strip -x "$app/Contents/MacOS/atelier"
+cp assets/atelier.icns "$app/Contents/Resources/atelier.icns"
 cp assets/fonts/* "$app/Contents/Resources/fonts/"
 mkdir -p "$app/Contents/Resources/art/small"
 cp assets/art/*.jpg "$app/Contents/Resources/art/"
@@ -27,21 +27,21 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>noz</string>
-  <key>CFBundleExecutable</key><string>noz</string>
-  <key>CFBundleIconFile</key><string>noz</string>
-  <key>CFBundleIdentifier</key><string>xyz.srlgpta.noz</string>
+  <key>CFBundleDisplayName</key><string>Atelier</string>
+  <key>CFBundleExecutable</key><string>atelier</string>
+  <key>CFBundleIconFile</key><string>atelier</string>
+  <key>CFBundleIdentifier</key><string>xyz.srlgpta.atelier</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>noz</string>
+  <key>CFBundleName</key><string>Atelier</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
   <key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>NSDesktopFolderUsageDescription</key><string>noz looks here for folders with pictures in them.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>noz looks here for folders with pictures in them.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>noz looks here for folders with pictures in them.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Atelier looks here for folders with pictures in them.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Atelier looks here for folders with pictures in them.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Atelier looks here for folders with pictures in them.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
@@ -50,5 +50,5 @@ plutil -lint -s "$app/Contents/Info.plist"
 codesign --force --sign "${SIGN_ID:--}" "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$work/dmg/Applications"
-hdiutil create -quiet -ov -volname noz -srcfolder "$work/dmg" -format UDZO dist/noz-macos-arm64.dmg
+hdiutil create -quiet -ov -volname Atelier -srcfolder "$work/dmg" -format UDZO dist/atelier-macos-arm64.dmg
 command ls -l dist

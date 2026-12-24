@@ -1,5 +1,5 @@
 /// Soft-edged shapes. A `Mask` is how much of each pixel a shape covers, from 0 to 1.
-namespace nz
+namespace atelier
 
 pub struct Mask { x: i64, y: i64, w: u64, h: u64, on: Vec<f32> }
 

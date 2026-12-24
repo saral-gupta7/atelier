@@ -1,14 +1,14 @@
 /// Opens the window, listens, and keeps it true.
-namespace nozapp
+namespace atelierapp
 
 /// What came in, kept until there is a moment to deal with it.
 pub enum Msg {
     /// Keys go to the pictures from now on.
     Start
-    Point { how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool }
+    Point { how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bool }
     Away
     Wheel { dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool }
-    Key(nz.Key)
+    Key(atelier.Key)
     Cmd { ch: u32, shift: bool }
     Text(str)
 }
@@ -34,25 +34,25 @@ priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_
 
 priv fn named(k: ui.KeyIn, shift: bool) -> u32 {
     match k {
-        .Tab => if shift { nz.BACK_TAB } else { nz.TAB }
-        .Enter => nz.ENTER
-        .Escape => nz.ESC
-        .Backspace => nz.RUBOUT
+        .Tab => if shift { atelier.BACK_TAB } else { atelier.TAB }
+        .Enter => atelier.ENTER
+        .Escape => atelier.ESC
+        .Backspace => atelier.RUBOUT
         .Space => 32
-        .Delete => nz.DELETE
-        .Home => nz.HOME
-        .End => nz.END
-        .PageUp => nz.PAGE_UP
-        .PageDown => nz.PAGE_DOWN
-        .Left => nz.LEFT
-        .Right => nz.RIGHT
-        .Up => nz.UP
-        .Down => nz.DOWN
+        .Delete => atelier.DELETE
+        .Home => atelier.HOME
+        .End => atelier.END
+        .PageUp => atelier.PAGE_UP
+        .PageDown => atelier.PAGE_DOWN
+        .Left => atelier.LEFT
+        .Right => atelier.RIGHT
+        .Up => atelier.UP
+        .Down => atelier.DOWN
         _ => 0
     }
 }
 
-/// Turns what the window says into what noz understands.
+/// Turns what the window says into what Atelier understands.
 priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
     let x = e.x.to_f64()
     let y = e.y.to_f64()
@@ -64,10 +64,10 @@ priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
         .Wheel { dx, dy, precise } => .Send(Msg.Wheel { dx: dx.to_f64(), dy: dy.to_f64(), x, y, zoom: e.mods.cmd || e.mods.ctrl, fine: precise })
         .Key { key, .. } => {
             let n = named(key, e.mods.shift)
-            if n > 0 { return .Send(Msg.Key(nz.Key { ch: n, ctrl: e.mods.ctrl, alt: e.mods.opt, shift: e.mods.shift })) }
+            if n > 0 { return .Send(Msg.Key(atelier.Key { ch: n, ctrl: e.mods.ctrl, alt: e.mods.opt, shift: e.mods.shift })) }
             if key is .Char { ch } {
                 if e.mods.cmd { return .Send(Msg.Cmd { ch: if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }, shift: e.mods.shift || ch >= 'A' && ch <= 'Z' }) }
-                if e.mods.ctrl { return .Send(Msg.Key(nz.Key { ch: if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }, ctrl: true })) }
+                if e.mods.ctrl { return .Send(Msg.Key(atelier.Key { ch: if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }, ctrl: true })) }
             }
             .Pass
         }
@@ -78,13 +78,13 @@ priv fn heard(e: ui.InputEvent) -> ui.Reply<Msg> {
 
 impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) {
-        let th = nz.THEMES[a.f.s.theme]
+        let th = atelier.THEMES[a.f.s.theme]
         let ground = v.style(ui.Style { bg: .Some(colour(th.ground, 1.0)), clip_children: true, snap_children: true })
         let still = !a.f.s.moves || a.f.still
         let over = a.f.s.mode is .Find | .Help | .Sure | .Command | .Save | .Rename | .Settings | .Leaving || a.f.s.info
         let come = if over { 1.0 } else { 0.0 }
-        if !still { come = nz.clampf(v.spring("over", come.to_f32(), ui.motion.SWIFT).to_f64(), 0.0, 1.0) }
-        v.stack("noz", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
+        if !still { come = atelier.clampf(v.spring("over", come.to_f32(), ui.motion.SWIFT).to_f64(), 0.0, 1.0) }
+        v.stack("Atelier", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
             for layer in 0..4u64 {
                 // What opens comes up a little as it does.
                 let rise = if layer == CARDS && over { ((1.0 - come) * 9.0).to_f32() } else { 0.0 }
@@ -99,7 +99,7 @@ impl ui.App<Msg> for App {
     }
 
     fn on(mut a: App, m: Msg, mut cmds: ui.Cmds<Msg>) {
-        if m is .Start { cmds.focus(ui.key("noz")) } else { a.inbox.push(m.clone()) }
+        if m is .Start { cmds.focus(ui.key("Atelier")) } else { a.inbox.push(m.clone()) }
     }
 }
 
@@ -163,16 +163,16 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
 
 pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.ProcSys, Cocoa } {
-        nz.start_small()
+        atelier.start_small()
         start()
     }
 }
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.3.1"
 
-priv const USAGE: str = "noz, for looking at pictures and changing them
+priv const USAGE: str = "Atelier, for looking at pictures and changing them
 
-  noz [pictures or folders]
+  atelier [pictures or folders]
   --theme NAME      start with these colours
   --keys KEYS       press these keys first (~ is Enter, ^ is Esc)
   --shot FILE.png   draw the window into a file and leave
@@ -183,35 +183,35 @@ priv const USAGE: str = "noz, for looking at pictures and changing them
 /// Where the letters are: in the app, beside the program, or in its source.
 fn fonts() -> str needs { std.sys.Host } { kept("fonts", "Geist-Regular.ttf") }
 
-/// Where a kind of thing that came with noz is: the folder that has `one` in it.
+/// Where a kind of thing that came with Atelier is: the folder that has `one` in it.
 fn kept(what: str, one: str) -> str needs { std.sys.Host } {
     let me: str = std.sys.Process.self_path() ?? ""
     let up = std.path.parent(me) ?? "."
-    for d in ["$up/../Resources/$what", "$up/../share/noz/$what", "$up/../../assets/$what", "assets/$what"] { if std.sys.Fs.exists("$d/$one") ?? false { return d.clone() } }
+    for d in ["$up/../Resources/$what", "$up/../share/atelier/$what", "$up/../../assets/$what", "assets/$what"] { if std.sys.Fs.exists("$d/$one") ?? false { return d.clone() } }
     ""
 }
 
 /// Reads the paintings that are about to be seen, and lets go of them after.
 fn App.hang(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
     let start = a.f.s.docs.len() == 0 || a.f.s.mode is .Welcome
-    let d = kept("art", "noz.jpg")
-    let of = nz.THEMES[a.f.s.theme].id.clone()
+    let d = kept("art", "atelier.jpg")
+    let of = atelier.THEMES[a.f.s.theme].id.clone()
     if start && a.f.art_of != of {
         a.f.art_of = of.clone()
         a.f.art = .None
         if painting("$d/$of.jpg") is .Some(p) {
-            nz.quiet_art(mut p, nz.THEMES[a.f.s.theme].ground)
+            atelier.quiet_art(mut p, atelier.THEMES[a.f.s.theme].ground)
             a.f.art = .Some(move p)
         }
     } else if !start && !a.f.art_of.is_empty() { a.f.art = .None; a.f.art_of = "" }
     let picks = a.f.s.mode is .Find && a.f.s.list is .Themes || a.f.s.mode is .Welcome && a.f.s.step_at <= 1
-    if picks && a.f.arts.len() == 0 { for t in nz.THEMES { a.f.arts.push(painting("$d/small/${t.id}.jpg") ?? nz.blank(1, 1)) } }
+    if picks && a.f.arts.len() == 0 { for t in atelier.THEMES { a.f.arts.push(painting("$d/small/${t.id}.jpg") ?? atelier.blank(1, 1)) } }
     else if !picks && a.f.arts.len() > 0 { a.f.arts.clear() }
 }
 
 fn painting(path: str) -> Option<image.Image> needs { std.sys.Host } {
     let b = (try std.sys.Fs.read(path)).ok()
-    if b is .Some(q) { (try image.decode(q, nz.CAPS)).ok() } else { .None }
+    if b is .Some(q) { (try image.decode(q, atelier.CAPS)).ok() } else { .None }
 }
 
 fn dress(mut sh: ui.Window) needs { std.sys.Host, ui.WindowHost } {
@@ -247,7 +247,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
                 return 0
             }
             "-V" | "--version" => {
-                let _ = try std.sys.Stdio.write_out("noz $VERSION\n")
+                let _ = try std.sys.Stdio.write_out("Atelier $VERSION\n")
                 return 0
             }
             "--keys" => { keys = v; i += 1 }
@@ -258,8 +258,8 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
             "--size" => {
                 let p = v.split("x")
                 if p.len() == 2 {
-                    w = nz.clampf(std.num.parse_f64(p[0]) ?? w, 480.0, 6000.0)
-                    h = nz.clampf(std.num.parse_f64(p[1]) ?? h, 360.0, 4000.0)
+                    w = atelier.clampf(std.num.parse_f64(p[0]) ?? w, 480.0, 6000.0)
+                    h = atelier.clampf(std.num.parse_f64(p[1]) ?? h, 360.0, 4000.0)
                 }
                 i += 1
             }
@@ -268,17 +268,19 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     }
     let quiet = !shot.is_empty()
     let home = std.sys.Env.var_non_empty("HOME") ?? ""
-    let s = nz.Session { tilde: home.clone(), direct: false }
-    s.read_state("${std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "$home/.local/state"}/noz")
+    let s = atelier.Session { tilde: home.clone(), direct: false }
+    let kept = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "$home/.local/state"
+    if !quiet { atelier.bring_over("$kept/noz", "$kept/atelier") }
+    s.read_state("$kept/atelier")
     // A picture of the window leaves nothing behind.
     if quiet { s.store = "" }
     s.read_rc(std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "")
-    if nz.theme_at(theme) is .Some(t) { s.theme = t }
+    if atelier.theme_at(theme) is .Some(t) { s.theme = t }
     let mode: ui.SurfaceMode = if quiet { .Headless { scale: ui.BackingScale.Retina2x } } else { .Standard { min_w_pt: 480.0, min_h_pt: 360.0, tabbed: true, unified_toolbar: true, start_hidden: hidden } }
-    let look: ui.tokens.Theme = if nz.THEMES[s.theme].light { .Light } else { .Dark }
-    let sh = ui.Window.open(w.to_f32(), h.to_f32(), "noz", look, mode)
+    let look: ui.tokens.Theme = if atelier.THEMES[s.theme].light { .Light } else { .Dark }
+    let sh = ui.Window.open(w.to_f32(), h.to_f32(), "Atelier", look, mode)
     if !sh.is_open() {
-        std.sys.Stdio.eprintln("noz couldn’t open a window")
+        std.sys.Stdio.eprintln("Atelier couldn’t open a window")
         return 2
     }
     dress(mut sh)
@@ -290,7 +292,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
     if !keys.is_empty() || quiet { a.f.s.work_now() }
     for k in 0..keys.len() {
         let c = keys.byte(k).to_u32()
-        a.f.s.press(nz.key(if c == '~' { nz.ENTER } else if c == '^' { nz.ESC } else if c == '\t' { nz.TAB } else { c }))
+        a.f.s.press(atelier.key(if c == '~' { atelier.ENTER } else if c == '^' { atelier.ESC } else if c == '\t' { atelier.TAB } else { c }))
         a.f.fit()
         a.f.s.work_now()
     }
@@ -310,12 +312,12 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
         sh.close()
         return if ok { 0 } else { 1 }
     }
-    let jobs: std.sync.Channel<nz.Job> = std.sync.Channel.new(0)
-    let done: std.sync.Channel<nz.Done> = std.sync.Channel.new(0)
+    let jobs: std.sync.Channel<atelier.Job> = std.sync.Channel.new(0)
+    let done: std.sync.Channel<atelier.Done> = std.sync.Channel.new(0)
     scope {
-        let t1 = fork { nz.hand(jobs, done) }
-        let t2 = fork { nz.hand(jobs, done) }
-        let t3 = fork { nz.hand(jobs, done) }
+        let t1 = fork { atelier.hand(jobs, done) }
+        let t2 = fork { atelier.hand(jobs, done) }
+        let t3 = fork { atelier.hand(jobs, done) }
         live(mut a, mut sh, mut sc, jobs, done)
         std.sync.Channel.close(jobs)
         std.tasks.Task.join_ok(move t1)
@@ -329,7 +331,7 @@ fn start() -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.deskto
 }
 
 /// From the first frame to the last.
-fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Channel<nz.Job>, done: std.sync.Channel<nz.Done>) needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host, Cocoa } {
+fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Channel<atelier.Job>, done: std.sync.Channel<atelier.Done>) needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, ui.desktop.Host, Cocoa } {
     let text = ui.OutlineText { advance: 8.5 }
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let drawn: u64 = 0
@@ -407,7 +409,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
         }
         if a.f.s.theme != themed {
             // Telling the system takes a while, so only when it would look different to it.
-            if nz.THEMES[themed].light != nz.THEMES[a.f.s.theme].light { let _ = sh.set_theme(if nz.THEMES[a.f.s.theme].light { .Light } else { .Dark }) }
+            if atelier.THEMES[themed].light != atelier.THEMES[a.f.s.theme].light { let _ = sh.set_theme(if atelier.THEMES[a.f.s.theme].light { .Light } else { .Dark }) }
             themed = a.f.s.theme
         }
         if a.f.s.rev != drawn || a.f.moving() || a.f.more || a.f.ghosts.len() > 0 {
@@ -415,7 +417,7 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             a.f.lay(mut sh)
             drawn = a.f.s.rev
             sc.invalidate()
-            let name = if a.f.s.docs.len() > 0 { a.f.s.docs[a.f.s.sheet_or_here()].name.clone() } else { "noz" }
+            let name = if a.f.s.docs.len() > 0 { a.f.s.docs[a.f.s.sheet_or_here()].name.clone() } else { "Atelier" }
             if name != title {
                 // The bar draws its own name; this one is for the system's window list.
                 let _ = sh.set_title(name)
@@ -450,7 +452,7 @@ fn App.know(mut a: App) needs { std.sys.Host, std.tasks.Tasks } {
     let mark = "$d ${a.f.s.docs[d].rev} $there"
     if mark == a.f.hues_of { return }
     a.f.hues_of = mark
-    a.f.hues = if there { nz.palette_of(a.f.s.whole_pic(d, 96, 96)) } else { [] }
+    a.f.hues = if there { atelier.palette_of(a.f.s.whole_pic(d, 96, 96)) } else { [] }
 }
 
 /// The window's own buttons stand in the bar. In the calm mode they come for a pointer that looks for them.
@@ -521,7 +523,7 @@ fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks } {
                 let i: u64 = 0
                 while i < t.len() {
                     let c = std.text.scalar_at(t, i)
-                    if c >= 32 { a.f.s.press(nz.key(c)) }
+                    if c >= 32 { a.f.s.press(atelier.key(c)) }
                     i += std.num.max(std.text.scalar_len(t.byte(i)), 1)
                 }
             }
@@ -532,7 +534,7 @@ fn App.take(mut a: App, m: Msg) needs { std.sys.Fs, std.tasks.Tasks } {
             a.f.s.rev += 1
         }
         .Away => {
-            a.f.at = nz.p2(0.0 - 1.0, 0.0 - 1.0)
+            a.f.at = atelier.p2(0.0 - 1.0, 0.0 - 1.0)
             a.stirred = 0
             a.f.s.rev += 1
         }
@@ -557,7 +559,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     // The rest puts away what is open first.
     let was = a.f.s.mode
     let list = a.f.s.list
-    if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(nz.ESC) }
+    if was is .Find | .Command | .Search | .Save | .Rename | .Help | .Sure | .Settings | .Leaving | .Words { a.key(atelier.ESC) }
     // A second press of what opened something closes it.
     if was is .Settings && ch == ',' { return }
     if was is .Find && (ch == 'k' && (list is .Pictures) || ch == 'n' && !shift && (list is .Folders) || ch == 'p' && (list is .Actions) || ch == 't' && (list is .Themes)) { return }
@@ -574,7 +576,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
     if a.f.s.docs.len() == 0 { return }
     match ch {
         'e' => {
-            if a.f.s.mode is .Sheet { a.key(nz.ENTER) }
+            if a.f.s.mode is .Sheet { a.key(atelier.ENTER) }
             a.f.s.run("editing")
         }
         's' => a.f.s.run(if shift { "saveas" } else { "w" })
@@ -597,14 +599,14 @@ fn App.chord(mut a: App, ch: u32, shift: bool) needs { std.sys.Fs, std.tasks.Tas
 /// ⌘W: closes a split, or goes to all the pictures; there it closes the window.
 fn App.close_one(mut a: App) needs { std.sys.Fs, std.tasks.Tasks } {
     if a.f.s.docs.len() == 0 || a.f.s.sheet_whole() { a.f.s.leave(false); return }
-    if a.f.s.mode is .Adjust | .Looks | .Area | .Crop | .Pen | .Shape | .Move { for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(nz.ESC) } } }
+    if a.f.s.mode is .Adjust | .Looks | .Area | .Crop | .Pen | .Shape | .Move { for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(atelier.ESC) } } }
     if a.f.s.editing { a.f.s.stop_editing() }
     a.f.s.shut()
 }
 
 fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: bool) needs { std.sys.Fs, std.tasks.Tasks } {
     let listed = a.f.s.mode is .Help | .Find | .Settings
-    let over = a.f.under(nz.p2(x, y))
+    let over = a.f.under(atelier.p2(x, y))
     let looks = a.f.s.mode is .Looks && (if over is .Some(h) { h is .Look(_) | .Away } else { false })
     let sheet = a.f.s.sheeted() && (a.f.s.mode is .Sheet) && !a.f.s.peek
     if sheet && zoom {
@@ -616,7 +618,7 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
         let step = if !fine { 1.0 } else if looks { 44.0 } else if listed { 30.0 } else if a.f.s.compact { 52.0 } else { 90.0 }
         while a.scrolled.abs() >= step {
             let down = a.scrolled > 0.0
-            if listed || looks { a.key(if down { nz.DOWN } else { nz.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
+            if listed || looks { a.key(if down { atelier.DOWN } else { atelier.UP }) } else { a.f.s.roll(if down { 1 } else { 0 - 1 }) }
             a.scrolled -= if down { step } else { 0.0 - step }
         }
         return
@@ -634,30 +636,30 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
 fn App.pane_at(a: App, x: f64, y: f64) -> Option<(u64, f64, f64)> {
     for p in a.f.s.places() {
         let c = a.f.canvas(p)
-        if c.holds(nz.p2(x, y)) { return .Some((p.pane, (x - c.x) * a.f.scale, (y - c.y) * a.f.scale)) }
+        if c.holds(atelier.p2(x, y)) { return .Some((p.pane, (x - c.x) * a.f.scale, (y - c.y) * a.f.scale)) }
     }
     .None
 }
 
 fn App.slide_to(mut a: App, i: u64, x: f64) {
     let (from, w) = a.f.track()
-    let s = nz.SLIDERS[i]
-    let v = s.lo + (nz.clampf((x - from) / w, 0.0, 1.0) * (s.hi - s.lo).to_f64()).round().to_i64()
+    let s = atelier.SLIDERS[i]
+    let v = s.lo + (atelier.clampf((x - from) / w, 0.0, 1.0) * (s.hi - s.lo).to_f64()).round().to_i64()
     // It holds on a little to where it changes nothing.
     if (v - s.rest).abs() <= 2 { v = s.rest }
     a.f.s.slide_set(i, v)
 }
 
-fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool) needs { std.sys.Fs, std.tasks.Tasks } {
-    if a.f.at != nz.p2(x, y) || !(how is .Move) { a.stirred = std.perf.now_ns() }
+fn App.point(mut a: App, how: atelier.Poke, x: f64, y: f64, clicks: u32, add: bool) needs { std.sys.Fs, std.tasks.Tasks } {
+    if a.f.at != atelier.p2(x, y) || !(how is .Move) { a.stirred = std.perf.now_ns() }
     let was = a.f.under(a.f.at)
     let had = a.f.at
-    a.f.at = nz.p2(x, y)
+    a.f.at = atelier.p2(x, y)
     let hit = a.f.under(a.f.at)
     if hit != was || (a.f.s.mode is .Pen | .Shape) { a.f.s.rev += 1 }
     // Rows without a zone of their own light up as well.
     if how is .Move && a.f.s.compact && a.f.s.sheeted() && had.y != y { a.f.s.rev += 1 }
-    let how2: nz.Poke = if how is .Move && a.down { .Drag } else { how }
+    let how2: atelier.Poke = if how is .Move && a.down { .Drag } else { how }
     if how is .Down { a.down = true }
     if how is .Up {
         a.down = false
@@ -676,12 +678,12 @@ fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool) n
     }
     if a.f.s.docs.len() == 0 { return }
     if a.f.s.mode is .Sheet && a.f.s.peek {
-        if how2 is .Down && clicks == 2 { a.key(nz.ENTER) }
+        if how2 is .Down && clicks == 2 { a.key(atelier.ENTER) }
         return
     }
     if a.f.s.mode is .Sheet {
         let r = a.f.s.sheet_room()
-        let at = nz.p2(x, y - a.f.top())
+        let at = atelier.p2(x, y - a.f.top())
         if how2 is .Down { if r.holds(at) { a.f.s.tap(at.x, at.y, add) } else if a.pane_at(x, y) is .Some((p, _, _)) { a.f.s.look_at(p) } }
         return
     }
@@ -697,8 +699,8 @@ fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool) n
     }
     if a.pane_at(x, y) is .Some((p, px, py)) {
         if how2 is .Down && clicks == 2 && a.f.s.mode is .Normal {
-            a.f.s.press(nz.key(if a.f.s.panes[p].zoom > 0.0 { '0' } else { 'z' }))
-            if a.f.s.panes[p].zoom == 0.0 { a.f.s.press(nz.key('1')) }
+            a.f.s.press(atelier.key(if a.f.s.panes[p].zoom > 0.0 { '0' } else { 'z' }))
+            if a.f.s.panes[p].zoom == 0.0 { a.f.s.press(atelier.key('1')) }
             return
         }
         a.f.s.point(how2, p, px, py)
@@ -706,22 +708,22 @@ fn App.point(mut a: App, how: nz.Poke, x: f64, y: f64, clicks: u32, add: bool) n
     }
 }
 
-fn App.key(mut a: App, c: u32) needs { std.sys.Fs, std.tasks.Tasks } { a.f.s.press(nz.key(c)) }
+fn App.key(mut a: App, c: u32) needs { std.sys.Fs, std.tasks.Tasks } { a.f.s.press(atelier.key(c)) }
 
 fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std.tasks.Tasks } {
     match h {
         .Browse => a.f.s.asks.push(.Pick)
         .Folder => a.f.s.ask_folder()
         // A theme that was tried on goes back, as with Esc.
-        .Out => a.key(nz.ESC)
-        .Yes => a.key(nz.ENTER)
+        .Out => a.key(atelier.ESC)
+        .Yes => a.key(atelier.ENTER)
         .No => a.key('n')
         .Key(c) => a.key(c)
         .Back(i) => a.f.s.set_back(i)
         .Tint(i) => { a.rest_on(.Tints); a.f.s.set_tint(i) }
         .Ratio(i) => { a.rest_on(.Shapes); a.f.s.set_ratio(i) }
         .Form(i) => { a.rest_on(.Forms); a.f.s.set_form(i) }
-        .Hue(i) => if i < a.f.hues.len() { a.f.s.asks.push(.CopyText(nz.hex(a.f.hues[i]))) }
+        .Hue(i) => if i < a.f.hues.len() { a.f.s.asks.push(.CopyText(atelier.hex(a.f.hues[i]))) }
         .Dress(i) => a.f.s.theme = i
         .Tiles | .List => if a.f.s.compact != (h is .List) { a.key('c') }
         .Go(i) => {
@@ -730,17 +732,17 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
         }
         .Tool(i) => {
             let edit = a.f.s.editing
-            let t = if edit { nz.EDITING[i].clone() } else { nz.LOOKING[i].clone() }
+            let t = if edit { atelier.EDITING[i].clone() } else { atelier.LOOKING[i].clone() }
             // A tool that is open closes on a second press.
             let lit = if edit { if a.f.s.tool_open() is .Some(k) { k == i } else { false } } else { t.does == "a" && a.f.s.mode is .Adjust || t.does == "t" && a.f.s.mode is .Looks }
-            for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(nz.ESC) } }
+            for _ in 0..3u64 { if !(a.f.s.mode is .Normal) { a.key(atelier.ESC) } }
             if edit { a.f.s.tool_at = i }
             if !lit { a.key(t.does.byte(0).to_u32()) }
         }
         .Slide(i) => {
             a.f.s.slider = i
             a.slides = false
-            if clicks == 2 { a.f.s.slide_set(i, nz.SLIDERS[i].rest) } else {
+            if clicks == 2 { a.f.s.slide_set(i, atelier.SLIDERS[i].rest) } else {
                 let (from, w) = a.f.track()
                 if x >= from - 8.0 && x <= from + w + 8.0 { a.slides = true; a.slide_to(i, x) }
             }
@@ -754,7 +756,7 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
             // Colours are looked at first, and taken with a second press.
             let taken = !(a.f.s.list is .Themes) || !(a.f.s.mode is .Find) || a.f.s.item is .Some(k) && k == i
             a.f.s.choose(i)
-            if taken { a.key(nz.ENTER) }
+            if taken { a.key(atelier.ENTER) }
         }
         .Opt(i) => {
             let all = a.f.s.rows()
@@ -779,7 +781,7 @@ fn App.step_row(mut a: App, i: u64, by: i64) needs { std.sys.Fs, std.tasks.Tasks
 }
 
 /// Rests the choice in the open tool on its row of kind `k`.
-fn App.rest_on(mut a: App, k: nz.RowKind) {
+fn App.rest_on(mut a: App, k: atelier.RowKind) {
     let all = a.f.s.rows()
     for i in 0..all.len() { if all[i].kind == k { a.f.s.opt_at = i } }
 }
@@ -789,13 +791,13 @@ fn hang(path: str) -> bool needs { std.sys.Host, Cocoa } {
     if on_mac() { return mac_wallpaper(path) }
     let url = "file://${path.replace("%", "%25").replace(" ", "%20").replace("#", "%23")}"
     let desk = std.sys.Env.var_non_empty("XDG_CURRENT_DESKTOP") ?? ""
-    if desk.contains("KDE") { return nz.ran(["plasma-apply-wallpaperimage", path.clone()]) }
-    if desk.contains("XFCE") || desk.contains("LXQt") { return nz.ran(["feh", "--bg-fill", path.clone()]) }
+    if desk.contains("KDE") { return atelier.ran(["plasma-apply-wallpaperimage", path.clone()]) }
+    if desk.contains("XFCE") || desk.contains("LXQt") { return atelier.ran(["feh", "--bg-fill", path.clone()]) }
     // GNOME keeps one for the day and one for the night.
-    let a = nz.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", url.clone()])
-    let _ = nz.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", url.clone()])
+    let a = atelier.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", url.clone()])
+    let _ = atelier.ran(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", url.clone()])
     if a { return true }
-    nz.ran(["feh", "--bg-fill", path.clone()])
+    atelier.ran(["feh", "--bg-fill", path.clone()])
 }
 
 /// Does what the session asked of the world outside.
@@ -820,7 +822,7 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
                 if files.len() > 0 { a.f.s.open(files) } else { a.f.s.say("No picture files have been copied") }
             }
             .Trash(all) => {
-                let gone = nz.throw_away(all, a.f.s.tilde)
+                let gone = atelier.throw_away(all, a.f.s.tilde)
                 a.f.s.binned(gone)
                 if gone.len() < all.len() { a.f.s.warn("Not everything could be moved to the bin") }
             }
@@ -846,7 +848,7 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
 
 /// Opens what was chosen in the system's own window.
 fn App.take_in(mut a: App, files: Vec<str>) needs { std.sys.Fs, std.tasks.Tasks } {
-    if a.f.s.mode is .Find { a.key(nz.ESC) }
+    if a.f.s.mode is .Find { a.key(atelier.ESC) }
     let st = (try std.sys.Fs.stat(files[0])).ok()
     let folder = if st is .Some(x) { x.kind is .Dir } else { false }
     if folder && files.len() == 1 { a.f.s.move_to(files[0]) } else { a.f.s.open(files) }

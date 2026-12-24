@@ -1,5 +1,5 @@
 /// A small TrueType reader: letters to outlines, and outlines to straight lines.
-namespace nz
+namespace atelier
 
 pub struct Font {
     data: Vec<u8>

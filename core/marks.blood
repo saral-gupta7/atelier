@@ -1,5 +1,5 @@
 /// Arrows, pen lines, boxes and words, drawn into pixels.
-namespace nz
+namespace atelier
 
 /// Lays a colour over straight RGBA through a mask, inside `clip`.
 fn ink(mut out: image.Image, m: Mask, tint: u32, strength: f64, clip: Box4) {

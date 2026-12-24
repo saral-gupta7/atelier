@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=noz
+Name=Atelier
 Comment=Look at pictures, and change them
-Exec=noz %F
-Icon=noz
+Exec=atelier %F
+Icon=atelier
 Categories=Graphics;Viewer;
 MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;
 Terminal=false

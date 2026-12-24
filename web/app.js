@@ -1,6 +1,6 @@
 "use strict"
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)]
-const { t: THEMES, c: CUES, crop: CROP } = window.NOZ
+const { t: THEMES, c: CUES, crop: CROP } = window.ATELIER
 const still = matchMedia("(prefers-reduced-motion:reduce)").matches
 const root = document.documentElement
 if (still) root.classList.add("still")
@@ -182,7 +182,7 @@ function tell() {
   words.forEach((w, i) => { const t = clamp(p * (words.length + 5) - i, 0, 5) / 5; if (w.t === t) return; w.t = t; w.style.setProperty("--o", w.src ? t : mix(.2, 1, t)); if (w.src) { const o = out(t); w.style.setProperty("--k", mix(.3, 1, o)); w.style.setProperty("--t", mix(-24, i % 2 ? 4 : -4, o) + "deg") } })
 }
 
-/* A small noz to try. */
+/* A small Atelier to try. */
 const desk = $(".desk"), shown = $(".mat img"), caps = $(".caps"), what = $(".what")
 const TRY = [["8", "dancing-fox"], ["red-fuji", "red-fuji"], ["10", "lake-misaka"], ["6", "night-snow"], ["4", "hakone"], ["3", "full-moon"]]
 const LOOKS = [["none", "none"], ["greyscale", "grayscale(1)"], ["sepia", "sepia(.85)"], ["invert", "invert(1)"], ["noir", "grayscale(1) contrast(1.7)"], ["vivid", "saturate(1.9) contrast(1.08)"], ["fade", "contrast(.72) brightness(1.15) saturate(.7)"]]
@@ -227,7 +227,7 @@ function spread(i) {
   strips.forEach((b, k) => { b.style.transform = `translateX(${k * slim + (k > i ? wide - slim : 0)}px)`; b.firstChild.style.transform = `translateX(${k === i ? 0 : -(wide - slim) * .3}px)`; b.ariaPressed = k === i })
   const [name, of, ground, ink, soft] = THEMES[i], room = $(".themes"), which = $(".which")
   room.style.setProperty("--ground", ground); room.style.setProperty("--ink", ink); room.style.setProperty("--soft", soft)
-  if (which.now !== i) { which.now = i; $("b", which).textContent = name; $("span", which).textContent = of || "The one noz comes with"; which.classList.remove("new"); void which.offsetWidth; which.classList.add("new") }
+  if (which.now !== i) { which.now = i; $("b", which).textContent = name; $("span", which).textContent = of || "The one Atelier comes with"; which.classList.remove("new"); void which.offsetWidth; which.classList.add("new") }
 }
 strips.forEach((b, i) => { b.addEventListener("focus", () => spread(i)); b.addEventListener("click", () => spread(i)) })
 fan.addEventListener("pointermove", e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".fan button"); if (b && strips.indexOf(b) !== open) spread(strips.indexOf(b)) })

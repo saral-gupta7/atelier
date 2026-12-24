@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds noz for the Linux it runs on: dist/noz-linux-<arch>.tar.gz, with its graphics library beside it.
+# Builds Atelier for the Linux it runs on: dist/atelier-linux-<arch>.tar.gz, with its graphics library beside it.
 # Meant for a clean Ubuntu 22.04, as root:
 #   docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 scripts/linux.sh
 set -euo pipefail
@@ -40,30 +40,30 @@ blood test core
 # it on Linux. Built inside Blood's repository, `ui` is a neighbour instead and compiles.
 [ -d /tmp/blood-src ] || git -c advice.detachedHead=false clone -q --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood /tmp/blood-src
 for m in core app; do
-  rm -rf "/tmp/blood-src/apps/noz-$m"
-  cp -r "$m" "/tmp/blood-src/apps/noz-$m"
-  sed -i -E 's/, source: \.Blood//; s/, allow_callbacks: \[[^]]*\]//' "/tmp/blood-src/apps/noz-$m/package.blood"
+  rm -rf "/tmp/blood-src/apps/atelier-$m"
+  cp -r "$m" "/tmp/blood-src/apps/atelier-$m"
+  sed -i -E 's/, source: \.Blood//; s/, allow_callbacks: \[[^]]*\]//' "/tmp/blood-src/apps/atelier-$m/package.blood"
 done
-echo 'Workspace { members: ["std", "pkg/**", "apps/noz-core", "apps/noz-app"] }' > /tmp/blood-src/workspace.blood
-(cd /tmp/blood-src && blood build nozapp.main -o "$work/noz")
+echo 'Workspace { members: ["std", "pkg/**", "apps/atelier-core", "apps/atelier-app"] }' > /tmp/blood-src/workspace.blood
+(cd /tmp/blood-src && blood build atelierapp.main -o "$work/atelier")
 
-app="$work/noz-linux-$arch"
-mkdir -p "$app/bin" "$app/lib" "$app/share/noz/fonts" "$app/share/applications" "$app/share/icons/hicolor/512x512/apps"
-install -m755 "$work/noz" "$app/bin/noz"
-llvm-strip-19 "$app/bin/noz"
+app="$work/atelier-linux-$arch"
+mkdir -p "$app/bin" "$app/lib" "$app/share/atelier/fonts" "$app/share/applications" "$app/share/icons/hicolor/512x512/apps"
+install -m755 "$work/atelier" "$app/bin/atelier"
+llvm-strip-19 "$app/bin/atelier"
 cp /usr/local/lib/libwgpu_native.so "$app/lib/"
-patchelf --set-rpath '$ORIGIN/../lib' "$app/bin/noz"
-cp assets/icon.png "$app/share/icons/hicolor/512x512/apps/noz.png"
-cp assets/noz.desktop "$app/share/applications/"
-cp assets/fonts/* "$app/share/noz/fonts/"
-mkdir -p "$app/share/noz/art/small"
-cp assets/art/*.jpg "$app/share/noz/art/"
-cp assets/art/small/*.jpg "$app/share/noz/art/small/"
+patchelf --set-rpath '$ORIGIN/../lib' "$app/bin/atelier"
+cp assets/icon.png "$app/share/icons/hicolor/512x512/apps/atelier.png"
+cp assets/atelier.desktop "$app/share/applications/"
+cp assets/fonts/* "$app/share/atelier/fonts/"
+mkdir -p "$app/share/atelier/art/small"
+cp assets/art/*.jpg "$app/share/atelier/art/"
+cp assets/art/small/*.jpg "$app/share/atelier/art/small/"
 cp LICENSE README.md "$app/"
-tar -C "$work" -czf "dist/noz-linux-$arch.tar.gz" "noz-linux-$arch"
+tar -C "$work" -czf "dist/atelier-linux-$arch.tar.gz" "atelier-linux-$arch"
 
 # Draw one frame without a screen, so a build that cannot start never ships.
-"$app/bin/noz" --shot /tmp/shot.png assets/icon.png
+"$app/bin/atelier" --shot /tmp/shot.png assets/icon.png
 test -s /tmp/shot.png
-ldd "$app/bin/noz" | grep "not found" && exit 1
+ldd "$app/bin/atelier" | grep "not found" && exit 1
 ls -l dist

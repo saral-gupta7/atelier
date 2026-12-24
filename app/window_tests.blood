@@ -1,5 +1,5 @@
 /// That what the window hears reaches the session.
-namespace nozapp
+namespace atelierapp
 
 priv fn hear(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.FakeShell, i: ui.Input) {
     sc.input(mut a, i)
@@ -7,7 +7,7 @@ priv fn hear(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.FakeShell, i: ui.Inpu
 }
 
 test "keys, words and the pointer all come through" {
-    let a = App { f: Face { s: nz.Session {  } } }
+    let a = App { f: Face { s: atelier.Session {  } } }
     let sc = ui.Scene.open<Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
     let _ = sc.step(a, mut sh, ui.OutlineText { advance: 8.5 })
@@ -22,7 +22,7 @@ test "keys, words and the pointer all come through" {
     for m in a.inbox {
         got = "$got|${match m { .Key(k) => "key ${k.ch} ${k.ctrl}", .Text(t) => t.clone(), _ => "other" }}"
     }
-    assert got == "|key ${nz.ESC} false|key ${nz.TAB} false|key 32 false|r|key 119 true"
+    assert got == "|key ${atelier.ESC} false|key ${atelier.TAB} false|key 32 false|r|key 119 true"
     a.inbox.clear()
     hear(mut sc, mut a, mut sh, ui.Input.Down { x: 300.0, y: 200.0 })
     hear(mut sc, mut a, mut sh, ui.Input.Move { x: 320.0, y: 210.0 })
@@ -33,7 +33,7 @@ test "keys, words and the pointer all come through" {
 }
 
 priv fn shown(w: u64, h: u64) -> Vec<u8> {
-    let i = nz.blank(w, h)
+    let i = atelier.blank(w, h)
     for k in 0..w * h { i.pixels[k * 4 + 3] = 255; i.pixels[k * 4] = (k % 200).to_u8() }
     image.png_encode(i) ?? []
 }
@@ -47,28 +47,28 @@ test "splits, folders, crops and saves by the keys a window has" {
         std.sys.Fs.make_dir_all("/p/one")?
         std.sys.Fs.make_dir_all("/p/two")?
         for n in ["/p/one/a.png", "/p/one/b.png", "/p/two/c.png"] { std.sys.Fs.write(n, shown(400, 200))? }
-        let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
         a.f.fit()
         a.f.s.begin()
         assert a.f.s.mode is .Find
         // Esc leaves a way back in.
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         assert a.f.s.mode is .Normal
         cmd(mut a, 'n', false)
         assert a.f.s.mode is .Find
         words(mut a, "/p/one")
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.docs.len() == 2 && a.f.s.mode is .Sheet
         // ? shows the keys here too, and Esc comes back to the same place.
         words(mut a, "?")
         assert a.f.s.mode is .Help
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         assert a.f.s.mode is .Sheet
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.mode is .Normal
-        a.take(Msg.Key(nz.key(32)))
+        a.take(Msg.Key(atelier.key(32)))
         assert a.f.s.mode is .Sheet
-        a.take(Msg.Key(nz.key(32)))
+        a.take(Msg.Key(atelier.key(32)))
         assert a.f.s.mode is .Normal
         cmd(mut a, 'k', false)
         assert a.f.s.mode is .Find
@@ -77,14 +77,14 @@ test "splits, folders, crops and saves by the keys a window has" {
         cmd(mut a, 'd', false)
         assert a.f.s.open_panes() == 2 && a.f.s.mode is .Sheet
         words(mut a, "l")
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.docs[a.f.s.here()].name == "b.png"
-        a.take(Msg.Key(nz.Key { ch: 'h', ctrl: true }))
+        a.take(Msg.Key(atelier.Key { ch: 'h', ctrl: true }))
         assert a.f.s.docs[a.f.s.here()].name == "a.png"
         cmd(mut a, 'd', true)
         assert a.f.s.open_panes() == 3
         // A split nobody chose a picture for goes away again.
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         assert a.f.s.open_panes() == 2
         cmd(mut a, 'w', false)
         assert a.f.s.open_panes() == 1 && !a.f.s.quit
@@ -99,7 +99,7 @@ test "splits, folders, crops and saves by the keys a window has" {
         a.point(.Down, all.x, all.y + all.h * 0.5, 1, false)
         a.point(.Move, all.x + all.w * 0.25, all.y + all.h * 0.5, 0, false)
         a.point(.Up, all.x + all.w * 0.25, all.y + all.h * 0.5, 0, false)
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         let e = a.f.s.docs[a.f.s.here()].edit
         assert (e.w - 300.0).abs() < 3.0 && e.h == 200.0
         cmd(mut a, 's', false)
@@ -113,7 +113,7 @@ test "splits, folders, crops and saves by the keys a window has" {
 priv fn window() -> App needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/p/one")?
     for n in ["/p/one/a.png", "/p/one/b.png", "/p/one/c.png"] { std.sys.Fs.write(n, shown(400, 200))? }
-    let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+    let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
     a.f.fit()
     a.f.s.open(["/p/one"])
     a.f.fit()
@@ -135,12 +135,12 @@ test "the bars have a place of their own, and nothing is ever under them" {
         a.f.fit()
         let s = a.f.side()
         assert a.f.carded() && a.f.s.room.w == 1000.0 - SIDE && s.y == HEAD && s.y + s.h == 700.0 - FOOT && s.x + s.w == 1000.0
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         // Filters in a row stand between the picture and the bar.
         words(mut a, "tV")
         a.f.fit()
         assert !a.f.carded() && a.f.s.room.h == 700.0 - HEAD - FOOT - STRIP
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         cmd(mut a, '.', false)
         a.f.fit()
         // In the calm mode the picture has the whole window, and the same small space on every side.
@@ -163,7 +163,7 @@ test "⌘W closes a split, then goes to all the pictures, then leaves" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let a = window()?
         words(mut a, ":vs")
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         words(mut a, "ja")
         assert a.f.s.open_panes() == 2 && a.f.s.mode is .Adjust
         cmd(mut a, 'w', false)
@@ -181,13 +181,13 @@ test "without single letters, only the other keys do something" {
         a.f.s.letters = false
         words(mut a, "rfe")
         assert !a.f.s.editing && !a.f.s.docs[0].changed()
-        a.take(Msg.Key(nz.key(nz.RIGHT)))
+        a.take(Msg.Key(atelier.key(atelier.RIGHT)))
         assert a.f.s.here() == 1
         // What is typed into a line still arrives.
         cmd(mut a, 'k', false)
         words(mut a, "c.p")
         assert a.f.s.line.text == "c.p"
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         assert a.f.s.here() == 2
     }
 }
@@ -198,9 +198,9 @@ test "themes, settings, folders and copying by ⌘" {
         let was = a.f.s.theme
         cmd(mut a, 't', false)
         assert a.f.s.mode is .Find && a.f.s.list is .Themes
-        a.take(Msg.Key(nz.key(nz.RIGHT)))
+        a.take(Msg.Key(atelier.key(atelier.RIGHT)))
         assert a.f.s.theme != was
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         assert a.f.s.theme == was
         cmd(mut a, ',', false)
         assert a.f.s.mode is .Settings
@@ -240,11 +240,11 @@ test "a wheel zooms where the pointer is, two fingers move, and ⌘ with them zo
         a.take(Msg.Wheel { dx: 0.0, dy: 30.0, x: 300.0, y: 300.0, zoom: true, fine: true })
         assert a.f.s.zoom_of(0) < near
         // A pinch does the same, and in the sheet it makes the tiles larger.
-        a.f.at = nz.p2(300.0, 300.0)
+        a.f.at = atelier.p2(300.0, 300.0)
         let now = a.f.s.zoom_of(0)
         a.pinch(1.5)
         assert (a.f.s.zoom_of(0) / now - 1.5).abs() < 0.001
-        a.take(Msg.Key(nz.key(nz.TAB)))
+        a.take(Msg.Key(atelier.key(atelier.TAB)))
         let size = a.f.s.size
         a.pinch(1.6)
         assert a.f.s.size > size
@@ -255,7 +255,7 @@ test "whatever ⌘ opens is drawn at once" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         std.sys.Fs.make_dir_all("/p")?
         std.sys.Fs.write("/p/a.png", shown(400, 200))?
-        let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
         a.f.fit()
         a.f.s.open(["/p/a.png"])
         a.f.s.work_now()
@@ -273,24 +273,24 @@ test "a click tries a filter on, and only a second one or Keep it keeps it" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         std.sys.Fs.make_dir_all("/p")?
         std.sys.Fs.write("/p/a.png", shown(400, 200))?
-        let a = App { f: Face { s: nz.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
+        let a = App { f: Face { s: atelier.Session { store: "/state", tilde: "/p", welcomed: true }, w: 1000.0, h: 700.0 } }
         a.f.fit()
         a.f.s.open(["/p/a.png"])
         a.f.s.work_now()
         words(mut a, "t")
-        a.f.zones.push(Zone { at: nz.Box4 { x: 700.0, y: 100.0, w: 100.0, h: 100.0 }, hit: .Look(2), layer: 1 })
-        a.f.zones.push(Zone { at: nz.Box4 { x: 700.0, y: 300.0, w: 100.0, h: 100.0 }, hit: .Keep, layer: 1 })
+        a.f.zones.push(Zone { at: atelier.Box4 { x: 700.0, y: 100.0, w: 100.0, h: 100.0 }, hit: .Look(2), layer: 1 })
+        a.f.zones.push(Zone { at: atelier.Box4 { x: 700.0, y: 300.0, w: 100.0, h: 100.0 }, hit: .Keep, layer: 1 })
         a.take(Msg.Point { how: .Down, x: 750.0, y: 150.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Up, x: 750.0, y: 150.0, clicks: 1, add: false })
         assert a.f.s.look == 2 && a.f.s.trying() && a.f.s.mode is .Looks
-        a.take(Msg.Key(nz.key(nz.ESC)))
+        a.take(Msg.Key(atelier.key(atelier.ESC)))
         assert a.f.s.docs[0].edit.looks.len() == 0 && !a.f.s.docs[0].changed()
         words(mut a, "t")
         a.take(Msg.Point { how: .Down, x: 750.0, y: 150.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Up, x: 750.0, y: 150.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Down, x: 750.0, y: 350.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Up, x: 750.0, y: 350.0, clicks: 1, add: false })
-        assert a.f.s.docs[0].edit.looks == nz.rack_looks(2) && a.f.s.mode is .Normal
+        assert a.f.s.docs[0].edit.looks == atelier.rack_looks(2) && a.f.s.mode is .Normal
     }
 }
 
@@ -298,14 +298,14 @@ test "the name over a split goes to it, and its cross closes it" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic } {
         let a = window()?
         words(mut a, ":vs")
-        a.take(Msg.Key(nz.key(nz.ENTER)))
+        a.take(Msg.Key(atelier.key(atelier.ENTER)))
         a.f.fit()
         let one = a.f.s.focus
         let all = a.f.s.places()
         assert all.len() == 2 && a.f.s.room.cap > 0.0
         let other = if all[0].pane == one { all[1].pane } else { all[0].pane }
-        a.f.zones.push(Zone { at: nz.Box4 { x: 100.0, y: 50.0, w: 100.0, h: 20.0 }, hit: .Pane(other), layer: 0 })
-        a.f.zones.push(Zone { at: nz.Box4 { x: 300.0, y: 50.0, w: 20.0, h: 20.0 }, hit: .Shut(other), layer: 0 })
+        a.f.zones.push(Zone { at: atelier.Box4 { x: 100.0, y: 50.0, w: 100.0, h: 20.0 }, hit: .Pane(other), layer: 0 })
+        a.f.zones.push(Zone { at: atelier.Box4 { x: 300.0, y: 50.0, w: 20.0, h: 20.0 }, hit: .Shut(other), layer: 0 })
         a.take(Msg.Point { how: .Down, x: 150.0, y: 60.0, clicks: 1, add: false })
         a.take(Msg.Point { how: .Up, x: 150.0, y: 60.0, clicks: 1, add: false })
         assert a.f.s.focus == other && a.f.s.open_panes() == 2

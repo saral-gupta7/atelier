@@ -1,6 +1,6 @@
 /// What has been done to a picture. The file's own pixels are never touched: an `Edit` is a
 /// recipe, and drawing or saving follows it from the start.
-namespace nz
+namespace atelier
 
 /// A way of changing every colour in a picture.
 @derive(Copy, Eq)

@@ -1,5 +1,5 @@
 /// The Vim machine, driven the way a person would: with keys.
-namespace nz
+namespace atelier
 
 fn scene() -> Session needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
     std.sys.Fs.create_dir("/pics")?
@@ -63,12 +63,12 @@ test "W saves a copy and leaves the file alone" {
         let s = scene()?
         let first = std.sys.Fs.read("/pics/p1.png")?
         s.type("ei^:filter invert~W")
-        assert std.sys.Fs.exists("/pics/p1-noz.png")?
+        assert std.sys.Fs.exists("/pics/p1-atelier.png")?
         assert !s.docs[0].changed()
         assert std.sys.Fs.read("/pics/p1.png")? == first
-        s.type(":w p1-noz.png~")
+        s.type(":w p1-atelier.png~")
         assert s.bad
-        assert s.copy_name() == "p1-noz-2.png"
+        assert s.copy_name() == "p1-atelier-2.png"
     }
 }
 
@@ -790,6 +790,25 @@ test "folders that come and go aren't remembered" {
         s.keep_state()
         t.read_state("/state")
         assert t.recent.len() == 1
+    }
+}
+
+test "what was kept under the old name comes along, once" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/old/originals")?
+        std.sys.Fs.write("/old/originals/a.png", [1, 2, 3])?
+        std.sys.Fs.write_atomic("/old/state", "theme noz\nsize 1\n")?
+        bring_over("/old", "/new")
+        assert std.sys.Fs.read("/new/originals/a.png")? == [1, 2, 3]
+        assert std.sys.Fs.exists("/old/state")?
+        let s = Session {}
+        s.read_state("/new")
+        assert s.size == 1 && s.theme == 0
+        std.sys.Fs.write_atomic("/old/state", "size 4\n")?
+        bring_over("/old", "/new")
+        let t = Session {}
+        t.read_state("/new")
+        assert t.size == 1
     }
 }
 

@@ -1,6 +1,6 @@
-/// Colours: noz's own, and those of places out of stories. Many of them are Hush's as well. Each has a
+/// Colours: Atelier's own, and those of places out of stories. Many of them are Hush's as well. Each has a
 /// painting in `assets/art`, which the start page and the list of themes show.
-namespace nz
+namespace atelier
 
 pub struct Theme {
     pub name: str
@@ -21,7 +21,7 @@ pub struct Theme {
 pub const FIRST_THEMES: u64 = 15
 
 pub const THEMES: [Theme; 28] = [
-    Theme { name: "noz", id: "noz", of: "", light: false, ground: 0x0d0f11, panel: 0x17191c, strong: 0xf4f6f1, text: 0xcaced0, muted: 0x868c93, accent: 0xbfe6c0, warm: 0xffd08a }
+    Theme { name: "Atelier", id: "atelier", of: "", light: false, ground: 0x0d0f11, panel: 0x17191c, strong: 0xf4f6f1, text: 0xcaced0, muted: 0x868c93, accent: 0xbfe6c0, warm: 0xffd08a }
     Theme { name: "Comet Fall", id: "comet", of: "Your Name", light: false, ground: 0x101530, panel: 0x1a2042, strong: 0xf3f1fb, text: 0xcbcce4, muted: 0x9094ba, accent: 0xf5a3b7, warm: 0x7fd0f5 }
     Theme { name: "Gargantua", id: "gargantua", of: "Interstellar", light: false, ground: 0x0c0e13, panel: 0x161920, strong: 0xf3efe8, text: 0xcecbc6, muted: 0x8f9099, accent: 0xf2a65e, warm: 0x8fb4e8 }
     Theme { name: "Hollow Kingdom", id: "hollow", of: "Hollow Knight", light: false, ground: 0x0c1424, panel: 0x162036, strong: 0xf0f6fc, text: 0xc6d3e4, muted: 0x8493ac, accent: 0xa9dcf5, warm: 0xe6d3a0 }
@@ -54,6 +54,8 @@ pub const THEMES: [Theme; 28] = [
 /// The theme called `name`, by its name or id, however it is written.
 pub fn theme_at(name: str) -> Option<u64> {
     let want = name.trim().lower()
+    // What Atelier was called before, and its own theme with it.
+    if want == "noz" { return .Some(0) }
     if want.is_empty() { return .None }
     for i in 0..THEMES.len() {
         if THEMES[i].id == want || THEMES[i].name.lower() == want { return .Some(i) }

@@ -1,5 +1,5 @@
-/// What noz says and shows in words and small drawings.
-namespace nz
+/// What Atelier says and shows in words and small drawings.
+namespace atelier
 
 /// The name of what is going on, when it is worth saying.
 pub fn Session.mode_word(s: Session) -> str {
@@ -107,10 +107,12 @@ pub fn Item.doc_at(i: Item) -> u64 { i.doc }
 pub fn Session.splits_even(mut s: Session) { s.splits.even() }
 pub fn Session.usable(s: Session) -> bool { s.ready() }
 
-/// Runs `~/.config/noz/nozrc`, a command to a line. `"` starts a remark, as in Vim.
+/// Runs `~/.config/atelier/atelierrc`, a command to a line. `"` starts a remark, as in Vim.
 pub fn Session.read_rc(mut s: Session, config: str) needs { std.sys.Fs, std.tasks.Tasks } {
     let base = if config.is_empty() { "${s.tilde}/.config" } else { config.clone() }
-    let bytes = (try std.sys.Fs.read("$base/noz/nozrc")).ok()
+    let bytes = (try std.sys.Fs.read("$base/atelier/atelierrc")).ok()
+    // The one from when Atelier was called noz goes on working.
+    if bytes is .None { bytes = (try std.sys.Fs.read("$base/noz/nozrc")).ok() }
     if bytes is .Some(b) {
         let text = std.text.from_utf8_lossy(b)
         for l in text.split("\n") {

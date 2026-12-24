@@ -1,5 +1,5 @@
 /// From a file's pixels and an edit to the pixels on the screen, or in the file that is saved.
-namespace nz
+namespace atelier
 
 /// A picture, and smaller copies of it. The first may itself be smaller than the file: a copy the
 /// size of the screen is enough until somebody looks closer.

@@ -1,5 +1,5 @@
 /// Putting files where the system keeps what was thrown away, and showing them in their folder.
-namespace nz
+namespace atelier
 
 /// Moves files to the bin. Says which of them went.
 pub fn throw_away(paths: Vec<str>, tilde: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {

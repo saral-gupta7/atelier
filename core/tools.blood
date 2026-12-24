@@ -1,5 +1,5 @@
 /// The tools there are while editing, and the rows of the one that is open.
-namespace nz
+namespace atelier
 
 pub struct Tool { pub icon: str, pub key: str, pub name: str, pub does: str, pub gap: bool = false }
 

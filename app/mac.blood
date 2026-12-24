@@ -1,6 +1,6 @@
 /// The few things a Mac does that the window kit has no word for: pinching, the three round
 /// buttons, and the picture behind everything. Elsewhere all of it does nothing.
-namespace nozapp
+namespace atelierapp
 
 /// Objects and names of methods travel as plain numbers; 0 is nothing, and asking nothing is harmless.
 pub extern service Cocoa {

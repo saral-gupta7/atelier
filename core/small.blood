@@ -1,5 +1,5 @@
-/// Keeping what noz holds in memory small.
-namespace nz
+/// Keeping what Atelier holds in memory small.
+namespace atelier
 
 /// On a Mac, freed room for whole pictures stays with the program unless it was started with this
 /// set, and a folder of large photos leaves hundreds of megabytes behind. Starts the program over,
