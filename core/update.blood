@@ -1,0 +1,133 @@
+/// Whether there is a newer Atelier, and putting it in place of this one. This is the only thing that goes online: it
+/// asks GitHub for the number of the newest version, and gets that version when it is told to.
+namespace atelier
+
+pub const NEWEST: str = "https://github.com/saral-gupta7/atelier/releases/latest/download/atelier-macos-arm64.dmg"
+
+/// How putting a new one in place went.
+@derive(Copy, Eq)
+pub enum Got { In, Offline, Shut, Bad }
+
+/// What there is to say about a newer Atelier, in the corner.
+pub enum News { None, Asking, Newest, Lost, Out(str), Getting(str), Ready(str), Stuck(str, Got) }
+
+/// How long until it looks again by itself, in seconds, and how long after it couldn't.
+pub const EVERY: u64 = 21_600
+pub const SOON: u64 = 900
+
+/// The version in an address like …/releases/download/v0.1.2/atelier-macos-arm64.dmg, or nothing.
+pub fn version_in(url: str) -> str {
+    let w = url.trim().split("/releases/download/v")
+    if w.len() != 2 { return "" }
+    let v = w[1].split("/")[0].clone()
+    if is_version(v) { v } else { "" }
+}
+
+fn is_version(v: str) -> bool {
+    if v.is_empty() || v.len() > 20 { return false }
+    for i in 0..v.len() { let c = v.byte(i); if !(c >= '0' && c <= '9' || c == '.') { return false } }
+    true
+}
+
+/// Number by number: 0.1.10 is newer than 0.1.9.
+pub fn is_newer(a: str, than: str) -> bool {
+    let x = a.split(".")
+    let y = than.split(".")
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let p = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let q = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if p != q { return p > q }
+    }
+    false
+}
+
+/// Asks where the newest file is, and fetches nothing. GitHub sends whoever asks on to the file of its version, so
+/// that is all it takes; nothing is said about this Mac.
+pub const ASK: str = "/usr/bin/curl -q -s -m 15 -A atelier -o /dev/null -w '%{redirect_url}' $NEWEST"
+
+/// Gets the newest version and puts it where the app is: $1 the app, $2 the version that was told of. Should a newer
+/// one have come out since, that is the one that is got. The app that is there steps aside first and comes back if the
+/// new one can't be put down, so there is always one. The last line says which version it was.
+pub const PUT: str = """
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+app="$$1"; v="$$2"; dir="$$(dirname "$$app")"
+last="$$(curl -q -s -m 15 -A atelier -o /dev/null -w '%{redirect_url}' $NEWEST | sed -n 's|.*/releases/download/v\\([0-9.]*\\)/.*|\\1|p')"
+if [ -n "$$last" ] && [ "$$(printf '%s\\n%s\\n' "$$last" "$$v" | sort -V | tail -n 1)" = "$$last" ]; then v="$$last"; fi
+echo "$$v"
+[ -d "$$app" ] && [ -w "$$dir" ] && [ -w "$$app" ] || exit 3
+work="$$(mktemp -d "$${TMPDIR:-/tmp}/atelier-new.XXXXXX")" || exit 3
+new="$$dir/.atelier-new-$$$$.app"; old="$$dir/.atelier-old-$$$$.app"
+clean() { hdiutil detach -quiet -force "$$work/disk" 2>/dev/null; rm -rf "$$work" "$$new"; }
+trap clean EXIT; trap 'exit 5' HUP INT TERM
+curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-time 20 --speed-limit 2000 -m 240 -A atelier -o "$$work/new.dmg" "https://github.com/saral-gupta7/atelier/releases/download/v$$v/atelier-macos-arm64.dmg" || exit 4
+mkdir "$$work/disk"
+open_disk() { hdiutil attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$$work/disk" "$$work/new.dmg" </dev/null; }
+open_disk || { sleep 2; open_disk; } || exit 5
+[ -d "$$work/disk/Atelier.app" ] || exit 5
+ditto "$$work/disk/Atelier.app" "$$new" || exit 3
+codesign --verify --deep --strict "$$new" || exit 5
+[ "$$(plutil -extract CFBundleIdentifier raw "$$new/Contents/Info.plist")" = xyz.srlgpta.atelier ] || exit 5
+[ "$$("$$new/Contents/MacOS/atelier" --version)" = "Atelier $$v" ] || exit 5
+mv "$$app" "$$old" || exit 3
+mv "$$new" "$$app" || { mv "$$old" "$$app"; exit 3; }
+rm -rf "$$old"
+exit 0
+"""
+
+/// What a script that ended with `code` has to say about it.
+pub fn got_by(code: u64) -> Got { match code { 0 => .In, 4 => .Offline, 3 => .Shut, _ => .Bad } }
+
+/// Whether it is time to look, `now` in seconds. A clock that was put back doesn't make it wait for years.
+pub fn Session.due(s: Session, now: u64) -> bool { s.looks_up && s.welcomed && !s.app.is_empty() && (s.news is .None) && (s.checked > now || now >= s.checked + EVERY) }
+
+/// `asked`: somebody waits for the answer. Once a newer one is known, asking gets it, and once it is in place, asking
+/// opens it.
+pub fn Session.check_update(mut s: Session, asked: bool) {
+    s.rev += 1
+    if asked {
+        match s.news.clone() {
+            .Getting(_) | .Asking => return
+            .Out(v) => { if s.app.is_empty() { s.by_browser() } else { s.news = .Getting(v.clone()); s.asks.push(.Get(v.clone())) }; return }
+            .Stuck(_, _) => { s.by_browser(); return }
+            .Ready(_) => { s.again = true; s.leave(false); return }
+            _ => { s.news = .Asking; s.news_brief = false }
+        }
+    }
+    s.asks.push(.Newest(asked))
+}
+
+/// Where it can't put the new one down itself.
+fn Session.by_browser(mut s: Session) { s.asks.push(.Visit(NEWEST)); s.news = .None; s.say("Your browser has it now. Drag the new Atelier into Applications") }
+
+/// What GitHub said; nothing when it couldn't be asked. By itself Atelier tells of each version only once.
+pub fn Session.take_newest(mut s: Session, version: str, asked: bool, now: u64) {
+    if !version.is_empty() { s.checked = now; s.unkept = true }
+    if s.news is .Getting(_) | .Ready(_) | .Stuck(_, _) { return }
+    if !version.is_empty() && version == s.put { if asked { s.news = .Ready(version.clone()); s.rev += 1 }; return }
+    if !version.is_empty() && is_newer(version, s.version) {
+        if !asked && version == s.told { return }
+        s.told = version.clone()
+        s.news = .Out(version.clone())
+        s.news_brief = false
+        s.rev += 1
+        return
+    }
+    if !asked { return }
+    s.news = if version.is_empty() { .Lost } else { .Newest }
+    s.news_brief = true
+    s.rev += 1
+}
+
+pub fn Session.take_got(mut s: Session, version: str, how: Got) {
+    s.rev += 1
+    if how is .In {
+        s.put = version.clone()
+        s.told = version.clone()
+        s.unkept = true
+        s.news = .Ready(version.clone())
+    } else { s.news = .Stuck(version.clone(), how) }
+}
+
+/// Whether the news can be put away: not while something is being done.
+pub fn Session.can_hush(s: Session) -> bool { s.news is .Out(_) | .Ready(_) | .Stuck(_, _) | .Newest | .Lost }
+pub fn Session.hush_news(mut s: Session) { if s.can_hush() { s.news = .None; s.news_brief = false; s.rev += 1 } }

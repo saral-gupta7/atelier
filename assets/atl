@@ -1,0 +1,9 @@
+#!/bin/sh
+# atl: opens a folder or pictures in Atelier. The switch in Atelier's settings links to this file from
+# /usr/local/bin, so the command stays right when the app is updated.
+me="$0"
+while [ -L "$me" ]; do
+  to="$(readlink "$me")"
+  case "$to" in /*) me="$to" ;; *) me="$(dirname "$me")/$to" ;; esac
+done
+exec "$(dirname "$me")/../MacOS/atelier" --atl "$@"

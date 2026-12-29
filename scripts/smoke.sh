@@ -46,4 +46,26 @@ try "cut out" "$p/small.jpg" --keys 'Tcut~'
 try "hide what is private" "$p/small.jpg" --keys 'Thide~'
 try "flatten a page" "$p/small.jpg" --keys 'Tpage~'
 try "export" "$p/a.heic" --keys 'gx'
+
+# The command for terminals, through a link as the settings make one.
+mkdir "$work/bin" "$work/none"
+ln -s "$(cd "$what" && pwd)/Contents/Resources/atl" "$work/bin/atl"
+says() {
+  local name="$1" want="$2"; shift 2
+  local got; got="$(HOME="$work" "$work/bin/atl" "$@" 2>&1)"
+  if [[ "$got" == *"$want"* ]]; then echo "ok    $name"; else echo "FAIL  $name: $got"; bad=1; fi
+}
+says "atl says its version" "$("$app" --version)" --version
+says "atl on a folder without pictures" "There are no pictures in" "$work/none"
+says "atl on nothing" "There is nothing at" "$work/gone"
+says "atl on another kind of file" "can’t open" "$work/bin/atl"
+
+# A hidden Atelier that is open takes what atl hands over. Folders the system empties aren't remembered, so it is one of ours.
+here="$PWD/assets/art/small"
+HOME="$work" "$app" --hidden "$p" >/dev/null 2>&1 & open=$!
+sleep 4
+(cd "$here" && HOME="$work" "$work/bin/atl" --hidden) || bad=1
+for _ in $(seq 40); do grep -qsx "folder $here" "$XDG_STATE_HOME/atelier/state" && break; sleep 0.25; done
+if grep -qsx "folder $here" "$XDG_STATE_HOME/atelier/state"; then echo "ok    atl opens the folder it is in"; else echo "FAIL  atl opens the folder it is in"; bad=1; fi
+kill $open 2>/dev/null; wait $open 2>/dev/null
 exit $bad
