@@ -89,11 +89,11 @@ The result should be `atelier-macos-arm64.dmg: OK`. This shows that your file is
 
 ## Privacy and security
 
-**Your pictures stay on your Mac.** Atelier has no account, no adverts, no analytics and no automatic updates. It contains no code for connecting to the internet.
+**Your pictures stay on your Mac.** Atelier has no account, no adverts and no analytics. The only thing it goes online for is its own updates, and you can turn that off.
 
 | Question | Answer |
 |---|---|
-| Does it go online? | No. The app does not use any networking functions. |
+| Does it go online? | Only for updates. While it is open, it asks GitHub about every six hours for the number of the newest version. It sends nothing about you, your Mac or your pictures, though GitHub sees your IP address, as any website does. Turn off **Look for updates** in Settings (`⌘,`) to stop it. |
 | Where are faces, text and subjects recognised? | On your Mac, by Apple's Vision framework, which is part of macOS. |
 | Does it need an administrator password? | Not to run. macOS may ask for yours when you allow the app for the first time, and when you add or take away the optional `atl` command. |
 | Does it run in the background? | Only while it is open. It installs no login items, helpers or extensions. |
@@ -134,11 +134,10 @@ The `atl` command leaves a short note in `~/Library/Caches/xyz.srlgpta.atelier` 
 - Atelier is not sandboxed. Like many apps from outside the App Store, it can reach the files your user account can reach, within the limits macOS sets.
 - It has not been reviewed by an independent security auditor.
 - Automatic detection can miss things. Always check a picture yourself before you share it.
-- There is no automatic updater. New versions appear on the [Releases](https://github.com/saral-gupta7/atelier/releases) page.
 
 ### Check it yourself
 
-With Atelier in your Applications folder, this lists any common networking functions the app uses. It should print nothing:
+Atelier has no networking code of its own. It asks for updates with `curl`, which is part of macOS, and everything it runs for that is in [core/update.blood](core/update.blood). With Atelier in your Applications folder, this lists any common networking functions in the app itself. It should print nothing:
 
 ```sh
 nm -u /Applications/Atelier.app/Contents/MacOS/atelier | grep -iE "socket|getaddrinfo|URLSession|CFNetwork|nw_"
@@ -156,7 +155,7 @@ You don't need to learn the keys: the main actions have buttons too. Single-lett
 
 ## Open from the terminal
 
-Turn on **Command line tool** at the end of Settings (`⌘,`). macOS may ask for your password, because the command goes in `/usr/local/bin`. Atelier never sees the password.
+Turn on **Command line tool** in Settings (`⌘,`). macOS may ask for your password, because the command goes in `/usr/local/bin`. Atelier never sees the password.
 
 ```sh
 atl                  # the folder you are in
@@ -165,6 +164,17 @@ atl a.jpg b.png      # one or more pictures
 ```
 
 If Atelier is already open, the same window is used, and edits you haven't saved stay open. The command is a link to a small script inside the app, so it stays up to date when you update Atelier. Turn the setting off to take it away again.
+
+## Updates
+
+When a new version is out, a small note appears in the corner of the window. It appears once for each version. Click **Update** to install it, or close the note and carry on. If you skip a few versions, you only ever download the newest one.
+
+- Atelier downloads the update from this repository's releases, and checks that it is complete and is the version it asked for before it replaces the app. If anything goes wrong, the version you have stays.
+- The update is used the next time you open Atelier. **Restart** does that at once, and asks first if you have edits you haven't saved.
+- To check yourself, type `:update` in Atelier, or `atl --update` in Terminal.
+- To stop the checks, turn off **Look for updates** at the end of Settings (`⌘,`).
+
+Versions before 0.5.0 can't update themselves. [Download](#install) the new one once, and drag it into Applications.
 
 ## Keyboard shortcuts
 

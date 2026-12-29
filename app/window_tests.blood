@@ -200,6 +200,18 @@ test "without single letters, only the other keys do something" {
     }
 }
 
+test "the settings are scrolled, and the choice stays where it is" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let a = window()?
+        cmd(mut a, ',', false)
+        let was = a.f.s.set_at
+        a.wheel(0.0, 30.0, 400.0, 300.0, false, true)
+        assert a.f.set_top == 30.0 && a.f.s.set_at == was
+        a.wheel(0.0, 1.0, 400.0, 300.0, false, false)
+        assert a.f.set_top == 70.0 && a.f.s.set_at == was && (a.f.s.mode is .Settings)
+    }
+}
+
 test "themes, settings, folders and copying by ⌘" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let a = window()?

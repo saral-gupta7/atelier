@@ -1,0 +1,142 @@
+/// Asking for a newer Atelier, getting it, and starting it, all beside the window.
+namespace atelierapp
+
+/// The app, if a new one can be put in its place: not one that is on its disk still, or that the Mac runs from elsewhere.
+fn own_app() -> str needs { std.sys.Host } {
+    let app = app_path()
+    if app.starts_with("/Volumes/") || app.contains("/AppTranslocation/") { "" } else { app }
+}
+
+fn seconds() -> u64 needs { std.sys.Host } { std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 }
+
+/// Runs `script` off to the side. What it says goes into a file, with how it ended in the last line.
+fn aside(script: str, words: Vec<str>) -> str needs { std.sys.Host } {
+    let dir = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    let file = std.path.join(dir, "atelier-news-${std.perf.now_ns()}")
+    let line: Vec<str> = ["/bin/sh", "-c", "to=$$1; do=$$2; shift 2; ( /bin/sh -c \"$$do\" atelier \"$$@\" > \"$$to.part\"; printf '\\n%s' $$? >> \"$$to.part\"; /bin/mv \"$$to.part\" \"$$to\" ) </dev/null >/dev/null 2>&1 &", "atelier", file.clone(), script.clone()]
+    for w in words { line.push(w.clone()) }
+    if atelier.ran(line) { file } else { "" }
+}
+
+/// What such a file says, once it is there: the first line and how it ended.
+fn heard_from(file: str) -> Option<(str, u64)> needs { std.sys.Host } {
+    if file.is_empty() || !(std.sys.Fs.exists(file) ?? false) { return .None }
+    let all = std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? []).split("\n")
+    let _ = (try std.sys.Fs.remove(file)).ok()
+    .Some((all[0].trim(), std.num.parse_u64(all[all.len() - 1].trim()) ?? 9))
+}
+
+fn App.ask_newest(mut a: App, asked: bool) needs { std.sys.Host } {
+    if !a.asking.is_empty() { a.asked = a.asked || asked; return }
+    a.asked = asked
+    a.asking = if on_mac() { aside(atelier.ASK, []) } else { "" }
+    if a.asking.is_empty() { a.f.s.take_newest("", asked, 0) }
+}
+
+fn App.get_newest(mut a: App, version: str) needs { std.sys.Host } {
+    a.getting = aside(atelier.PUT, [a.f.s.app.clone(), version.clone()])
+    if a.getting.is_empty() { a.f.s.take_got(version, .Bad) }
+}
+
+/// Looks now and then, and hands on what has been heard.
+fn App.news_in(mut a: App) needs { std.sys.Host } {
+    let now = seconds()
+    if a.asking.is_empty() && now >= a.next_look && a.f.s.due(now) {
+        // When GitHub can't be reached it is asked again before long.
+        a.next_look = now + atelier.SOON
+        a.f.s.check_update(false)
+    }
+    if heard_from(a.asking) is .Some((said, _)) {
+        a.asking = ""
+        a.f.s.take_newest(atelier.version_in(said), a.asked, now)
+    }
+    if heard_from(a.getting) is .Some((said, code)) {
+        a.getting = ""
+        a.f.s.take_got(said, atelier.got_by(code))
+    }
+}
+
+/// Opens the new one where the old one was.
+fn again(s: atelier.Session, home: str, hidden: bool) needs { std.sys.Host } {
+    if s.app.is_empty() { return }
+    if s.docs.len() > 0 {
+        let p = s.docs[s.sheet_or_here()].path.clone()
+        let at = if s.sheeted() { std.path.parent(p) ?? p } else { p }
+        let _ = atelier.leave_note(home, std.sys.Clock.wall().ns.to_u64(), [at])
+    }
+    let _ = atelier.ran(if hidden { ["/usr/bin/open", "-n", "-g", s.app.clone(), "--args", "--hidden"] } else { ["/usr/bin/open", "-n", s.app.clone()] })
+}
+
+/// For the terminal: looks, gets it, and says how that went.
+fn update_now() -> (bool, str) needs { std.sys.Host } {
+    let ask = std.sys.command("/bin/sh")
+    for t in ["-c", atelier.ASK] { std.sys.arg(mut ask, t) }
+    ask.timeout_ns = 20_000_000_000
+    let v: str = try { atelier.version_in(std.sys.Process.run(ask)?.stdout) } catch { _ => "" }
+    if v.is_empty() { return (false, "GitHub couldn’t be reached") }
+    if !atelier.is_newer(v, VERSION) { return (true, "Atelier $VERSION is the newest") }
+    let app = own_app()
+    if app.is_empty() { return (false, "Atelier $v is out. Only the app in Applications can be updated from here") }
+    let put = std.sys.command("/bin/sh")
+    for t in ["-c", atelier.PUT, "atelier", app.clone(), v.clone()] { std.sys.arg(mut put, t) }
+    put.timeout_ns = 400_000_000_000
+    let how: atelier.Got = try { match std.sys.Process.run_status(put)?.status { .Code(0) => .In, .Code(4) => .Offline, .Code(3) => .Shut, _ => .Bad } } catch { _ => .Bad }
+    match how {
+        .In => (true, "Atelier $v is in. It is there the next time Atelier is opened")
+        .Offline => (false, "Atelier $v is out, but it couldn’t be downloaded")
+        .Shut => (false, "Atelier $v is out, but this account may not change $app")
+        .Bad => (false, "Atelier $v is out, but what came couldn’t be used. Nothing was changed")
+    }
+}
+
+/// A newer Atelier, told of in the corner. It is in nobody's way: looking goes on beside it.
+fn Face.news(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.tasks.Tasks } {
+    let there = !(f.s.news is .None) && !(f.s.mode is .Welcome)
+    if there { f.told = f.s.news.clone() }
+    let dt = std.f64.min((f.now - std.num.min(f.told_at, f.now)).to_f64() / 1_000_000.0, 40.0)
+    f.told_at = f.now
+    let to = if there { 1.0 } else { 0.0 }
+    if f.still || !f.s.moves { f.told_by = to } else if f.told_by != to { f.told_by = atelier.clampf(f.told_by + (if there { dt / 220.0 } else { 0.0 - dt / 140.0 }), 0.0, 1.0); f.more = true }
+    if f.told_by <= 0.0 { return }
+    let see = 1.0 - (1.0 - f.told_by) * (1.0 - f.told_by)
+    let th = atelier.THEMES[f.s.theme]
+    let (icon, head, note, does): (str, str, str, str) = match f.told {
+        .Out(v) => ("save", "Atelier $v is out", "You have ${f.s.version}", if f.s.app.is_empty() { "Get it" } else { "Update" })
+        .Getting(v) => ("save", "Getting the new Atelier…", "", "")
+        .Ready(v) => ("check", "Atelier $v is in", "Open it again to use it", "Restart")
+        .Stuck(v, how) => ("info", match how { .Offline => "Atelier $v couldn’t be downloaded", .Shut => "Atelier may not be changed here", _ => "What came couldn’t be used" }, "Nothing was changed", "Browser")
+        .Asking => ("find", "Looking for a newer Atelier…", "", "")
+        .Newest => ("check", "You have the newest Atelier", "", "")
+        .Lost => ("info", "GitHub couldn’t be reached", "", "")
+        .None => ("", "", "", "")
+    }
+    let out = !does.is_empty()
+    f.layer = TOPMOST
+    let tw = std.f64.max(wide(sh, head, 12.5, MEDIUM), wide(sh, note, 11.5, SANS)).ceil()
+    let bw = if out { wide(sh, does, 12.0, BOLD).ceil() + 22.0 } else { 0.0 }
+    let h = if out { 54.0 } else { 38.0 }
+    let w = if out { 40.0 + tw + 18.0 + bw + 34.0 } else { 38.0 + tw + 16.0 }
+    let low = f.h - f.foot() - (if f.strip() { STRIP } else { 0.0 }) - 14.0
+    // What is said in the middle needs its room, and so does an open tool.
+    if f.heard_by > 0.0 && f.w < 940.0 { low -= 50.0 }
+    let right = if f.carded() { f.w - SIDE } else { f.w }
+    let at = box((right - w - 14.0 + (1.0 - see) * 14.0).round(), low - h, w, h)
+    let from = f.pieces.len()
+    f.fill(at, Fill { tint: th.panel, corner: 13.0, edge: .Some(atelier.between(th.panel, th.text, 0.14)), lift: 0.6 })
+    let mid = at.y + h * 0.5
+    f.icon(mut sh, icon, box(at.x + 14.0, mid - 7.5, 15.0, 15.0), if out { th.accent } else { atelier.between(th.panel, th.text, 0.62) })
+    if there { f.zone(at, .Away) }
+    let _ = f.words(sh, at.x + 39.0, if out { mid - 8.0 } else { mid }, tw + 4.0, head, 12.5, MEDIUM, th.strong)
+    if out {
+        let _ = f.words(sh, at.x + 39.0, mid + 9.0, tw + 4.0, note, 11.5, SANS, th.muted)
+        let b = box(at.x + 39.0 + tw + 18.0, mid - 13.0, bw, 26.0)
+        f.fill(b, Fill { tint: if f.hover(b) { atelier.between(th.accent, 0xffffff, 0.16) } else { th.accent }, corner: 8.0 })
+        let _ = f.words(sh, b.x + 11.0, mid, bw, does, 12.0, BOLD, if atelier.pale(th.accent) { 0x12140f } else { 0xffffff })
+        let c = box(b.x + bw + 5.0, mid - 12.0, 24.0, 24.0)
+        let on = f.hover(c)
+        if on { f.fill(c, Fill { tint: atelier.between(th.panel, th.text, 0.1), corner: 7.0 }) }
+        f.icon(mut sh, "close", c.grow(-6.5), if on { th.strong } else { th.muted })
+        if there { f.zone(b, .Newer); f.zone(c, .Hush) }
+    }
+    for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
+}

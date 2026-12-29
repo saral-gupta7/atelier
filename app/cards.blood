@@ -759,27 +759,36 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.task
     f.zone(box(0.0, 0.0, f.w, f.h), .Out)
     f.board(at)
     f.zone(at, .Away)
-    let _ = f.words(sh, at.x + 22.0, at.y + 26.0, 200.0, "Settings", 15.0, BOLD, th.strong)
+    let title = f.words(sh, at.x + 22.0, at.y + 26.0, 200.0, "Settings", 15.0, BOLD, th.strong)
+    let _ = f.words(sh, at.x + 22.0 + title + 9.0, at.y + 26.5, 120.0, f.s.version, 11.5, SANS, th.muted)
     f.close(mut sh, box(at.x, at.y + 1.0, at.w, at.h), .Out)
     let y0 = at.y + 48.0
-    let y = y0
-    if high > view + 1.0 {
-        let to: f64 = 0.0
-        for i in 0..=f.s.set_at { to += row + (if atelier.SETTINGS[i].head.is_empty() { 0.0 } else { head }) }
-        y -= atelier.clampf(to - view * 0.5, 0.0, high - view)
+    f.set_end = std.f64.max(high - view, 0.0)
+    if f.set_of != .Some(f.s.set_at) {
+        // The rows move only when the choice would leave, and show its heading too.
+        let b: f64 = 0.0
+        for i in 0..=f.s.set_at { b += row + (if atelier.SETTINGS[i].head.is_empty() { 0.0 } else { head }) }
+        let a = b - row - (if atelier.SETTINGS[f.s.set_at].head.is_empty() { 0.0 } else { head })
+        if a < f.set_top { f.set_top = a }
+        if b > f.set_top + view { f.set_top = b - view }
+        f.set_of = .Some(f.s.set_at)
     }
+    f.set_top = atelier.clampf(f.set_top, 0.0, f.set_end)
+    let y = y0 - f.set_top
+    let whole = box(at.x, y0, w, view)
+    let (first, zoned) = (f.pieces.len(), f.zones.len())
     for i in 0..n {
         let s = atelier.SETTINGS[i]
         if !s.head.is_empty() {
-            if y + head * 0.62 > y0 + 6.0 && y + head * 0.62 < y0 + view - 4.0 { let _ = f.words(sh, at.x + 22.0, y + head * 0.62, 200.0, s.head, 11.0, MEDIUM, atelier.between(th.panel, th.muted, 0.85)) }
+            if y + head > y0 && y < y0 + view { let _ = f.words(sh, at.x + 22.0, y + head * 0.62, 200.0, s.head, 11.0, MEDIUM, atelier.between(th.panel, th.muted, 0.85)) }
             y += head
         }
         let mid = y + row * 0.5
         y += row
-        if mid < y0 + row * 0.4 || mid > y0 + view - row * 0.4 { continue }
+        if y <= y0 || y - row >= y0 + view { continue }
         let line = box(at.x + 10.0, mid - row * 0.5 + 1.0, w - 20.0, row - 2.0)
         let on = i == f.s.set_at
-        if on { f.slide_fill("set", line, Fill { tint: atelier.between(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: atelier.between(th.panel, th.text, 0.035), corner: 9.0 }) }
+        if on { f.slide_fill("set", line, Fill { tint: atelier.between(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(line) && whole.holds(f.at) { f.fill(line, Fill { tint: atelier.between(th.panel, th.text, 0.035), corner: 9.0 }) }
         f.zone(line, .Set(i))
         let (state, word) = f.s.setting(i)
         let right = at.x + w - 22.0
@@ -798,6 +807,20 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost, std.task
             room -= 68.0 + q
         }
         if room > 60.0 { let _ = f.words(sh, at.x + 22.0 + a + 10.0, mid, room - 8.0, s.note, 11.5, SANS, th.muted) }
+    }
+    // Rows that are partly out of sight are cut there, and can't be pressed beyond it.
+    for i in first..f.pieces.len() { f.pieces[i].from = y0; f.pieces[i].till = y0 + view; f.pieces[i].drift = 0.0 - f.set_top }
+    let i = zoned
+    while i < f.zones.len() {
+        let z = f.zones[i].at
+        let (top, low) = (std.f64.max(z.y, y0), std.f64.min(z.y + z.h, y0 + view))
+        if low <= top { let _ = f.zones.try_remove(i); continue }
+        f.zones[i].at = box(z.x, top, z.w, low - top)
+        i += 1
+    }
+    if f.set_end > 0.0 {
+        let long = std.f64.max(view * view / high - 6.0, 24.0)
+        f.fill(box(at.x + w - 6.0, y0 + 3.0 + (view - 6.0 - long) * f.set_top / f.set_end, 2.5, long), Fill { tint: atelier.between(th.panel, th.text, 0.22), corner: 1.25 })
     }
 }
 

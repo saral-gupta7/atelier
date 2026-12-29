@@ -6,6 +6,7 @@ priv const ATL: str = "atl, for opening pictures in Atelier
   atl                      the folder you are in
   atl FOLDER               another folder
   atl PICTURE [PICTURE]    a picture, or several
+  atl --update             get the newest Atelier
   atl --version
 "
 
@@ -20,6 +21,12 @@ fn atl(words: Vec<str>) -> u8 needs { std.sys.Host, std.sys.FsSys } {
             "--" => plain = true
             "-h" | "--help" => { let _ = try std.sys.Stdio.write_out(ATL); return 0 }
             "-v" | "-V" | "--version" => { let _ = try std.sys.Stdio.write_out("Atelier $VERSION\n"); return 0 }
+            "--update" => {
+                let (ok, said) = update_now()
+                if ok { let _ = try std.sys.Stdio.write_out("$said\n"); return 0 }
+                std.sys.Stdio.eprintln("atl: $said")
+                return 1
+            }
             // For trying it, without anything coming up on the screen.
             "--hidden" => hidden = true
             _ => if w.starts_with("-") && w.len() > 1 { std.sys.Stdio.eprintln("atl: there is no $w. Try atl --help"); return 2 } else { paths.push(w.clone()) }

@@ -18,7 +18,7 @@ priv enum Wait { None, G, Z }
 pub enum Op { Turn(i64), Flip(bool), Lean(i64), Dial(u64, i64), Wear(Look) }
 
 /// Something only the outside can do.
-pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str), Wallpaper(str), Shoot, Link(bool) }
+pub enum Ask { CopyText(str), CopyPicture(image.Image), Paste, Pick, Trash(Vec<str>), Reveal(str), Wallpaper(str), Shoot, Link(bool), Newest(bool), Get(str), Visit(str) }
 
 pub struct Pane {
     pub doc: u64 = 0
@@ -153,6 +153,20 @@ pub struct Session {
     pub asks_first: bool = true
     /// `atl` can be typed in a terminal. That is so when the link is there, so it isn't kept with the settings.
     pub linked: bool = false
+    /// Looks for a newer Atelier now and then.
+    pub looks_up: bool = true
+    /// Which version this is, and the app it is in when that can be replaced.
+    pub version: str = ""
+    pub app: str = ""
+    /// What is said about a newer one, and whether that goes away by itself.
+    pub news: News = .None
+    pub news_brief: bool = false
+    /// The last version that was told of, the one that was put in place, and when GitHub was last asked, in seconds.
+    pub told: str = ""
+    put: str = ""
+    pub checked: u64 = 0
+    /// It is to be opened again once it is closed.
+    pub again: bool = false
     /// Only names with this in them.
     pub sift: str = ""
     shelved: Vec<u64> = []

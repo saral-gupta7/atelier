@@ -46,6 +46,9 @@ pub fn Session.read_state(mut s: Session, dir: str) needs { std.sys.Fs } {
             "order" => s.order = std.num.min(std.num.parse_u64(rest) ?? 0, ORDERS.len() - 1)
             "shoots" => s.shoots = rest == "1"
             "welcomed" => s.welcomed = true
+            "updates" => s.looks_up = rest != "0"
+            "told" => s.told = rest
+            "checked" => s.checked = std.num.parse_u64(rest) ?? 0
             "back" => s.back = std.num.min(std.num.parse_u64(rest) ?? 1, BACKS.len() - 1)
             _ => ()
         }
@@ -59,9 +62,11 @@ pub fn Session.settle(mut s: Session) needs { std.sys.Fs } { if s.unkept { s.unk
 fn Session.keep_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let t = "theme ${THEMES[s.theme].id}\ncompact ${s.layout()}\nlook ${s.may_look}\nback ${s.back}\nsize ${s.size}\norder ${s.order}\nlabels ${s.names}\n"
-    let all: [(str, bool); 8] = [("shoots", s.shoots), ("glows", s.glows), ("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
+    let all: [(str, bool); 9] = [("updates", s.looks_up), ("shoots", s.shoots), ("glows", s.glows), ("adapt", s.adapt), ("moves", s.moves), ("tall", s.looks_tall), ("wheel", s.wheel_zooms), ("letters", s.letters), ("asks", s.asks_first)]
     for (name, on) in all { t = "$t$name ${if on { 1u64 } else { 0u64 }}\n" }
     if s.welcomed { t = "${t}welcomed 1\n" }
+    if !s.told.is_empty() { t = "${t}told ${s.told}\n" }
+    if s.checked > 0 { t = "${t}checked ${s.checked}\n" }
     for f in s.recent { t = "${t}folder $f\n" }
     let dir = s.store.clone()
     let _ = (try {

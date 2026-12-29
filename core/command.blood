@@ -3,7 +3,7 @@ namespace atelier
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 64] = [
+pub const VERBS: [Verb; 65] = [
     Verb { name: "w", args: "[name]", note: "Save, or save a copy under a name" }
     Verb { name: "wq", args: "", note: "Save and close" }
     Verb { name: "q", args: "", note: "Close this pane, or leave" }
@@ -67,6 +67,7 @@ pub const VERBS: [Verb; 64] = [
     Verb { name: "measure", args: "", note: "Measure in pixels" }
     Verb { name: "screenshot", args: "", note: "Take a picture of the screen" }
     Verb { name: "welcome", args: "", note: "The first steps, again" }
+    Verb { name: "update", args: "", note: "Look for a newer Atelier, and get it" }
     Verb { name: "help", args: "", note: "Every key" }
 ]
 
@@ -74,13 +75,14 @@ pub const VERBS: [Verb; 64] = [
 /// to edit first.
 pub struct Action { pub name: str, pub keys: str, does: str }
 
-pub const ACTIONS: [Action; 55] = [
+pub const ACTIONS: [Action; 56] = [
     Action { name: "Open a folder", keys: "⌘N", does: ":folder" }
     Action { name: "Find pictures", keys: "/", does: ":find" }
     Action { name: "All pictures", keys: "Space", does: ":sheet" }
     Action { name: "Edit this picture", keys: "e", does: ":editing" }
     Action { name: "Settings", keys: "⌘,", does: ":settings" }
     Action { name: "Theme", keys: "⌘T", does: ":theme" }
+    Action { name: "Look for a newer Atelier", keys: "", does: ":update" }
     Action { name: "Save", keys: "w", does: ":w" }
     Action { name: "Undo", keys: "u", does: ":undo" }
     Action { name: "Redo", keys: "^R", does: ":redo" }
@@ -527,6 +529,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs, std.tasks.Tasks
         "reset" => if arg == "all" { s.strip_all() } else { s.strip_these() }
         "editing" => s.toggle_edit()
         "settings" | "prefs" => s.ask_settings()
+        "update" => s.check_update(true)
         "wallpaper" => s.wallpaper()
         "fit" => s.set_adapt(!s.adapt)
         "larger" => s.resize_tiles(1)

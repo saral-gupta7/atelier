@@ -41,6 +41,13 @@ pub struct App {
     /// Where the word comes that the command was put in its place, or taken away.
     linking: str = ""
     link_on: bool = false
+    /// Where word of a newer Atelier comes, whether somebody waits for it, and when to look next, in seconds.
+    asking: str = ""
+    asked: bool = false
+    getting: str = ""
+    next_look: u64 = 0
+    /// Since when something that goes away by itself has been said about it.
+    brief: u64 = 0
 }
 
 priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8(), a.to_f32()) }
@@ -136,6 +143,16 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let w = at.w + at.x - x
     let h = at.h + at.y - y
     if w <= 0.0 || h <= 0.0 { return }
+    let (from, till) = (a.f.pieces[i].from, a.f.pieces[i].till)
+    if at.y < from || at.y + at.h > till {
+        // It lies on something that is scrolled, and only a part of it is in sight.
+        let (top, low) = (std.f64.max(at.y, from), std.f64.min(at.y + at.h, till))
+        if low <= top { return }
+        let place = ui.Box { w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: low.to_f32() }, pad: ui.Insets { left: x.to_f32(), top: top.to_f32(), right: 0.0, bottom: 0.0, specified: true } }
+        let hole = ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: (low - top).to_f32() }, justify: if at.y < from { .End } else { .Start } }
+        v.col_at("p", i, place) { mut v => v.col("hole", hole) { mut v => a.face(mut v, i, w, at.h, light) } }
+        return
+    }
     if at.y < 0.0 && !(a.f.pieces[i].kind is .Words { .. }) {
         // What goes out at the top keeps its size: a window onto its lower part.
         let hole = ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fixed { pt: (x + w).to_f32() }, h: .Fixed { pt: h.to_f32() }, pad: ui.Insets { left: x.to_f32(), top: 0.0, right: 0.0, bottom: 0.0, specified: true }, justify: .End }
@@ -320,6 +337,9 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, sight.Sig
     let a = App { f: Face { s: move s, w, h, lead: if on_mac() { 84.0 } else { 10.0 }, still: quiet } }
     a.f.scale = scale_of(sh, quiet)
     a.f.hello = greeting()
+    a.f.s.version = VERSION
+    a.f.s.app = own_app()
+    a.next_look = seconds() + 2
     a.f.s.linked = atelier.link_at(link_path(), tool_path()) is .Ours
     a.f.s.glides = !quiet
     a.f.fit()
@@ -364,6 +384,7 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, sight.Sig
     std.sync.Channel.release(move jobs)
     std.sync.Channel.release(move done)
     sh.close()
+    if a.f.s.again { again(a.f.s, home, hidden) }
     0
 }
 
@@ -431,6 +452,10 @@ fn live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, jobs: std.sync.Cha
             let asked = atelier.take_note(home, std.sys.Clock.wall().ns.to_u64())
             if asked.len() > 0 { a.sent(asked); come_forward(); a.lost = true }
             a.link_in()
+            a.news_in()
+            a.answer(sh)
+            // Good news goes away by itself.
+            if !a.f.s.news_brief { a.brief = a.f.now } else if a.f.now > a.brief + 4_000_000_000 { a.f.s.hush_news() }
         }
         a.rest()
         if a.lost {
@@ -718,6 +743,11 @@ fn App.wheel(mut a: App, dx: f64, dy: f64, x: f64, y: f64, zoom: bool, fine: boo
         a.f.s.rev += 1
         return
     }
+    if a.f.s.mode is .Settings {
+        a.f.set_top += if fine { dy } else { dy * 40.0 }
+        a.f.s.rev += 1
+        return
+    }
     if listed || looks {
         a.scrolled += dy
         let step = if !fine { 1.0 } else if looks { 44.0 } else { 30.0 }
@@ -877,6 +907,8 @@ fn App.press_on(mut a: App, h: Hit, x: f64, clicks: u32) needs { std.sys.Fs, std
             let (state, _) = a.f.s.setting(i)
             if state is .Some(_) { a.f.s.set_by(i, 1) }
         }
+        .Newer => a.f.s.check_update(true)
+        .Hush => a.f.s.hush_news()
         .Away => ()
     }
 }
@@ -933,6 +965,9 @@ fn App.answer(mut a: App, sh: ui.Window) needs { std.sys.Host, std.tasks.Tasks, 
             }
             .Shoot => a.shoot()
             .Link(on) => a.link(on)
+            .Newest(asked) => a.ask_newest(asked)
+            .Get(v) => a.get_newest(v)
+            .Visit(url) => { let _ = atelier.ran(["/usr/bin/open", url.clone()]) }
             .Wallpaper(p) => if hang(p) { a.f.s.say("On your desktop now") } else { a.f.s.warn("The desktop picture couldn’t be changed") }
             .Reveal(p) => {
                 let ok = try {

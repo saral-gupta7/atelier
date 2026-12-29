@@ -48,7 +48,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
-codesign --force --sign "${SIGN_ID:--}" "$app"
+# Without a certificate a signature stands for one build only, and the Mac would ask about folders and the screen anew
+# after every update. This says that all of them are the same app.
+codesign --force --sign "${SIGN_ID:--}" -r='designated => identifier "xyz.srlgpta.atelier"' "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$work/dmg/Applications"
 hdiutil create -quiet -ov -volname Atelier -srcfolder "$work/dmg" -format UDZO dist/atelier-macos-arm64.dmg

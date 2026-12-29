@@ -366,7 +366,7 @@ test "a large JPEG is as sharp as the window, and is read once" {
 /// Presses keys and points at random, which must never bring anything down.
 fn monkey(seed: u64, open: bool) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     let special: [u32; 14] = [ESC, ENTER, TAB, RUBOUT, UP, DOWN, LEFT, RIGHT, BACK_TAB, DELETE, HOME, END, PAGE_DOWN, 32]
-    let verbs: [str; 24] = ["editing", "settings", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
+    let verbs: [str; 25] = ["update", "editing", "settings", "wallpaper", "reset", "reset all", "fit", "larger", "smaller", "pick", "pick below", "find", "folder", "theme", "hush", "info", "rename", "saveas", "only", "q", "undo", "redo", "crop", "tiles", "list"]
     let k = seed * 7919 + 17
     let s = Session { store: "/state", tilde: "/m" }
     s.resize(Room { w: 720.0, h: 640.0, fine: 1.0 })
@@ -1012,7 +1012,7 @@ test "atl knows which folder is meant, and what can't be opened" {
 test "the switch for atl asks, and turns only once the link is there" {
     provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
         let s = scene()?
-        let last = SETTINGS.len() - 1
+        let last: u64 = 14
         assert SETTINGS[last].name == "Command line tool"
         s.asks.clear()
         s.set_by(last, 1)
@@ -1022,5 +1022,105 @@ test "the switch for atl asks, and turns only once the link is there" {
         s.linked = true
         s.set_by(last, 1)
         assert (if s.asks[0] is .Link(on) { !on } else { false })
+    }
+}
+
+test "a newer Atelier is known by its number" {
+    assert version_in("https://github.com/saral-gupta7/atelier/releases/download/v0.5.12/atelier-macos-arm64.dmg\n") == "0.5.12"
+    for t in ["", "https://github.com/login", "https://github.com/x/y/releases/download/v1.0;rm/a.dmg", "https://github.com/x/y/releases/download/v/a.dmg"] { assert version_in(t).is_empty() }
+    assert is_newer("0.1.10", "0.1.9") && is_newer("0.2", "0.1.9") && is_newer("1.0.0", "0.9.9")
+    assert !is_newer("0.5.0", "0.5.0") && !is_newer("0.5", "0.5.0") && !is_newer("0.4.1", "0.5.0")
+    assert got_by(0) is .In && got_by(3) is .Shut && got_by(4) is .Offline && got_by(5) is .Bad && got_by(143) is .Bad
+}
+
+test "each newer Atelier is told of once, and the last one counts" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        s.version = "0.5.0"
+        s.app = "/nowhere/Atelier.app"
+        s.welcomed = true
+        s.store = "/state"
+        s.asks.clear()
+        let now: u64 = 1_000_000
+        assert s.due(now)
+        // By itself it says nothing of a Mac that is offline, nor that all is well.
+        s.take_newest("", false, now)
+        assert (s.news is .None) && s.due(now)
+        s.take_newest("0.5.0", false, now)
+        assert (s.news is .None) && !s.due(now + EVERY - 1) && s.due(now + EVERY) && s.due(now - 1)
+        // It is told of in the corner, and what one was at goes on.
+        let was = s.mode
+        s.take_newest("0.5.1", false, now)
+        assert (s.news is .Out(_)) && s.mode == was && s.told == "0.5.1"
+        s.press(key(ESC))
+        assert (s.news is .None) && s.mode == was && s.asks.len() == 0
+        // Once is enough, also after it was closed.
+        s.take_newest("0.5.1", false, now)
+        assert s.news is .None
+        let t = Session { store: "/state" }
+        s.keep_state()
+        t.read_state("/state")
+        assert t.told == "0.5.1" && t.checked == now && t.looks_up
+        // The next one is told of again.
+        s.take_newest("0.5.3", false, now)
+        assert (if s.news is .Out(v) { v == "0.5.3" } else { false })
+        // It is got once, however often it is asked for.
+        s.run("update"); s.run("update")
+        assert s.asks.len() == 1 && (s.news is .Getting(_))
+        assert (if s.asks[0] is .Get(v) { v == "0.5.3" } else { false })
+        s.press(key(ESC))
+        assert s.news is .Getting(_)
+        // One that came out in the meantime is the one that is there now.
+        s.take_got("0.5.4", .In)
+        assert (if s.news is .Ready(v) { v == "0.5.4" } else { false }) && !s.quit
+        s.press(key(ESC))
+        s.take_newest("0.5.4", false, now)
+        assert s.news is .None
+        s.take_newest("0.5.4", true, now)
+        assert s.news is .Ready(_)
+        s.run("update")
+        assert s.again && s.quit
+    }
+}
+
+test "looking for a newer Atelier can be asked for, and be turned off" {
+    provide { std.sys.MemFs, std.tasks.Tasks = std.tasks.Tasks.Deterministic, sight.Sight.Blind } {
+        let s = scene()?
+        s.version = "0.5.0"
+        s.app = "/nowhere/Atelier.app"
+        s.welcomed = true
+        s.store = "/state"
+        let at = SETTINGS.len() - 1
+        assert SETTINGS[at].name == "Look for updates"
+        s.set_by(at, 1)
+        assert !s.looks_up && !s.due(1_000_000)
+        let t = Session { store: "/state" }
+        s.keep_state()
+        t.read_state("/state")
+        assert !t.looks_up
+        s.asks.clear()
+        s.run("update")
+        assert (s.news is .Asking) && s.asks.len() == 1
+        s.take_newest("", true, 5)
+        assert (s.news is .Lost) && s.news_brief
+        s.run("update")
+        s.take_newest("0.5.0", true, 5)
+        assert (s.news is .Newest) && s.news_brief
+        // Told of before, it is told again to whoever asks.
+        s.told = "0.6.0"
+        s.run("update")
+        s.take_newest("0.6.0", true, 5)
+        assert (s.news is .Out(_)) && !s.news_brief
+        // What couldn't be put down here is for the browser, and so is everything without an app to replace.
+        s.run("update")
+        s.take_got("0.6.0", .Shut)
+        s.asks.clear()
+        s.run("update")
+        assert (s.news is .None) && (s.asks[0] is .Visit(_))
+        s.app = ""
+        s.asks.clear()
+        s.take_newest("0.6.0", true, 5)
+        s.run("update")
+        assert (s.news is .None) && (s.asks[0] is .Visit(_)) && !s.quit
     }
 }

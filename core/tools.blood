@@ -209,7 +209,7 @@ pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
 /// The ways to see all the pictures.
 pub const LAYOUTS: [str; 2] = ["Tiles", "Details"]
 
-pub const SETTINGS: [Setting; 15] = [
+pub const SETTINGS: [Setting; 16] = [
     Setting { name: "Theme", note: "Colours for everything but the pictures", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Calm", note: "No bars, nothing but the picture" }
@@ -225,6 +225,7 @@ pub const SETTINGS: [Setting; 15] = [
     Setting { name: "Screenshots", note: "⌃⌥4 takes one, and opens it here" }
     Setting { name: "Look for folders", note: "In Pictures, Desktop, Downloads, Documents" }
     Setting { name: "Command line tool", note: "Type atl to open the folder you are in", head: "Terminal" }
+    Setting { name: "Look for updates", note: "Asks GitHub for the newest version", head: "Updates" }
 ]
 
 /// What setting `i` is at: on, off, or a word.
@@ -244,7 +245,8 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         11 => (.Some(s.asks_first), "")
         12 => (.Some(s.shoots), "")
         13 => (.Some(s.may_look == 1), "")
-        _ => (.Some(s.linked), "")
+        14 => (.Some(s.linked), "")
+        _ => (.Some(s.looks_up), "")
     }
 }
 
@@ -270,7 +272,8 @@ pub fn Session.set_by(mut s: Session, i: u64, by: i64) needs { std.sys.Fs } {
         12 => s.shoots = !s.shoots
         13 => s.may_look = if s.may_look == 1 { 2 } else { 1 }
         // The switch turns when the link is there: the system may want a password first.
-        _ => s.asks.push(.Link(!s.linked))
+        14 => s.asks.push(.Link(!s.linked))
+        _ => s.looks_up = !s.looks_up
     }
     s.sheet_keep()
     s.unkept = true
@@ -313,6 +316,7 @@ fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Task
                 if !ok {
                     // Whatever is wrong is on the screen, and so is the picture.
                     s.sheeting = false
+                    s.again = false
                     s.mode = s.base()
                     return
                 }
@@ -326,7 +330,7 @@ fn Session.in_leaving(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Task
             while made.try_pop() is .Some(d) { s.forget(d) }
             s.arrive_home()
         } else { s.quit = true }
-        ESC | 'c' | 'q' => s.mode = s.base()
+        ESC | 'c' | 'q' => { s.mode = s.base(); s.again = false }
         _ => ()
     }
     s.clear()

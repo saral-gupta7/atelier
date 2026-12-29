@@ -4,6 +4,8 @@ namespace atelier
 pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs, std.tasks.Tasks, sight.Sight } {
     s.rev += 1
     if s.note.len() > 0 && !(s.mode is .Command | .Search | .Rename) { s.note = "" }
+    // What is said about a newer Atelier goes first.
+    if k.ch == ESC && (s.mode is .Normal | .Sheet) && s.can_hush() { s.hush_news(); s.clear(); return }
     // The same key starts and stops editing, whatever tool is open.
     if (k.ch == 'e' || k.ch == 'E') && !k.ctrl && !k.alt && (s.mode is .Area | .Crop | .Pen | .Shape | .Move | .Adjust | .Looks) {
         s.close_rack(false)
